@@ -152,24 +152,10 @@ class SandboxConfig(BaseModel):
         default=512,
         description="Maximum memory in megabytes for sandbox execution",
     )
-
-    def is_import_authorized(self, module_name: str) -> bool:
-        """Check whether a module import is permitted by the allowlist.
-
-        Supports exact module matches (e.g., 'math') and wildcard
-        submodule patterns (e.g., 'collections.*' authorizes both
-        'collections' and 'collections.abc').
-        """
-        for pattern in self.authorized_imports:
-            if pattern == module_name:
-                return True
-            if pattern.endswith(".*"):
-                base_module = pattern[:-2]
-                if module_name == base_module or module_name.startswith(
-                    f"{base_module}."
-                ):
-                    return True
-        return False
+    # This model is a data contract only, as the subject specifies it.
+    # Deciding whether an import is permitted is sandbox policy: see
+    # is_import_authorized() in src/core/allowlist.py, which the isolated
+    # worker can import without pulling in Pydantic.
 
 
 class MBPPTaskInput(BaseModel):

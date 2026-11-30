@@ -1,6 +1,7 @@
 SYSTEM_PROMPT = '''You solve Python programming tasks step by step.
 
-Each turn, write a short Thought, then exactly one Python code block, then stop:
+Each turn, write a short Thought, then exactly one Python code block, \
+then stop:
 
 Thought: <your reasoning>
 ```python
@@ -21,4 +22,3 @@ final_answer("""def add(a, b):
 class PromptManager:
     def build_system_prompt(self) -> str:
         return SYSTEM_PROMPT
-    

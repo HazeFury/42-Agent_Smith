@@ -10,7 +10,8 @@ standard OpenAI REST API specification (/chat/completions), including:
 - Local runners (vLLM, Ollama)
 
 All providers share the exact same JSON request and response contract:
-- Request: POST {base_url}/chat/completions with "model", "messages", "stop"
+- Request: POST {base_url}/chat/completions with "model", "messages",
+  "stop" and optionally "max_tokens"
 - Response: { "choices": [{ "message": { "content": ... } }], "usage": ... }
 """
 
@@ -67,6 +68,7 @@ class OpenAICompatibleClient:
         self,
         messages: list[dict[str, Any]],
         stop_sequences: list[str] | None = None,
+        max_tokens: int | None = None,
     ) -> LLMResponse:
         """Send chat messages via an HTTP POST following the OpenAI standard.
 
@@ -81,6 +83,11 @@ class OpenAICompatibleClient:
         Args:
             messages: List of chat message dicts with 'role' and 'content'.
             stop_sequences: Optional tokens halting generation early.
+            max_tokens: Optional ceiling on the tokens generated for this
+                request. The agent loop uses it to enforce the cumulative
+                output budget at the source instead of estimating it, and
+                it also caps the reasoning tokens of reasoning models,
+                which count towards the same budget.
 
         Returns:
             Standardized LLMResponse with generated text and usage metrics.
@@ -100,6 +107,8 @@ class OpenAICompatibleClient:
         }
         if stop_sequences:
             payload["stop"] = stop_sequences
+        if max_tokens is not None and max_tokens > 0:
+            payload["max_tokens"] = max_tokens
 
         start_time: float = time.perf_counter()
 

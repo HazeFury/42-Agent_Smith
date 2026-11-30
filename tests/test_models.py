@@ -18,48 +18,31 @@ from src.models import (
 )
 
 
-class TestSandboxConfigImportAuthorization:
-    """Test suite for SandboxConfig.is_import_authorized."""
+class TestSandboxConfig:
+    """Test suite for the SandboxConfig data contract.
 
-    def test_empty_allowlist_rejects_all(self) -> None:
-        """Ensure an empty allowlist denies any import attempt."""
+    The import allowlist rule itself is no longer a method on this model;
+    see tests/test_allowlist.py.
+    """
+
+    def test_defaults_are_restrictive(self) -> None:
+        """Validate the documented default limits."""
         config = SandboxConfig()
-        assert not config.is_import_authorized("math")
-        assert not config.is_import_authorized("os")
-        assert not config.is_import_authorized("sys")
+        assert config.max_execution_time_seconds == 30
+        assert config.max_memory_mb == 512
 
-    def test_exact_module_match(self) -> None:
-        """Ensure exact matches are accepted and non-matches rejected."""
-        config = SandboxConfig(authorized_imports=["math", "json"])
-        assert config.is_import_authorized("math")
-        assert config.is_import_authorized("json")
-        assert not config.is_import_authorized("cmath")
-        assert not config.is_import_authorized("os")
-
-    def test_wildcard_authorizes_submodules_and_base(self) -> None:
-        """Ensure pattern.* authorizes both submodules and the base package."""
-        config = SandboxConfig(authorized_imports=["collections.*"])
-        assert config.is_import_authorized("collections")
-        assert config.is_import_authorized("collections.abc")
-        assert config.is_import_authorized("collections.abc.Mapping")
-        assert not config.is_import_authorized("os")
-
-    def test_wildcard_does_not_match_module_prefix_collision(self) -> None:
-        """Ensure collections.* does not match collections_extended."""
-        config = SandboxConfig(authorized_imports=["collections.*"])
-        assert not config.is_import_authorized("collections_extended")
-        assert not config.is_import_authorized("collections_utils")
-
-    def test_mixed_rules_allowlist(self) -> None:
-        """Ensure mixed exact and wildcard rules work simultaneously."""
+    def test_fields_round_trip_through_json(self) -> None:
+        """Ensure the contract survives serialization both ways."""
         config = SandboxConfig(
-            authorized_imports=["math", "collections.*", "typing"]
+            authorized_imports=["math", "collections.*"],
+            allowed_directories=["/tmp/agent"],
+            max_execution_time_seconds=5,
+            max_memory_mb=128,
         )
-        assert config.is_import_authorized("math")
-        assert config.is_import_authorized("collections")
-        assert config.is_import_authorized("collections.defaultdict")
-        assert config.is_import_authorized("typing")
-        assert not config.is_import_authorized("subprocess")
+        restored = SandboxConfig.model_validate_json(
+            config.model_dump_json()
+        )
+        assert restored == config
 
 
 class TestStepMetrics:

@@ -13,7 +13,8 @@ from src.models.models_public import SolutionOutput, StepMetrics
 import asyncio
 import time
 
-STOP_SEQUENCES = ["<end_code>"] #TODO ajouter d'autres stop_sequences?
+#: TODO: faut-il d'autres sequences d'arret ?
+STOP_SEQUENCES = ["<end_code>"]
 
 
 class LLMClient(Protocol):
@@ -64,16 +65,25 @@ class AgentLoop:
         # the event loop stays free while the sandbox works.
         execution_result = await asyncio.to_thread(
             self.sandbox.execute, extraction_result.code)
-        # Exécute sandbox.execute(...)
-        # Ce thread est bloqué dans conn.poll(timeout) :
-        # il attend que le processus worker réponde.
-        # Ce qui se passe réellement pendant l'attente, dans ton projet
-        # Honnêtement, aujourd'hui : rien d'autre. Avec un seul agent qui enchaîne LLM → extraction → sandbox, il n'y a aucune autre coroutine à faire avancer. Pour un seul run(), le comportement serait identique sans to_thread.
-        # C'est donc une précaution peu coûteuse, utile dans trois cas à venir :
-
-        # Un benchmark avec plusieurs tâches en parallèle : pendant qu'une sandbox travaille, les autres appels LLM continuent.
-        # Une échéance globale avec asyncio.wait_for(...) : elle ne fonctionne que si la boucle n'est pas figée.
-        # Un client MCP asynchrone (probable, à vérifier avec ton binôme) : les outils MCP sont appelés depuis la boucle d'événements. Si le worker doit demander au parent d'appeler un outil pendant que execute() bloque la boucle, les deux s'attendent mutuellement, ce qui est un interblocage.
+        # Pendant cette attente, le thread travailleur est bloqué dans la
+        # lecture de la reponse du processus worker.
+        #
+        # Ce que cela apporte aujourd'hui : rien. Avec un seul agent qui
+        # enchaine LLM -> extraction -> sandbox, il n'y a aucune autre
+        # coroutine a faire avancer. Pour un seul run(), le comportement
+        # serait identique sans to_thread.
+        #
+        # C'est une precaution peu couteuse, utile dans trois cas a venir :
+        #
+        # 1. Plusieurs taches de benchmark en parallele : pendant qu'une
+        #    sandbox travaille, les autres appels LLM continuent.
+        # 2. Une echeance globale via asyncio.wait_for(...) : elle ne
+        #    fonctionne que si la boucle d'evenements n'est pas figee.
+        # 3. Un client MCP asynchrone (probable, a confirmer avec le
+        #    binome) : les outils MCP sont appeles depuis la boucle
+        #    d'evenements. Si le worker demande au parent d'appeler un
+        #    outil pendant que execute() bloque cette boucle, les deux
+        #    s'attendent mutuellement : interblocage.
         total_requests = iterations
         total_time_seconds = time.perf_counter() - start_time
 
@@ -103,5 +113,3 @@ class AgentLoop:
             system_prompt=system_prompt,
             error=None,
         )
-
-

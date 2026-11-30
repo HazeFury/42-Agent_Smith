@@ -50,7 +50,6 @@ def test_markdown_multiline_code() -> None:
     assert result.code.strip() == "def add(a, b):\n    return a + b"
 
 
-
 def test_markdown_truncated_block() -> None:
     """An opening fence with no closing fence yields a non-empty warning."""
     text = "Let me try.\n```python\nx = 1\ny = 2"
@@ -485,9 +484,6 @@ def test_react_simple_call() -> None:
     assert result.truncated is False
 
 
-
-
-
 def test_react_several_arguments() -> None:
     """All keys of Action Input are passed as keyword arguments."""
     text = (
@@ -743,7 +739,6 @@ def test_dispatcher_default_handles_markdown() -> None:
 
     assert result.source_format == "markdown"
     assert result.code.strip() == "x = 1"
-
 
 
 def test_feedback_empty_for_closed_block() -> None:
