@@ -8,12 +8,17 @@ from typing import Any, Dict, List, Optional
 
 import pytest
 
-from proposition_beta.core.loop import AgentLoop, BenchmarkLimits
+from proposition_beta.core.loop import (
+    AgentLoop,
+    BenchmarkLimits,
+    _TaskWorksheet,
+)
 from proposition_beta.core.prompt import PromptManager
 from proposition_beta.sandbox.result import SandboxExecutionResult
 from src.core.exceptions import AgentSmithException
 from src.core.extraction import CodeExtractor
 from src.models.models_private import LLMResponse
+from src.models.models_public import SolutionOutput
 
 
 class FakeLLM:
@@ -67,18 +72,6 @@ class FakeLLM:
         )
 
 
-class LegacyLLM(FakeLLM):
-    """Client ancien : sa signature ignore ``max_tokens``."""
-
-    async def generate(  # type: ignore[override]
-        self,
-        messages: List[Dict[str, Any]],
-        stop_sequences: Optional[List[str]] = None,
-    ) -> LLMResponse:
-        """Rendre une reponse sans tenir compte d'un quelconque plafond."""
-        return await FakeLLM.generate(self, messages, stop_sequences)
-
-
 class FakeSandbox:
     """Bac a sable enregistrant le code recu et rejouant des resultats."""
 
@@ -130,6 +123,23 @@ def build_loop(
     )
 
 
+async def _run(
+    loop: AgentLoop,
+    *args: Any,
+    **kwargs: Any,
+) -> SolutionOutput:
+    """Appeler ``loop.run`` en fournissant un ``started_at`` par defaut.
+
+    ``AgentLoop.run`` exige ``started_at`` : en production l'oublier ferait
+    surestimer le budget, donc le parametre n'a pas de valeur par defaut.
+    Dans les tests, l'instant courant convient presque partout ; les rares
+    cas qui simulent un budget deja consomme passent le leur, que
+    ``setdefault`` laisse intact.
+    """
+    kwargs.setdefault("started_at", time.monotonic())
+    return await loop.run(*args, **kwargs)
+
+
 class TestNominalLoop:
     """Deroulement normal."""
 
@@ -143,7 +153,7 @@ class TestNominalLoop:
         sandbox = FakeSandbox([ok("exploring"), final("def add(a, b): ...")])
         loop = build_loop(llm, sandbox)
 
-        output = asyncio.run(loop.run("11", "mbpp", "Write add()"))
+        output = asyncio.run(_run(loop, "11", "mbpp", "Write add()"))
 
         assert output.success is True
         assert output.iterations == 2
@@ -157,7 +167,7 @@ class TestNominalLoop:
         sandbox = FakeSandbox([ok("4"), final("ok")])
         loop = build_loop(llm, sandbox)
 
-        asyncio.run(loop.run("1", "mbpp", "Add numbers"))
+        asyncio.run(_run(loop, "1", "mbpp", "Add numbers"))
 
         second_call = llm.calls[1]
         assert second_call[-1]["role"] == "user"
@@ -174,7 +184,7 @@ class TestNominalLoop:
         sandbox = FakeSandbox([ok("1"), final("x")])
         loop = build_loop(llm, sandbox)
 
-        output = asyncio.run(loop.run("7", "mbpp", "Task"))
+        output = asyncio.run(_run(loop, "7", "mbpp", "Task"))
 
         assert output.total_input_tokens == 240
         assert output.total_output_tokens == 60
@@ -188,7 +198,7 @@ class TestNominalLoop:
         sandbox = FakeSandbox([final("x")])
         loop = build_loop(llm, sandbox)
 
-        output = asyncio.run(loop.run("7", "mbpp", "Task"))
+        output = asyncio.run(_run(loop, "7", "mbpp", "Task"))
         step = output.steps[0]
 
         assert step.api_url == "https://fake.test/v1"
@@ -211,7 +221,7 @@ class TestMalformedResponses:
         sandbox = FakeSandbox([final("42")])
         loop = build_loop(llm, sandbox)
 
-        output = asyncio.run(loop.run("3", "mbpp", "Task"))
+        output = asyncio.run(_run(loop, "3", "mbpp", "Task"))
 
         assert output.success is True
         assert output.iterations == 2
@@ -226,7 +236,7 @@ class TestMalformedResponses:
         sandbox = FakeSandbox([ok("hi")])
         loop = build_loop(llm, sandbox)
 
-        output = asyncio.run(loop.run("4", "mbpp", "Task"))
+        output = asyncio.run(_run(loop, "4", "mbpp", "Task"))
 
         assert "no closing ``` fence" in output.steps[0].sandbox_output
 
@@ -240,7 +250,7 @@ class TestMalformedResponses:
         sandbox = FakeSandbox([timed_out, final("x")])
         loop = build_loop(llm, sandbox)
 
-        output = asyncio.run(loop.run("5", "mbpp", "Task"))
+        output = asyncio.run(_run(loop, "5", "mbpp", "Task"))
 
         assert "output below is partial" in output.steps[0].sandbox_output
 
@@ -254,7 +264,7 @@ class TestMalformedResponses:
         sandbox = FakeSandbox([crashed, final("x")])
         loop = build_loop(llm, sandbox)
 
-        output = asyncio.run(loop.run("6", "mbpp", "Task"))
+        output = asyncio.run(_run(loop, "6", "mbpp", "Task"))
 
         assert "sandbox was restarted" in output.steps[0].sandbox_output
 
@@ -269,7 +279,7 @@ class TestHardLimits:
         sandbox = FakeSandbox([ok("again")] * 50)
         loop = build_loop(llm, sandbox, max_iterations=4)
 
-        output = asyncio.run(loop.run("8", "mbpp", "Task"))
+        output = asyncio.run(_run(loop, "8", "mbpp", "Task"))
 
         assert output.iterations == 4
         assert output.success is False
@@ -282,7 +292,7 @@ class TestHardLimits:
         sandbox = FakeSandbox([ok("x")] * 50)
         loop = build_loop(llm, sandbox)
 
-        output = asyncio.run(loop.run("9", "mbpp", "Task"))
+        output = asyncio.run(_run(loop, "9", "mbpp", "Task"))
 
         assert output.total_input_tokens <= 6_000
         assert "input tokens" in (output.error or "")
@@ -298,7 +308,7 @@ class TestHardLimits:
         sandbox = FakeSandbox([ok("x")] * 50)
         loop = build_loop(llm, sandbox)
 
-        output = asyncio.run(loop.run("10", "mbpp", "Task"))
+        output = asyncio.run(_run(loop, "10", "mbpp", "Task"))
 
         assert output.total_output_tokens <= 1_500
         caps = [cap for cap in llm.max_tokens_seen if cap is not None]
@@ -320,7 +330,7 @@ class TestHardLimits:
         sandbox = FakeSandbox([ok("x"), final("def f(): return 1")])
         loop = build_loop(llm, sandbox)
 
-        output = asyncio.run(loop.run("10b", "mbpp", "Task"))
+        output = asyncio.run(_run(loop, "10b", "mbpp", "Task"))
 
         assert output.success is True
         assert output.iterations == 2
@@ -332,27 +342,12 @@ class TestHardLimits:
         sandbox = FakeSandbox([ok("x")] * 50)
         loop = build_loop(llm, sandbox)
 
-        asyncio.run(loop.run("10c", "mbpp", "Task"))
+        asyncio.run(_run(loop, "10c", "mbpp", "Task"))
 
         # Tant que la reserve n'est pas entamee, le plafond la protege.
         assert all(
             cap is not None and cap <= 400 for cap in llm.max_tokens_seen
         )
-
-    def test_legacy_client_degrades_with_a_warning(self) -> None:
-        """Un client sans ``max_tokens`` reste utilisable, sans garantie.
-
-        Le budget de sortie redevient alors une simple estimation : on
-        documente la perte plutot que de la masquer.
-        """
-        llm = LegacyLLM([block("print('x')")] * 50, input_tokens=10,
-                        output_tokens=600)
-        sandbox = FakeSandbox([ok("x")] * 50)
-        loop = build_loop(llm, sandbox)
-
-        assert loop._supports_max_tokens is False
-        output = asyncio.run(loop.run("10d", "mbpp", "Task"))
-        assert "output tokens" in (output.error or "")
 
     def test_mbpp_and_swebench_presets_match_the_subject(self) -> None:
         """Les presets reprennent exactement les tableaux du sujet."""
@@ -369,6 +364,155 @@ class TestHardLimits:
         )
         assert mbpp.final_answer_reserve_tokens > 0
         assert mbpp.max_output_tokens_per_step < mbpp.max_output_tokens
+
+
+class TestTimeBudgetsAreSelfConsistent:
+    """Les timeouts doivent tenir dans le budget total.
+
+    Ces tests manquaient, et leur absence a laisse passer un defaut net :
+    avec les anciens defauts generiques (60 s par appel, 30 s de bac a
+    sable sur les 120 s de MBPP), une etape coutait 90 s au pire pour
+    80 s utilisables. Aucune iteration ne tenait, et le modele etait
+    averti de sa fin de budget des le premier tour.
+    """
+
+    @staticmethod
+    def _timings(limits: BenchmarkLimits) -> Dict[str, float]:
+        """Deriver les grandeurs temporelles d'un preset."""
+        reserve = limits.time_safety_margin + limits.sandbox_timeout_seconds
+        return {
+            "reserve": reserve,
+            "step_cost": (
+                limits.llm_request_timeout + limits.sandbox_timeout_seconds
+            ),
+            "usable": limits.max_total_seconds - reserve
+            - limits.min_llm_timeout,
+        }
+
+    @pytest.mark.parametrize(
+        "preset", [BenchmarkLimits.mbpp, BenchmarkLimits.swebench]
+    )
+    def test_at_least_three_steps_fit_in_the_budget(
+        self,
+        preset: Any,
+    ) -> None:
+        """Le pire cas declare doit laisser place a plusieurs iterations."""
+        timings = self._timings(preset())
+        assert timings["usable"] // timings["step_cost"] >= 3
+
+    @pytest.mark.parametrize(
+        "preset", [BenchmarkLimits.mbpp, BenchmarkLimits.swebench]
+    )
+    def test_a_single_call_cannot_eat_the_budget(
+        self,
+        preset: Any,
+    ) -> None:
+        """Un appel ne doit pas pouvoir consommer un quart du budget."""
+        limits = preset()
+        assert limits.llm_request_timeout <= limits.max_total_seconds / 4
+
+    @pytest.mark.parametrize(
+        "preset", [BenchmarkLimits.mbpp, BenchmarkLimits.swebench]
+    )
+    def test_first_iteration_is_not_already_the_last_chance(
+        self,
+        preset: Any,
+    ) -> None:
+        """Le modele ne doit pas etre averti avant d'avoir rien ecrit.
+
+        C'est le symptome qui a revele le probleme : ``last_chance`` a
+        l'iteration 1 declenche l'avertissement de fin de budget, et le
+        modele bacle sa reponse sans avoir teste quoi que ce soit.
+        """
+        llm = FakeLLM([block("print('x')")])
+        sandbox = FakeSandbox([ok("x")])
+        loop = build_loop(llm, sandbox, preset())
+
+        started = time.monotonic()
+        sheet = _TaskWorksheet(
+            task_id="plan",
+            benchmark="mbpp",
+            system_prompt="",
+            started_at=started,
+            deadline=started + loop.limits.max_total_seconds,
+        )
+        plan = loop._plan_step(1, sheet)
+
+        assert plan.stop_reason is None
+        assert plan.last_chance is False
+
+    def test_timeouts_default_to_the_benchmark(self) -> None:
+        """Sans surcharge, la boucle prend les timeouts du preset."""
+        loop = build_loop(FakeLLM([]), FakeSandbox([]))
+
+        assert loop.llm_request_timeout == loop.limits.llm_request_timeout
+        assert (
+            loop.sandbox_timeout_seconds
+            == loop.limits.sandbox_timeout_seconds
+        )
+
+    def test_constructor_can_still_override_them(self) -> None:
+        """La surcharge reste possible quand la SandboxConfig differe."""
+        loop = build_loop(
+            FakeLLM([]), FakeSandbox([]),
+            sandbox_timeout_seconds=7.0,
+            llm_request_timeout=11.0,
+        )
+
+        assert loop.sandbox_timeout_seconds == 7.0
+        assert loop.llm_request_timeout == 11.0
+
+
+class TestMinimumViableCall:
+    """On ne lance pas un appel voue a expirer."""
+
+    def test_a_doomed_call_is_not_attempted(self) -> None:
+        """Sous le plancher, la boucle s'arrete au lieu d'appeler.
+
+        Il restait de quoi demarrer une etape, mais si peu que l'appel
+        aurait expire : le dernier tour aurait ete gache pour rien.
+        """
+        llm = FakeLLM([block("print('x')")] * 5)
+        sandbox = FakeSandbox([ok("x")] * 5)
+        limits = BenchmarkLimits.mbpp()
+        loop = build_loop(llm, sandbox, limits)
+
+        # Il reste la reserve plus 2 s : au-dessus de la reserve, donc
+        # l'ancienne garde laissait passer ; sous le plancher de 8 s.
+        reserve = limits.time_safety_margin + limits.sandbox_timeout_seconds
+        spent = limits.max_total_seconds - reserve - 2.0
+        output = asyncio.run(
+            _run(
+                loop, "30", "mbpp", "Task",
+                started_at=time.monotonic() - spent,
+            )
+        )
+
+        assert output.iterations == 0
+        assert len(llm.calls) == 0
+        assert "not enough time" in (output.error or "")
+        assert "minimum" in (output.error or "")
+
+    def test_a_viable_call_is_still_attempted(self) -> None:
+        """Juste au-dessus du plancher, l'etape a bien lieu."""
+        llm = FakeLLM([block("final_answer('def f(): return 1')")])
+        sandbox = FakeSandbox([final("def f(): return 1")])
+        limits = BenchmarkLimits.mbpp()
+        loop = build_loop(llm, sandbox, limits)
+
+        reserve = limits.time_safety_margin + limits.sandbox_timeout_seconds
+        spent = (
+            limits.max_total_seconds - reserve - limits.min_llm_timeout - 1.0
+        )
+        output = asyncio.run(
+            _run(
+                loop, "31", "mbpp", "Task",
+                started_at=time.monotonic() - spent,
+            )
+        )
+
+        assert len(llm.calls) == 1
+        assert output.success is True
 
 
 class TestTimeBudget:
@@ -397,9 +541,9 @@ class TestTimeBudget:
             llm_request_timeout=0.25,
         )
 
-        started = time.perf_counter()
-        output = asyncio.run(loop.run("20", "mbpp", "Task"))
-        elapsed = time.perf_counter() - started
+        started = time.monotonic()
+        output = asyncio.run(_run(loop, "20", "mbpp", "Task"))
+        elapsed = time.monotonic() - started
 
         assert elapsed <= 1.0, f"budget depasse: {elapsed:.2f}s"
         assert output.success is False
@@ -409,9 +553,13 @@ class TestTimeBudget:
         llm = FakeLLM([block("print('x')")], input_tokens=10,
                       output_tokens=10, latency=10.0)
         sandbox = FakeSandbox([ok("x")])
+        # Le test travaille a l'echelle de la seconde : le plancher de
+        # viabilite doit suivre, sinon la boucle s'arrete avant d'avoir
+        # lance l'appel et ce n'est plus le coupe-circuit qu'on observe.
         limits = BenchmarkLimits.mbpp().model_copy(update={
             "max_total_seconds": 1.0,
             "time_safety_margin": 0.10,
+            "min_llm_timeout": 0.05,
         })
         loop = build_loop(
             llm, sandbox, limits,
@@ -419,9 +567,9 @@ class TestTimeBudget:
             llm_request_timeout=0.30,
         )
 
-        started = time.perf_counter()
-        output = asyncio.run(loop.run("21", "mbpp", "Task"))
-        elapsed = time.perf_counter() - started
+        started = time.monotonic()
+        output = asyncio.run(_run(loop, "21", "mbpp", "Task"))
+        elapsed = time.monotonic() - started
 
         assert elapsed < 2.0
         assert "did not answer within" in (output.error or "")
@@ -444,13 +592,45 @@ class TestTimeBudget:
         )
 
         # 118 s ont deja ete consommees avant d'entrer dans la boucle.
-        spent_deadline = time.monotonic() + 2.0
+        spent_start = time.monotonic() - 118.0
         output = asyncio.run(
-            loop.run("22", "mbpp", "Task", deadline=spent_deadline)
+            _run(loop, "22", "mbpp", "Task", started_at=spent_start)
         )
 
         assert output.iterations == 0
         assert "not enough time" in (output.error or "")
+
+    def test_total_time_counts_from_the_process_start(self) -> None:
+        """``total_time_seconds`` part de T0, pas de l'entree dans run().
+
+        Le sujet le definit comme le temps ecoule *from agent start to
+        finish* : le demarrage de l'interpreteur, les imports, le worker et
+        le conteneur Docker en font partie.
+        """
+        llm = FakeLLM([block("final_answer('def f(): return 1')")])
+        sandbox = FakeSandbox([final("def f(): return 1")])
+        loop = build_loop(llm, sandbox)
+
+        # 30 s se sont ecoulees avant d'entrer dans la boucle.
+        output = asyncio.run(
+            _run(
+                loop, "22b", "mbpp", "Task",
+                started_at=time.monotonic() - 30.0,
+            )
+        )
+
+        assert output.success is True
+        assert output.total_time_seconds >= 30.0
+
+    def test_total_time_is_small_without_an_injected_start(self) -> None:
+        """A defaut de T0, le repli mesure depuis l'entree dans run()."""
+        llm = FakeLLM([block("final_answer('def f(): return 1')")])
+        sandbox = FakeSandbox([final("def f(): return 1")])
+        loop = build_loop(llm, sandbox)
+
+        output = asyncio.run(_run(loop, "22c", "mbpp", "Task"))
+
+        assert 0.0 <= output.total_time_seconds < 5.0
 
 
 class TestLastStepNotice:
@@ -463,7 +643,7 @@ class TestLastStepNotice:
         sandbox = FakeSandbox([ok("x")] * 5)
         loop = build_loop(llm, sandbox, max_iterations=2)
 
-        asyncio.run(loop.run("23", "mbpp", "Task"))
+        asyncio.run(_run(loop, "23", "mbpp", "Task"))
 
         last_call = llm.calls[-1]
         assert any(
@@ -477,7 +657,7 @@ class TestLastStepNotice:
         sandbox = FakeSandbox([ok("x")] * 5)
         loop = build_loop(llm, sandbox, max_iterations=3)
 
-        asyncio.run(loop.run("24", "mbpp", "Task"))
+        asyncio.run(_run(loop, "24", "mbpp", "Task"))
 
         notices = sum(
             "LAST step" in str(message["content"])
@@ -499,7 +679,7 @@ class TestHistoryPruning:
         )
         loop = build_loop(llm, sandbox, limits, max_iterations=8)
 
-        asyncio.run(loop.run("25", "mbpp", "Task"))
+        asyncio.run(_run(loop, "25", "mbpp", "Task"))
 
         last_call = llm.calls[-1]
         assert len(last_call) <= 2 + 1 + 2 * 2 + 1
@@ -518,7 +698,7 @@ class TestHistoryPruning:
         )
         loop = build_loop(llm, sandbox, limits, max_iterations=8)
 
-        asyncio.run(loop.run("26", "mbpp", "Keep this statement"))
+        asyncio.run(_run(loop, "26", "mbpp", "Keep this statement"))
 
         last_call = llm.calls[-1]
         assert last_call[0]["role"] == "system"
@@ -532,7 +712,7 @@ class TestHistoryPruning:
         loop = build_loop(llm, sandbox, max_iterations=6,
                           prune_history=False)
 
-        asyncio.run(loop.run("27", "mbpp", "Task"))
+        asyncio.run(_run(loop, "27", "mbpp", "Task"))
 
         last_call = llm.calls[-1]
         assert not any(
@@ -552,7 +732,7 @@ class TestFailureHandling:
         sandbox = FakeSandbox([])
         loop = build_loop(llm, sandbox)
 
-        output = asyncio.run(loop.run("12", "mbpp", "Task"))
+        output = asyncio.run(_run(loop, "12", "mbpp", "Task"))
 
         assert output.success is False
         assert "provider is down" in (output.error or "")
@@ -565,7 +745,7 @@ class TestFailureHandling:
         sandbox = FakeSandbox([ok("ok")] * 3)
         loop = build_loop(llm, sandbox, max_iterations=2)
 
-        output = asyncio.run(loop.run("13", "mbpp", "Task"))
+        output = asyncio.run(_run(loop, "13", "mbpp", "Task"))
 
         assert output.success is False
         assert "def add(a, b)" in output.solution
@@ -580,7 +760,7 @@ class TestFailureHandling:
             submit_last_code_on_failure=False,
         )
 
-        output = asyncio.run(loop.run("14", "mbpp", "Task"))
+        output = asyncio.run(_run(loop, "14", "mbpp", "Task"))
 
         assert output.solution == ""
 
@@ -598,7 +778,7 @@ class TestFailureHandling:
         loop = build_loop(llm, InterruptingSandbox())
 
         with pytest.raises(KeyboardInterrupt):
-            asyncio.run(loop.run("15", "mbpp", "Task"))
+            asyncio.run(_run(loop, "15", "mbpp", "Task"))
 
 
 class TestMultiFormatSupport:
@@ -632,7 +812,7 @@ class TestMultiFormatSupport:
         sandbox = FakeSandbox([ok("content")])
         loop = build_loop(llm, sandbox, max_iterations=1)
 
-        asyncio.run(loop.run("16", "swebench", "Task"))
+        asyncio.run(_run(loop, "16", "swebench", "Task"))
 
         assert sandbox.executed == [expected]
 

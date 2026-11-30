@@ -217,11 +217,11 @@ class TestResourceLimits:
         self, runner: SandboxRunner
     ) -> None:
         """Le timeout rend la sortie deja produite et le dit."""
-        started = time.perf_counter()
+        started = time.monotonic()
         result = runner.execute(
             "print('before the loop')\nwhile True:\n    pass"
         )
-        elapsed = time.perf_counter() - started
+        elapsed = time.monotonic() - started
         assert not result.success
         assert result.timed_out and result.partial_output
         assert "before the loop" in result.stdout

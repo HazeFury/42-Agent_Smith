@@ -286,7 +286,7 @@ class SandboxRunner:
             self._restart("worker was not running")
 
         assert self._stdin_fd is not None and self._reader is not None
-        started = time.perf_counter()
+        started = time.monotonic()
         soft_timeout = float(self.config.max_execution_time_seconds)
         hard_deadline = (
             time.monotonic() + soft_timeout + self.config.kill_grace_seconds
@@ -524,7 +524,7 @@ class SandboxRunner:
             output=f"[error]\n{message}",
             success=False,
             error=message,
-            execution_time_ms=(time.perf_counter() - started) * 1000.0,
+            execution_time_ms=(time.monotonic() - started) * 1000.0,
             timed_out=timed_out,
             partial_output=partial_output,
             namespace_reset=namespace_reset,
@@ -574,7 +574,7 @@ class SandboxRunner:
             execution_time_ms=float(
                 frame.get(
                     "execution_time_ms",
-                    (time.perf_counter() - started) * 1000.0,
+                    (time.monotonic() - started) * 1000.0,
                 )
             ),
             error=str(error) if error else None,

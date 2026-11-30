@@ -1,14 +1,39 @@
 """Application agent_mbpp entry point for Agent Smith."""
 
 import sys
-from src.core.logger import get_logger
-from src.core.exceptions import AgentSmithException
+import time
 
-logger = get_logger(__name__)
+# T0 : instant de demarrage du processus. La moulinette demarre son
+# chronometre juste avant son Popen (moulinette/moulinette/__main__.py,
+# run_agent), donc le budget de 120 s couvre aussi le demarrage de
+# l'interpreteur, les imports du projet, le worker du bac a sable et le
+# conteneur Docker. A transmettre tel quel a AgentLoop.run(started_at=T0),
+# qui l'exige : le parametre n'a pas de valeur par defaut, precisement pour
+# qu'un oubli soit une erreur de typage et non une mesure optimiste muette.
+T0 = time.monotonic()
 
 
 def main() -> int:
     """Execute agent_mbpp entry point and return process exit code."""
+    # Imports du projet volontairement differes dans la fonction : ils
+    # doivent avoir lieu APRES T0, sinon leurs ~100 ms echappent a la
+    # mesure. Les remonter en tete de fichier faussera le budget et
+    # declenchera un E402. Ne pas les deplacer.
+    from src.core.exceptions import AgentSmithException
+    from src.core.logger import get_logger
+    from src.core.shutdown import (
+        ShutdownRequested,
+        exit_code_for,
+        install_signal_handlers,
+    )
+
+    # Phase 1 de l'arret propre, avant toute ressource a liberer : SIGTERM
+    # et SIGINT deviennent des SystemExit, donc les blocs finally et les
+    # __exit__ des gestionnaires de contexte s'executent. La phase 2
+    # (async_shutdown_guard) s'ouvre plus bas, une fois la boucle
+    # d'evenements en marche.
+    install_signal_handlers()
+    logger = get_logger(__name__)
 
     try:
         #         Parser les arguments CLI (via argparse) :
@@ -17,17 +42,29 @@ def main() -> int:
         # --model-name <nom>
         # --provider-url <url>
         # Charger la tâche MBPPTaskInput
-        # Appeler l'agent correspondant MBPPAgent
+        # Appeler l'agent correspondant MBPPAgent en lui transmettant T0
+        #  jusqu'à AgentLoop.run(started_at=T0), sous
+        #  `async with async_shutdown_guard():`
         #  et sauvegarder le SolutionOutput dans le fichier demandé.
 
         logger.info("agent_mbpp launched!")
         return 0
+
+    except ShutdownRequested as stop:
+        # Place avant les autres clauses pour la lisibilite : derivant de
+        # SystemExit, elle ne serait de toute facon pas captee par
+        # `except Exception`. Le nettoyage a deja eu lieu dans les finally
+        # traverses par la propagation.
+        logger.warning(f"Shutting down: {stop}")
+        return exit_code_for(stop.signum)
 
     except AgentSmithException as err:
         logger.error(f"Handled agent error: {err}")
         return 1
 
     except (KeyboardInterrupt):
+        # Filet de securite : un SIGINT recu avant install_signal_handlers()
+        # arrive encore sous cette forme.
         logger.warning("Execution interrupted by user or system.")
         # TODO: Tuer les sous-processus de test en cours
         return 130

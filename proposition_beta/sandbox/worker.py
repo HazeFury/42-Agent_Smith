@@ -235,7 +235,7 @@ class SandboxWorker:
         limit = int(self._config.get("max_output_chars", 4000))
         stdout_buffer = _BoundedTextBuffer(limit)
         stderr_buffer = _BoundedTextBuffer(limit)
-        started = time.perf_counter()
+        started = time.monotonic()
         self._tool_calls = 0
 
         payload: Dict[str, Any] = {
@@ -360,7 +360,7 @@ class SandboxWorker:
             "stdout_overflowed": stdout_buffer.overflowed,
             "stderr_overflowed": stderr_buffer.overflowed,
             "stdout_total_chars": stdout_buffer.total_written,
-            "execution_time_ms": (time.perf_counter() - started) * 1000.0,
+            "execution_time_ms": (time.monotonic() - started) * 1000.0,
             "tool_calls": self._tool_calls,
         }
 

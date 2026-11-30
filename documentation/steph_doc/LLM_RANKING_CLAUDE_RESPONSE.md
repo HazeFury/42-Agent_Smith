@@ -30,7 +30,7 @@
 
 Légende : ✅ code correct au test · ❌ code incorrect · ⛔ erreur.
 
-### Groq (`https://api.groq.com/openai/v1`)
+<### Groq (`https://api.groq.com/openai/v1`)
 | Modèle | Latence | In / Out | Résultat |
 | :--- | ---: | :---: | :---: |
 | `qwen/qwen3.8-27b` | 1.2 s | 62 / 118 | ✅ |
@@ -97,7 +97,7 @@ Légende : ✅ code correct au test · ❌ code incorrect · ⛔ erreur.
 | `command-r7b-12-2024` | 3.3 s | 48 / 211 | ✅ |
 | `command-a-reasoning-08-2025` | 9.4 s | 48 / 1288 | ✅ (trop gourmand) |
 | `command-r-08-2024`, `command-r-plus-08-2024` | ~3 s | 48 / ~160 | ❌ |
-
+>
 ---
 
 ## 3. Classement final

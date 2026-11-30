@@ -36,7 +36,6 @@ Autres garanties :
 from __future__ import annotations
 
 import asyncio
-import inspect
 import time
 from typing import Any, Dict, List, NamedTuple, Optional, Protocol
 
@@ -93,6 +92,35 @@ class BenchmarkLimits(BaseModel):
         default=15.0,
         description="Marge gardee pour ecrire solution.json et nettoyer",
     )
+    llm_request_timeout: float = Field(
+        ...,
+        description=(
+            "Plafond d'un appel au modele, impose par asyncio.wait_for. "
+            "Appartient au benchmark et non au constructeur : une valeur "
+            "generique contredit le budget total. 60 s sur les 120 s de "
+            "MBPP declarerait qu'un seul appel peut consommer la moitie "
+            "de la tache, et le planificateur en concluerait a juste titre "
+            "qu'aucune iteration ne tient"
+        ),
+    )
+    sandbox_timeout_seconds: float = Field(
+        ...,
+        description=(
+            "Duree maximale d'une execution de code, a reserver dans le "
+            "budget temps. Doit correspondre au "
+            "max_execution_time_seconds de la SandboxConfig utilisee"
+        ),
+    )
+    min_llm_timeout: float = Field(
+        default=8.0,
+        description=(
+            "Plancher sous lequel on ne lance plus d'appel. Le temps "
+            "restant peut autoriser une etape tout en ne laissant que "
+            "quelques secondes au modele : l'appel expirerait, consommant "
+            "le dernier tour pour rien. Mieux vaut s'arreter et soumettre "
+            "le dernier code fonctionnel"
+        ),
+    )
     input_token_safety_ratio: float = Field(
         default=1.25,
         description=(
@@ -110,6 +138,13 @@ class BenchmarkLimits(BaseModel):
         Le plafond d'entree est le vrai facteur limitant : comme tout le
         contexte est renvoye a chaque appel, 6 000 tokens cumules sont
         atteints vers la cinquieme iteration, bien avant la dixieme.
+
+        Les timeouts se deduisent du budget, pas l'inverse. 120 s pour 10
+        iterations autorisees font 12 s par iteration en moyenne : un
+        plafond d'appel de 20 s laisse de la marge aux tours difficiles
+        sans rendre la premiere iteration infaisable. Cote bac a sable,
+        une solution MBPP et ses tests s'executent en millisecondes ; 5 s
+        couvrent largement une boucle accidentelle.
         """
         return cls(
             max_iterations=10,
@@ -120,11 +155,22 @@ class BenchmarkLimits(BaseModel):
             final_answer_reserve_tokens=150,
             history_window=3,
             time_safety_margin=10.0,
+            llm_request_timeout=20.0,
+            sandbox_timeout_seconds=5.0,
+            min_llm_timeout=8.0,
         )
 
     @classmethod
     def swebench(cls) -> "BenchmarkLimits":
-        """Limites SWE-bench : 30 iterations, 300k/10k tokens, 900 s."""
+        """Limites SWE-bench : 30 iterations, 300k/10k tokens, 900 s.
+
+        Ici le bac a sable execute de vraies suites de tests, d'ou les 30 s
+        du sujet. Avec 45 s par appel, une etape coute au pire 75 s, soit
+        une dizaine d'etapes dans les 900 s. ``max_iterations=30`` est donc
+        un **plafond, pas un objectif** : les maxima du sujet ne peuvent pas
+        etre atteints simultanement, et le temps est la contrainte qui
+        mord la premiere.
+        """
         return cls(
             max_iterations=30,
             max_input_tokens=300_000,
@@ -134,6 +180,9 @@ class BenchmarkLimits(BaseModel):
             final_answer_reserve_tokens=400,
             history_window=8,
             time_safety_margin=45.0,
+            llm_request_timeout=45.0,
+            sandbox_timeout_seconds=30.0,
+            min_llm_timeout=15.0,
         )
 
 
@@ -180,8 +229,8 @@ class AgentLoop:
         max_iterations: Optional[int] = None,
         stop_sequences: Optional[List[str]] = None,
         submit_last_code_on_failure: bool = True,
-        sandbox_timeout_seconds: float = 30.0,
-        llm_request_timeout: float = 60.0,
+        sandbox_timeout_seconds: Optional[float] = None,
+        llm_request_timeout: Optional[float] = None,
         prune_history: bool = True,
     ) -> None:
         """Injecter les collaborateurs et les budgets.
@@ -199,11 +248,13 @@ class AgentLoop:
                 avec succes quand la boucle s'arrete sans ``final_answer``.
                 ``success`` reste ``False`` : c'est une chance de plus de
                 valider la tache, pas une affirmation.
-            sandbox_timeout_seconds: Duree maximale d'une execution, a
-                reserver dans le budget temps. Passer
-                ``config.max_execution_time_seconds``.
-            llm_request_timeout: Plafond d'un appel au modele. Doit
-                correspondre au timeout HTTP du client.
+            sandbox_timeout_seconds: Surcharge de la duree maximale d'une
+                execution. Par defaut celle du benchmark ; a passer si la
+                ``SandboxConfig`` reellement utilisee differe, car les deux
+                valeurs doivent coincider.
+            llm_request_timeout: Surcharge du plafond d'un appel au modele.
+                Par defaut celui du benchmark ; doit correspondre au
+                timeout HTTP du client.
             prune_history: Elaguer les echanges les plus anciens au dela
                 de ``history_window``.
         """
@@ -220,39 +271,29 @@ class AgentLoop:
             else list(DEFAULT_STOP_SEQUENCES)
         )
         self.submit_last_code_on_failure = submit_last_code_on_failure
-        self.sandbox_timeout_seconds = sandbox_timeout_seconds
-        self.llm_request_timeout = llm_request_timeout
-        self.prune_history = prune_history
-        self._supports_max_tokens = self._detect_max_tokens_support(llm)
-
-    @staticmethod
-    def _detect_max_tokens_support(llm: Any) -> bool:
-        """Dire si le client accepte un plafond de tokens de sortie.
-
-        Un client qui ne l'accepte pas reste utilisable, mais le budget de
-        sortie redevient une simple prediction : on le signale une fois,
-        car c'est une perte de garantie.
-        """
-        try:
-            signature = inspect.signature(llm.generate)
-        except (TypeError, ValueError):
-            return False
-        parameters = signature.parameters
-        if "max_tokens" in parameters:
-            return True
-        return any(
-            parameter.kind is inspect.Parameter.VAR_KEYWORD
-            for parameter in parameters.values()
+        # Les timeouts viennent du benchmark : une valeur generique
+        # contredirait le budget total. Le constructeur ne sert qu'a
+        # surcharger.
+        self.sandbox_timeout_seconds = (
+            sandbox_timeout_seconds
+            if sandbox_timeout_seconds is not None
+            else self.limits.sandbox_timeout_seconds
         )
+        self.llm_request_timeout = (
+            llm_request_timeout
+            if llm_request_timeout is not None
+            else self.limits.llm_request_timeout
+        )
+        self.prune_history = prune_history
 
     async def run(
         self,
         task_id: str,
         benchmark: str,
         user_prompt: str,
+        started_at: float,
         tool_manual: str = "",
         sandbox_rules: str = "",
-        deadline: Optional[float] = None,
     ) -> SolutionOutput:
         """Derouler la boucle jusqu'a la reponse finale ou une limite.
 
@@ -261,61 +302,67 @@ class AgentLoop:
                 ``instance_id`` SWE-bench).
             benchmark: ``"mbpp"`` ou ``"swebench"``.
             user_prompt: Enonce de la tache.
+            started_at: Instant de demarrage du **processus**, en base
+                ``time.monotonic()``, a capturer comme premiere instruction
+                du point d'entree, avant les imports du projet.
+
+                Le parametre est **obligatoire**, et c'est deliberé : la
+                moulinette lance ``time.monotonic()`` juste avant son
+                ``Popen`` (``moulinette/moulinette/__main__.py``), donc le
+                budget couvre aussi le demarrage de l'interpreteur, les
+                imports, le worker et le conteneur Docker. Une valeur par
+                defaut aurait rendu l'oubli silencieux : le temps disponible
+                serait surestime et ``total_time_seconds`` sous-estime, alors
+                que le sujet le definit comme le temps ecoule *from agent
+                start to finish*. Sans defaut, l'oubli est une erreur de
+                typage, detectee avant l'execution.
             tool_manual: Manuel des outils issu du serveur MCP connecte.
             sandbox_rules: Rappel des limites du bac a sable.
-            deadline: Echeance **absolue** en base ``time.monotonic()``,
-                calculee au demarrage du processus. Le budget de la
-                moulinette couvre aussi le lancement de l'interpreteur, du
-                worker, du conteneur Docker : mesurer depuis l'entree dans
-                la boucle surestimerait le temps disponible. A defaut,
-                l'echeance est deduite de ``max_total_seconds``.
-        """
-        if not self._supports_max_tokens:
-            logger.warning(
-                "The LLM client does not accept max_tokens: the output "
-                "token budget cannot be enforced, only estimated."
-            )
 
-        state = _RunState(
+        Note:
+            L'echeance n'est pas un parametre separe : elle vaut
+            ``started_at + max_total_seconds``. Deux parametres a tenir
+            coherents seraient une source d'erreur, et un appelant qui veut
+            un mur plus proche abaisse ``max_total_seconds`` dans ses
+            limites.
+        """
+        sheet = _TaskWorksheet(
             task_id=task_id,
             benchmark=benchmark,
             system_prompt=self.prompt_manager.build_system_prompt(
                 tool_manual=tool_manual,
                 sandbox_rules=sandbox_rules,
             ),
-            deadline=(
-                deadline
-                if deadline is not None
-                else time.monotonic() + self.limits.max_total_seconds
-            ),
+            started_at=started_at,
+            deadline=started_at + self.limits.max_total_seconds,
         )
-        state.messages = [
-            {"role": "system", "content": state.system_prompt},
+        sheet.messages = [
+            {"role": "system", "content": sheet.system_prompt},
             {"role": "user", "content": user_prompt},
         ]
 
         for iteration in range(1, self.limits.max_iterations + 1):
-            plan = self._plan_step(iteration, state)
+            plan = self._plan_step(iteration, sheet)
             if plan.stop_reason is not None:
-                state.error = plan.stop_reason
+                sheet.error = plan.stop_reason
                 break
-            if not await self._run_iteration(iteration, state, plan):
+            if not await self._run_iteration(iteration, sheet, plan):
                 break
         else:
-            state.error = (
+            sheet.error = (
                 f"Reached the maximum of {
                     self.limits.max_iterations} iterations "
                 "without a final answer."
             )
 
-        return self._build_output(state)
+        return self._build_output(sheet)
 
     # --------------------------------------------------------- iterations
 
     async def _run_iteration(
         self,
         iteration: int,
-        state: "_RunState",
+        sheet: _TaskWorksheet,
         plan: _StepPlan,
     ) -> bool:
         """Executer une iteration complete.
@@ -323,9 +370,9 @@ class AgentLoop:
         Returns:
             ``True`` s'il faut continuer, ``False`` pour arreter la boucle.
         """
-        if plan.last_chance and not state.warned_last_step:
-            state.warned_last_step = True
-            state.messages.append({
+        if plan.last_chance and not sheet.warned_last_step:
+            sheet.warned_last_step = True
+            sheet.messages.append({
                 "role": "user",
                 "content": self.prompt_manager.format_last_step_notice(
                     "you are about to run out of budget."
@@ -333,18 +380,18 @@ class AgentLoop:
             })
 
         if self.prune_history:
-            self._prune_history(state)
+            self._prune_history(sheet)
 
-        response = await self._generate(iteration, state, plan)
+        response = await self._generate(iteration, sheet, plan)
         if response is None:
             return False
 
         retries = int(getattr(response, "retries", 0) or 0)
-        state.total_requests += 1 + retries
-        state.total_input_tokens += response.input_tokens
-        state.total_output_tokens += response.output_tokens
-        state.last_input_tokens = response.input_tokens
-        state.messages.append(
+        sheet.total_requests += 1 + retries
+        sheet.total_input_tokens += response.input_tokens
+        sheet.total_output_tokens += response.output_tokens
+        sheet.last_input_tokens = response.input_tokens
+        sheet.messages.append(
             {"role": "assistant", "content": response.text}
         )
 
@@ -354,8 +401,8 @@ class AgentLoop:
             observation = self.prompt_manager.format_extraction_failure(
                 str(err)
             )
-            state.record(iteration, response, "", observation, retries)
-            state.messages.append({"role": "user", "content": observation})
+            sheet.record(iteration, response, "", observation, retries)
+            sheet.messages.append({"role": "user", "content": observation})
             return True
 
         # ``execute`` bloque : on le deporte pour ne pas figer la boucle
@@ -367,24 +414,24 @@ class AgentLoop:
         observation = self.prompt_manager.format_observation(
             result, extraction.feedback()
         )
-        state.record(
+        sheet.record(
             iteration, response, extraction.code, observation, retries
         )
-        state.messages.append({"role": "user", "content": observation})
+        sheet.messages.append({"role": "user", "content": observation})
 
         if result.success and extraction.code.strip():
-            state.last_working_code = extraction.code
+            sheet.last_working_code = extraction.code
 
         if result.is_final_answer:
-            state.success = True
-            state.solution = result.final_answer_value or ""
+            sheet.success = True
+            sheet.solution = result.final_answer_value or ""
             return False
         return True
 
     async def _generate(
         self,
         iteration: int,
-        state: "_RunState",
+        sheet: _TaskWorksheet,
         plan: _StepPlan,
     ) -> Optional[LLMResponse]:
         """Appeler le modele sous echeance, ou rendre ``None`` en cas d'echec.
@@ -392,12 +439,8 @@ class AgentLoop:
         L'echeance est le coupe-circuit qui manquait : verifier le budget
         entre deux tours ne protege pas d'un appel unique trop long.
         """
-        kwargs: Dict[str, Any] = {}
-        if self._supports_max_tokens and plan.max_tokens is not None:
-            kwargs["max_tokens"] = plan.max_tokens
-
         call = self.llm.generate(
-            state.messages, self.stop_sequences, **kwargs
+            sheet.messages, self.stop_sequences, plan.max_tokens
         )
         try:
             if plan.llm_timeout is None:
@@ -409,7 +452,7 @@ class AgentLoop:
                 plan.llm_timeout or 0.0,
                 iteration,
             )
-            state.error = (
+            sheet.error = (
                 f"The model did not answer within "
                 f"{plan.llm_timeout:.0f}s, which is all the time left in "
                 "the budget."
@@ -417,10 +460,10 @@ class AgentLoop:
             return None
         except AgentSmithException as err:
             logger.error("LLM call failed at step %d: %s", iteration, err)
-            state.error = f"LLM call failed: {err}"
+            sheet.error = f"LLM call failed: {err}"
             return None
 
-    def _prune_history(self, state: "_RunState") -> None:
+    def _prune_history(self, sheet: _TaskWorksheet) -> None:
         """Elaguer les echanges les plus anciens au dela de la fenetre.
 
         Le cumul de tokens d'entree est quadratique : tout le contexte est
@@ -431,24 +474,24 @@ class AgentLoop:
         """
         head = 2  # prompt systeme + enonce
         window = self.limits.history_window * 2
-        if len(state.messages) <= head + window:
+        if len(sheet.messages) <= head + window:
             return
 
-        dropped = len(state.messages) - head - window
-        state.dropped_messages += dropped
+        dropped = len(sheet.messages) - head - window
+        sheet.dropped_messages += dropped
         notice = {
             "role": "user",
             "content": self.prompt_manager.format_history_notice(
-                state.dropped_messages
+                sheet.dropped_messages
             ),
         }
-        state.messages = (
-            state.messages[:head] + [notice] + state.messages[-window:]
+        sheet.messages = (
+            sheet.messages[:head] + [notice] + sheet.messages[-window:]
         )
 
     # ------------------------------------------------------------- budgets
 
-    def _plan_step(self, iteration: int, state: "_RunState") -> _StepPlan:
+    def _plan_step(self, iteration: int, sheet: _TaskWorksheet) -> _StepPlan:
         """Decider si l'iteration peut avoir lieu, et sous quelles bornes.
 
         On s'arrete *avant* le depassement : une tache hors limites est
@@ -458,29 +501,41 @@ class AgentLoop:
         last_chance = iteration >= self.limits.max_iterations
 
         # --- temps : on reserve de quoi finir l'etape puis nettoyer -----
-        remaining = state.deadline - time.monotonic()
-        floor = limits.time_safety_margin + self.sandbox_timeout_seconds
-        if remaining <= floor:
+        remaining = sheet.deadline - time.monotonic()
+        sandbox_and_cleanup_reserve = (
+            limits.time_safety_margin + self.sandbox_timeout_seconds
+        )
+        llm_timeout = min(
+            remaining - sandbox_and_cleanup_reserve,
+            self.llm_request_timeout,
+        )
+        # Le plancher compte autant que la reserve : il resterait de quoi
+        # lancer une etape, mais si peu que l'appel expirerait. Un appel
+        # condamne gache le dernier tour et ne rend rien ; on prefere
+        # soumettre le dernier code fonctionnel.
+        if llm_timeout < limits.min_llm_timeout:
             return _StepPlan(
                 f"Stopped with {max(remaining, 0.0):.0f}s left: not enough "
-                f"time for another step plus cleanup (needs {floor:.0f}s).",
+                f"time for a useful model call plus cleanup "
+                f"({max(llm_timeout, 0.0):.0f}s available for the call, "
+                f"{limits.min_llm_timeout:.0f}s minimum, "
+                f"{sandbox_and_cleanup_reserve:.0f}s reserved).",
                 last_chance,
                 None,
                 None,
             )
-        llm_timeout = min(remaining - floor, self.llm_request_timeout)
         step_cost = self.llm_request_timeout + self.sandbox_timeout_seconds
-        if remaining - step_cost <= floor:
+        if remaining - step_cost <= sandbox_and_cleanup_reserve:
             last_chance = True
 
         # --- entree : seul budget non contraignable, donc estime --------
         next_input = int(
-            state.last_input_tokens * limits.input_token_safety_ratio
+            sheet.last_input_tokens * limits.input_token_safety_ratio
         )
-        projected = state.total_input_tokens + next_input
+        projected = sheet.total_input_tokens + next_input
         if projected > limits.max_input_tokens:
             return _StepPlan(
-                f"Stopped at {state.total_input_tokens} input tokens: one "
+                f"Stopped at {sheet.total_input_tokens} input tokens: one "
                 f"more step would exceed the {limits.max_input_tokens} "
                 "token budget.",
                 last_chance,
@@ -492,11 +547,11 @@ class AgentLoop:
 
         # --- sortie : contrainte a la source, pas devinee ---------------
         remaining_output = (
-            limits.max_output_tokens - state.total_output_tokens
+            limits.max_output_tokens - sheet.total_output_tokens
         )
         if remaining_output <= 0:
             return _StepPlan(
-                f"Stopped at {state.total_output_tokens} output tokens: "
+                f"Stopped at {sheet.total_output_tokens} output tokens: "
                 f"the {limits.max_output_tokens} token budget is spent.",
                 last_chance,
                 None,
@@ -517,47 +572,67 @@ class AgentLoop:
 
     # -------------------------------------------------------------- sortie
 
-    def _build_output(self, state: "_RunState") -> SolutionOutput:
+    def _build_output(self, sheet: _TaskWorksheet) -> SolutionOutput:
         """Assembler le ``SolutionOutput`` final."""
-        solution = state.solution
-        if not state.success and self.submit_last_code_on_failure:
-            solution = state.last_working_code
+        solution = sheet.solution
+        if not sheet.success and self.submit_last_code_on_failure:
+            solution = sheet.last_working_code
 
-        if state.error and not state.success:
-            logger.warning("Task %s unsolved: %s", state.task_id, state.error)
+        if sheet.error and not sheet.success:
+            logger.warning("Task %s unsolved: %s", sheet.task_id, sheet.error)
 
         return SolutionOutput(
-            task_id=state.task_id,
-            benchmark=state.benchmark,
-            success=state.success,
+            task_id=sheet.task_id,
+            benchmark=sheet.benchmark,
+            success=sheet.success,
             solution=solution,
-            iterations=len(state.steps),
-            total_requests=state.total_requests,
-            total_input_tokens=state.total_input_tokens,
-            total_output_tokens=state.total_output_tokens,
-            total_time_seconds=time.perf_counter() - state.started_at,
-            steps=state.steps,
-            system_prompt=state.system_prompt,
-            error=None if state.success else state.error,
+            iterations=len(sheet.steps),
+            total_requests=sheet.total_requests,
+            total_input_tokens=sheet.total_input_tokens,
+            total_output_tokens=sheet.total_output_tokens,
+            total_time_seconds=time.monotonic() - sheet.started_at,
+            steps=sheet.steps,
+            system_prompt=sheet.system_prompt,
+            error=None if sheet.success else sheet.error,
         )
 
 
-class _RunState:
-    """Etat mutable d'une resolution, isole pour garder la boucle lisible."""
+class _TaskWorksheet:
+    """Feuille de travail d'une tache, isolee pour garder la boucle lisible.
+
+    Comme une feuille d'exercice, elle se lit en trois parties :
+
+    - **l'enonce**, fige a la construction : ``task_id``, ``benchmark``,
+      ``system_prompt``, ``started_at``, ``deadline`` ;
+    - **le brouillon et les comptes**, qui grossissent a chaque tour :
+      ``messages``, ``steps``, et les compteurs de requetes et de tokens ;
+    - **la reponse encadree**, remplie quand elle est connue : ``success``,
+      ``solution``, ``last_working_code``, ``error``.
+
+    ``_build_output`` recopie la troisieme partie dans un ``SolutionOutput``,
+    qui est la version figee et publique de cette feuille. Le brouillon et
+    l'enonce n'y figurent pas : ce sont des moyens, pas des resultats.
+    """
 
     def __init__(
         self,
         task_id: str,
         benchmark: str,
         system_prompt: str,
+        started_at: float,
         deadline: float,
     ) -> None:
-        """Initialiser les compteurs d'une resolution."""
+        """Inscrire l'enonce et remettre les compteurs a zero.
+
+        ``started_at`` et ``deadline`` partagent la base ``time.monotonic()``
+        afin que ``deadline - time.monotonic()`` et
+        ``time.monotonic() - started_at`` soient tous deux licites.
+        """
         self.task_id = task_id
         self.benchmark = benchmark
         self.system_prompt = system_prompt
+        self.started_at = started_at
         self.deadline = deadline
-        self.started_at = time.perf_counter()
         self.messages: List[Dict[str, Any]] = []
         self.steps: List[StepMetrics] = []
         self.total_requests = 0
@@ -579,7 +654,7 @@ class _RunState:
         observation: str,
         retries: int,
     ) -> None:
-        """Journaliser une etape au format attendu par la moulinette."""
+        """Consigner une etape au format attendu par la moulinette."""
         self.steps.append(
             StepMetrics(
                 step=iteration,

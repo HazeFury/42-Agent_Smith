@@ -1,7 +1,8 @@
 """
-TODO: À DÉPLACER : ce module appartient logiquement à ``src/sandbox/``, à côté des
-autres verrous. Il est provisoirement ici parce que ``src/core/__init__.py``
-ne contient qu'une docstring, alors que ``src/sandbox/__init__.py`` importe
+TODO: À DÉPLACER : ce module appartient logiquement à ``src/sandbox/``, à
+côté des autres verrous. Il est provisoirement ici parce que
+``src/core/__init__.py`` ne contient qu'une docstring, alors que
+``src/sandbox/__init__.py`` importe
 ``core.py`` : y poser ce fichier chargerait ``multiprocessing`` et Pydantic
 dans le worker isolé, soit ~90 ms et ~180 modules inutiles par démarrage,
 dont celui que l'on a justement écarté pour des raisons de sécurité. Le
