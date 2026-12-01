@@ -1,0 +1,163 @@
+"""Agent loop: Thought -> Code -> Observation.
+
+The loop only coordinates collaborators that it receives from the outside
+(dependency injection): an LLM client, a code extractor, a sandbox and a
+prompt manager. It never creates them, so tests can replace them with fakes.
+"""
+
+import time
+from typing import Any, Protocol
+
+from src.core.exceptions import AgentSmithException, CodeExtractionError
+from src.core.extraction import CodeExtractor
+from src.core.logger import get_logger
+from src.core.prompt import PromptManager
+from src.models.models_private import ExecutionResult, LLMResponse
+from src.models.models_public import SolutionOutput, StepMetrics
+
+logger = get_logger(__name__)
+
+STOP_SEQUENCES = ["<end_code>", "\nObservation:"]
+
+
+class LLMClient(Protocol):
+    def generate(
+        self,
+        messages: list[dict[str, Any]],
+        stop_sequences: list[str] | None = None,
+    ) -> LLMResponse: ...
+
+
+class Sandbox(Protocol):
+    def execute(self, code: str) -> ExecutionResult: ...
+
+
+class AgentLoop:
+    def __init__(
+        self,
+        llm: LLMClient,
+        sandbox: Sandbox,
+        extractor: CodeExtractor,
+        prompt_manager: PromptManager,
+        max_iterations: int = 10,
+    ) -> None:
+        self.llm: LLMClient = llm
+        self.sandbox: Sandbox = sandbox
+        self.extractor: CodeExtractor = extractor
+        self.prompt_manager: PromptManager = prompt_manager
+        self.max_iterations: int = max_iterations
+
+    def run(
+        self, task_id: str, benchmark: str, user_prompt: str
+    ) -> SolutionOutput:
+        """Iterate until final_answer() is called or a limit is reached.
+
+        Each iteration asks the LLM for code, executes it in the sandbox and
+        sends the observation back to the LLM. A response without any code
+        also uses up an iteration: the LLM is told how to fix it.
+
+        Args:
+            task_id: MBPP task_id or SWE-bench instance_id.
+            benchmark: "mbpp" or "swebench".
+            user_prompt: Task statement.
+
+        Returns:
+            The solution and the metrics of every step. A handled failure
+            (LLM error, no final answer) is reported in the ``error`` field
+            instead of being raised.
+        """
+        start_time = time.monotonic()
+        system_prompt = self.prompt_manager.build_system_prompt()
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ]
+        steps: list[StepMetrics] = []
+        total_requests = 0
+        solution = ""
+        success = False
+        error: str | None = None
+
+        for iteration in range(1, self.max_iterations + 1):
+            total_requests += 1
+            try:
+                response = self.llm.generate(messages, STOP_SEQUENCES)
+            except AgentSmithException as err:
+                logger.error(f"LLM call failed at step {iteration}: {err}")
+                error = f"LLM call failed: {err}"
+                break
+
+            step, result = self._run_step(iteration, response)
+            steps.append(step)
+
+            if result is not None and result.is_final_answer:
+                success = True
+                solution = result.final_answer_value or ""
+                break
+
+            messages.append({"role": "assistant", "content": response.text})
+            messages.append(
+                {"role": "user", "content": step.sandbox_output}
+            )
+        else:
+            error = (
+                f"Reached the maximum of {self.max_iterations} iterations "
+                "without a final answer."
+            )
+
+        return SolutionOutput(
+            task_id=task_id,
+            benchmark=benchmark,
+            success=success,
+            solution=solution,
+            iterations=len(steps),
+            total_requests=total_requests,
+            total_input_tokens=sum(step.input_tokens for step in steps),
+            total_output_tokens=sum(step.output_tokens for step in steps),
+            total_time_seconds=time.monotonic() - start_time,
+            steps=steps,
+            system_prompt=system_prompt,
+            error=error,
+        )
+
+    def _run_step(
+        self, iteration: int, response: LLMResponse
+    ) -> tuple[StepMetrics, ExecutionResult | None]:
+        """Extract the code of an LLM response and execute it.
+
+        Returns:
+            The step metrics, whose ``sandbox_output`` is the observation
+            for the LLM (the raw output on a final answer), and the
+            execution result (``None`` if nothing was executed).
+        """
+        code = ""
+        result: ExecutionResult | None = None
+        try:
+            extraction = self.extractor.extract(response.text)
+        except CodeExtractionError as err:
+            observation = self.prompt_manager.format_extraction_failure(
+                err.message
+            )
+        else:
+            code = extraction.code
+            result = self.sandbox.execute(code)
+            if result.is_final_answer:
+                # Nothing is sent back to the LLM: record the raw output.
+                observation = result.output
+            else:
+                observation = self.prompt_manager.format_observation(
+                    result.output, extraction.feedback()
+                )
+
+        step = StepMetrics(
+            step=iteration,
+            input_tokens=response.input_tokens,
+            output_tokens=response.output_tokens,
+            request_time_ms=response.request_time_ms,
+            api_url=response.api_url,
+            model_name=response.model_name,
+            llm_output=response.text,
+            sandbox_input=code,
+            sandbox_output=observation,
+        )
+        return step, result
