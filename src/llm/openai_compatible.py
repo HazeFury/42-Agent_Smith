@@ -62,6 +62,16 @@ class OpenAICompatibleClient:
         self.model_name = model_name
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
+        # TODO: borner la duree totale d'un appel au modele. Les 60 s de
+        # httpx valent pour chaque operation (connexion, envoi, lecture),
+        # pas pour la requete entiere. Reste a faire :
+        # 1. transmettre T0 a la boucle pour calculer le temps restant ;
+        # 2. entourer le seul appel LLM d'une alarme SIGALRM, puis recreer
+        #    le client HTTP apres une interruption ;
+        # 3. passer aussi le temps restant comme timeout de post() ;
+        # 4. remplir SolutionOutput.error si l'echeance est depassee ;
+        # 5. adapter le message "timed out after 60s" au delai reel ;
+        # 6. tester avec un faux serveur lent.
         self._client = httpx.Client(timeout=60.0)
 
     def generate(
@@ -84,17 +94,16 @@ class OpenAICompatibleClient:
             messages: List of chat message dicts with 'role' and 'content'.
             stop_sequences: Optional tokens halting generation early.
             max_tokens: Optional ceiling on the tokens generated for this
-                request. The agent loop uses it to enforce the cumulative
-                output budget at the source instead of estimating it, and
-                it also caps the reasoning tokens of reasoning models,
-                which count towards the same budget.
+                request. It also caps the reasoning tokens of reasoning
+                models. The agent loop does not pass it yet.
 
         Returns:
             Standardized LLMResponse with generated text and usage metrics.
 
         Raises:
             LLMQuotaExhaustedError: On HTTP 429 (Rate limit / quota exhausted).
-            AgentSmithException: On any other network or HTTP API failure.
+            AgentSmithException: On any other network or HTTP API failure,
+                or if the response body does not have the expected format.
         """
         url = f"{self.base_url}/chat/completions"
         headers = {
@@ -110,7 +119,7 @@ class OpenAICompatibleClient:
         if max_tokens is not None and max_tokens > 0:
             payload["max_tokens"] = max_tokens
 
-        start_time: float = time.perf_counter()
+        start_time: float = time.monotonic()
 
         try:
             response = self._client.post(
@@ -137,18 +146,24 @@ class OpenAICompatibleClient:
                 f"{response.text}"
             )
 
-        request_time_ms = (time.perf_counter() - start_time) * 1000
-        response_data = response.json()
-
-        choice_msg = response_data["choices"][0]["message"]
-        text = (
-            choice_msg.get("content")
-            or choice_msg.get("reasoning_content")
-            or ""
-        )
-        usage = response_data.get("usage", {})
-        input_tokens = usage.get("prompt_tokens", 0)
-        output_tokens = usage.get("completion_tokens", 0)
+        request_time_ms = (time.monotonic() - start_time) * 1000
+        try:
+            response_data = response.json()
+            choice_msg = response_data["choices"][0]["message"]
+            text = (
+                choice_msg.get("content")
+                or choice_msg.get("reasoning_content")
+                or ""
+            )
+            usage = response_data.get("usage") or {}
+            input_tokens = usage.get("prompt_tokens", 0)
+            output_tokens = usage.get("completion_tokens", 0)
+        except (
+            ValueError, KeyError, IndexError, TypeError, AttributeError
+        ) as err:
+            raise AgentSmithException(
+                f"Invalid response from {self.model_name}: {err!r}"
+            ) from err
 
         return LLMResponse(
             text=text,

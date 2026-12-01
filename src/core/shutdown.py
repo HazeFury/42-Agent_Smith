@@ -45,7 +45,8 @@ EXIT_CODE_BASE = 128
 def exit_code_for(signum: int) -> int:
     """Donner le code de sortie conventionnel pour un signal.
 
-    ``SIGTERM`` donne 143 et ``SIGINT`` 130, comme le ferait un shell.
+    ``SIGTERM`` donne 143 (128 + 15) et ``SIGINT`` 130 (128 + 2),
+      comme le ferait un shell.
 
     Args:
         signum: Numéro du signal reçu.
@@ -105,10 +106,12 @@ def install_signal_handlers(
 def _raise_shutdown(signum: int, frame: Optional[FrameType]) -> None:
     """Lever :class:`ShutdownRequested` depuis le gestionnaire de signal.
 
-    Le corps est volontairement réduit à une levée d'exception. Un
-    gestionnaire s'exécute entre deux instructions, à un endroit
-    imprévisible : y écrire un fichier risquerait de tomber au milieu d'une
-    écriture en cours ailleurs.
+    Les signaux suivants sont d'abord ignorés, pour qu'un second signal
+    n'interrompe pas le nettoyage ; seul ``SIGKILL`` peut alors forcer
+    l'arrêt. Rien d'autre n'est fait ici : un gestionnaire s'exécute entre
+    deux instructions, à un endroit imprévisible, et y écrire un fichier
+    risquerait de tomber au milieu d'une écriture en cours ailleurs. Le
+    nettoyage appartient aux blocs ``finally``.
 
     Args:
         signum: Numéro du signal reçu.
@@ -117,4 +120,6 @@ def _raise_shutdown(signum: int, frame: Optional[FrameType]) -> None:
     Raises:
         ShutdownRequested: Toujours.
     """
+    for handled in SHUTDOWN_SIGNALS:
+        signal.signal(handled, signal.SIG_IGN)
     raise ShutdownRequested(signum)

@@ -137,12 +137,21 @@ class TestSignalHandling:
 
         assert closed == ["closed"]
 
-    def test_default_handler_does_not_protect(self) -> None:
-        """Without installation, the default handler stays in place.
+    def test_a_second_signal_does_not_interrupt_cleanup(self) -> None:
+        """Once a shutdown started, later signals are ignored."""
+        install_signal_handlers()
+        cleaned: List[str] = []
 
-        The signal is not raised here: it would kill pytest. We only check
-        that the initial state is not already ours, which would give the
-        tests above a false positive.
-        """
-        signal.signal(signal.SIGTERM, signal.SIG_DFL)
-        assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+        with pytest.raises(ShutdownRequested) as caught:
+            try:
+                os.kill(os.getpid(), signal.SIGTERM)
+                for _ in range(1_000_000):
+                    pass
+            finally:
+                os.kill(os.getpid(), signal.SIGINT)
+                for _ in range(1_000_000):
+                    pass
+                cleaned.append("done")
+
+        assert cleaned == ["done"]
+        assert caught.value.signum == signal.SIGTERM

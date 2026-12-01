@@ -17,8 +17,7 @@ from src.models.models_public import SolutionOutput, StepMetrics
 
 logger = get_logger(__name__)
 
-#: TODO: faut-il d'autres sequences d'arret ?
-STOP_SEQUENCES = ["<end_code>"]
+STOP_SEQUENCES = ["<end_code>", "\nObservation:"]
 
 
 class LLMClient(Protocol):
@@ -67,7 +66,7 @@ class AgentLoop:
             (LLM error, no final answer) is reported in the ``error`` field
             instead of being raised.
         """
-        start_time = time.perf_counter()
+        start_time = time.monotonic()
         system_prompt = self.prompt_manager.build_system_prompt()
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt},
@@ -115,7 +114,7 @@ class AgentLoop:
             total_requests=total_requests,
             total_input_tokens=sum(step.input_tokens for step in steps),
             total_output_tokens=sum(step.output_tokens for step in steps),
-            total_time_seconds=time.perf_counter() - start_time,
+            total_time_seconds=time.monotonic() - start_time,
             steps=steps,
             system_prompt=system_prompt,
             error=error,

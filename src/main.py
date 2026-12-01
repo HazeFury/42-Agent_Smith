@@ -1,48 +1,105 @@
 """Application main entry point for Agent Smith."""
 
 import os
+from pathlib import Path
 from dotenv import load_dotenv
-from src.core.exceptions import AgentSmithException
 from src.core.extraction import CodeExtractor
 from src.core.logger import get_logger
 from src.core.loop import AgentLoop
 from src.core.prompt import PromptManager
 from src.llm.openai_compatible import OpenAICompatibleClient
-from src.models.models_public import SandboxConfig
+from src.models.models_public import SandboxConfig, MBPPTaskInput
 from src.sandbox import SandboxRunner
 
 logger = get_logger(__name__)
 
-TASK_PROMPT = (
-    "Write a Python function `add(a, b)` that returns the sum of two "
-    "numbers. Submit it with final_answer."
-)
+
+def build_task_prompt(task: MBPPTaskInput) -> str:
+    tests = "\n".join(task.test_imports + task.test_list)
+    return (
+        f"{task.task_definition}\n\n"
+        f"Function signature:\n{task.function_definition}\n\n"
+        f"Your function must pass these tests:\n{tests}\n\n"
+        "Submit it with final_answer."
+    )
 
 
 def test_loop() -> None:
+    task = MBPPTaskInput.model_validate_json(Path(
+        "task.json").read_text()
+    )
     load_dotenv()
-    keys_str = os.getenv("GEMINI_API_KEYS", "")
+    keys_str = os.getenv("GEMINI_API_KEYS")
+    # keys_str = os.getenv("GROCK_API_KEYS")
+    # keys_str = os.getenv("COHERE_API_KEYS")
+    # keys_str = os.getenv("COHERE_API_KEYS")
+    # keys_str = os.getenv("OPENROUTER_API_KEYS")
+    # keys_str = os.getenv("CLOUDFLARE_API_KEY")
+    # count_id = os.getenv("CLOUDFLARE_COUNT_ID")
+    # keys_str = os.getenv("NVIDIA_API_KEYS")
+
     api_key = keys_str.split(",")[0].strip().strip('"')
 
-    # The sandbox worker is a fork: create it before the HTTP client so it
-    # does not inherit open connections.
-    sandbox = SandboxRunner(SandboxConfig())
-    llm_client = OpenAICompatibleClient(
-        model_name="gemini-3.1-flash-lite",
-        base_url="https://generativelanguage.googleapis.com/v1beta/openai",
-        api_key=api_key,
-    )
-    agent = AgentLoop(llm_client, sandbox, CodeExtractor(), PromptManager())
-
-    try:
-        print("Running the agent loop...")
-        output = agent.run("test-1", "mbpp", TASK_PROMPT)
-    except AgentSmithException as err:
-        logger.error(f"Agent loop failed: {err}")
+    if not api_key:
+        logger.error("GEMINI_API_KEYS is missing: add it to the .env file.")
         return
-    finally:
-        sandbox.close()
-        llm_client.close()
+
+    # The sandbox worker is a fork: creating it before the HTTP client keeps
+    # open connections out of the first worker only. A worker restarted after
+    # a timeout or a crash inherits them.
+    with SandboxRunner(SandboxConfig()) as sandbox:
+        llm_client = OpenAICompatibleClient(
+            model_name="gemini-3.5-flash-lite",
+            base_url=(
+                "https://generativelanguage.googleapis.com/v1beta/openai"
+            ),
+            api_key=api_key,
+        )
+        # llm_client = OpenAICompatibleClient(
+        #             model_name="@openai/gpt-oss-120b",
+        #             base_url=(
+        #                 "https://api.groq.com/openai/v1"
+        #             ),
+        #             api_key=api_key,
+        #         )
+        # llm_client = OpenAICompatibleClient(
+        #             model_name="command-a-03-2025",
+        #             base_url=(
+        #                 "https://api.cohere.ai/compatibility/v1"
+        #             ),
+        #             api_key=api_key,
+        #         )
+        # llm_client = OpenAICompatibleClient(
+        #             model_name="cohere/north-mini-code:free",
+        #             base_url=(
+        #                 "https://openrouter.ai/api/v1"
+        #             ),
+        #             api_key=api_key,
+        #         )
+        # llm_client = OpenAICompatibleClient(
+        #             model_name="@cf/qwen/qwen2.5-coder-32b-instruct",
+        #             base_url=(
+        #                 f"https://api.cloudflare.com/client/v4/accounts/{count_id}/ai/v1"
+        #             ),
+        #             api_key=api_key,
+        #         )
+        # llm_client = OpenAICompatibleClient(
+        #             model_name="nvidia/nemotron-3.5-bolt-e4b",
+        #             base_url=(
+        #                 "https://integrate.api.nvidia.com/v1"
+        #             ),
+        #             api_key=api_key,
+        #         )
+        try:
+            agent = AgentLoop(
+                llm_client, sandbox, CodeExtractor(), PromptManager()
+            )
+            print("Running the agent loop...")
+            output = agent.run(str(task.task_id), "mbpp", build_task_prompt(task))
+            if output.error:
+                print(f"error: {output.error}")
+        finally:
+            llm_client.close()
 
     print(f"\nsuccess={output.success} iterations={output.iterations}")
     print(
@@ -57,39 +114,8 @@ def test_loop() -> None:
         print("Sandbox output:\n", step.sandbox_output)
     print("\n--- solution ---")
     print(output.solution)
+    Path("solution.json").write_text(output.model_dump_json(indent=2))
 
 
 if __name__ == "__main__":
     test_loop()
-
-
-# import sys
-# from src.core.logger import get_logger
-# from src.core.exceptions import AgentSmithException
-
-# logger = get_logger(__name__)
-
-
-# def main() -> int:
-#     """Execute main entry point and return process exit code."""
-
-#     try:
-#         logger.info("Main function launched!")
-#         return 0
-
-#     except AgentSmithException as err:
-#         logger.error(f"Handled agent error: {err}")
-#         return 1
-
-#     except (KeyboardInterrupt, SystemExit):
-#         logger.warning("Execution interrupted by user or system.")
-#         # TODO: Nettoyage Docker ici si SWE-bench
-#         return 130
-
-#     except Exception:
-#         logger.exception("Unexpected unhandled crash occurred.")
-#         return 1
-
-
-# if __name__ == "__main__":
-#     sys.exit(main())

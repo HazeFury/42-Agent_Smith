@@ -13,11 +13,12 @@ CODE = "```python\nprint(1)\n```"
 
 
 class FakeLLM:
-    """Return the scripted replies in order and record the history."""
+    """Return the scripted replies in order and record each call."""
 
     def __init__(self, replies: list[str | Exception]) -> None:
         self.replies = list(replies)
         self.histories: list[list[dict[str, Any]]] = []
+        self.stop_sequences: list[list[str] | None] = []
 
     def generate(
         self,
@@ -25,6 +26,7 @@ class FakeLLM:
         stop_sequences: list[str] | None = None,
     ) -> LLMResponse:
         self.histories.append(list(messages))
+        self.stop_sequences.append(stop_sequences)
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
@@ -121,3 +123,36 @@ def test_llm_failure_keeps_previous_steps() -> None:
     assert output.iterations == 1
     assert output.total_requests == 2
     assert output.error is not None and "boom" in output.error
+
+
+def test_stop_sequences_are_sent_to_the_llm() -> None:
+    llm = FakeLLM([CODE, CODE])
+    sandbox = FakeSandbox([ExecutionResult(output="1"), final("done")])
+
+    run(llm, sandbox)
+
+    expected = ["<end_code>", "\nObservation:"]
+    assert llm.stop_sequences == [expected, expected]
+
+
+def test_warning_is_added_to_the_observation() -> None:
+    llm = FakeLLM([CODE + "\n" + CODE, CODE])
+    sandbox = FakeSandbox([ExecutionResult(output="1"), final("done")])
+
+    run(llm, sandbox)
+
+    observation = llm.histories[1][-1]["content"]
+    assert observation.startswith("Observation:\n1")
+    assert "only your first code block" in observation
+    assert len(sandbox.executed) == 2
+
+
+def test_default_limit_is_ten_iterations() -> None:
+    llm = FakeLLM([CODE] * 11)
+    sandbox = FakeSandbox([ExecutionResult()] * 11)
+    loop = AgentLoop(llm, sandbox, CodeExtractor(), PromptManager())
+
+    output = loop.run("1", "mbpp", "task")
+
+    assert output.iterations == output.total_requests == 10
+    assert output.error is not None and "maximum of 10" in output.error
