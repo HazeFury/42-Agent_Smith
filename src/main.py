@@ -1,6 +1,7 @@
 """Application main entry point for Agent Smith."""
 
 import os
+import sys
 from pathlib import Path
 from dotenv import load_dotenv
 from src.core.extraction import CodeExtractor
@@ -25,8 +26,9 @@ def build_task_prompt(task: MBPPTaskInput) -> str:
 
 
 def test_loop() -> None:
-    task = MBPPTaskInput.model_validate_json(Path(
-        "task.json").read_text()
+    task_id = sys.argv[1]
+    task = MBPPTaskInput.model_validate_json(
+        Path(f"evaluations/task_{task_id}.json").read_text()
     )
     load_dotenv()
     keys_str = os.getenv("GEMINI_API_KEYS")
@@ -114,7 +116,9 @@ def test_loop() -> None:
         print("Sandbox output:\n", step.sandbox_output)
     print("\n--- solution ---")
     print(output.solution)
-    Path("solution.json").write_text(output.model_dump_json(indent=2))
+    Path(f"evaluations/solution_{task_id}.json").write_text(
+        output.model_dump_json(indent=2)
+    )
 
 
 if __name__ == "__main__":
