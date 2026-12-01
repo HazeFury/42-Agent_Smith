@@ -10,7 +10,8 @@ standard OpenAI REST API specification (/chat/completions), including:
 - Local runners (vLLM, Ollama)
 
 All providers share the exact same JSON request and response contract:
-- Request: POST {base_url}/chat/completions with "model", "messages", "stop"
+- Request: POST {base_url}/chat/completions with "model", "messages",
+  "stop" and optionally "max_tokens"
 - Response: { "choices": [{ "message": { "content": ... } }], "usage": ... }
 """
 
@@ -61,16 +62,17 @@ class OpenAICompatibleClient:
         self.model_name = model_name
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
-        self._client = httpx.AsyncClient(timeout=60.0)
+        self._client = httpx.Client(timeout=60.0)
 
-    async def generate(
+    def generate(
         self,
         messages: list[dict[str, Any]],
         stop_sequences: list[str] | None = None,
+        max_tokens: int | None = None,
     ) -> LLMResponse:
         """Send chat messages via an HTTP POST following the OpenAI standard.
 
-        Executes an asynchronous POST request to `{base_url}/chat/completions`
+        Executes a blocking POST request to `{base_url}/chat/completions`
         formatted according to the official OpenAI API specification:
         - Payload: `{"model": ..., "messages": [...], "stop": [...]}`
         - Headers: `Authorization: Bearer <token>`, `Content-Type: json`
@@ -81,6 +83,11 @@ class OpenAICompatibleClient:
         Args:
             messages: List of chat message dicts with 'role' and 'content'.
             stop_sequences: Optional tokens halting generation early.
+            max_tokens: Optional ceiling on the tokens generated for this
+                request. The agent loop uses it to enforce the cumulative
+                output budget at the source instead of estimating it, and
+                it also caps the reasoning tokens of reasoning models,
+                which count towards the same budget.
 
         Returns:
             Standardized LLMResponse with generated text and usage metrics.
@@ -100,11 +107,13 @@ class OpenAICompatibleClient:
         }
         if stop_sequences:
             payload["stop"] = stop_sequences
+        if max_tokens is not None and max_tokens > 0:
+            payload["max_tokens"] = max_tokens
 
         start_time: float = time.perf_counter()
 
         try:
-            response = await self._client.post(
+            response = self._client.post(
                 url=url,
                 headers=headers,
                 json=payload,
@@ -150,6 +159,6 @@ class OpenAICompatibleClient:
             model_name=self.model_name,
         )
 
-    async def aclose(self) -> None:
+    def close(self) -> None:
         """Close the underlying HTTP client and release its connections."""
-        await self._client.aclose()
+        self._client.close()
