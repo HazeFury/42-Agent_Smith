@@ -22,7 +22,7 @@
 | **S — Efficacité code** | Résultat du test (code exécutable et correct) + taille / réputation du modèle pour SWE-bench. |
 | **T — Sobriété en tokens** | Tokens de sortie pour la même tâche (le sujet plafonne la sortie à 10 000 tokens et les modèles « raisonneurs » bavards épuisent le quota). |
 
-> **Limites honnêtes de ce classement :** le test est une **tâche unique et courte**. A et T sont mesurés ; S combine ce test et la taille/réputation du modèle, il n'a **pas** été mesuré sur SWE-bench. Les quotas détaillés (RPD/TPM) n'ont pas été re-vérifiés pour cette version : seuls les 429/503 réellement observés sont rapportés.
+> **Limites honnêtes de ce classement :** le test est une **tâche unique et courte**. A et T sont mesurés ; S combine ce test et la taille/réputation du modèle, il n'a **pas** été mesuré sur SWE-bench. Les notes ne tiennent pas compte des quotas détaillés (RPD/TPM), relevés ensuite en section 5 : un rôle « SWE-bench » ne garantit pas que le forfait gratuit suffise.
 
 ---
 
@@ -136,12 +136,12 @@ Légende : ✅ code correct au test · ❌ code incorrect · ⛔ erreur.
 
 ### 4.1. NVIDIA NIM (build.nvidia.com)
 - **Points forts :** 100 % compatible OpenAI ; latence stable ~3 s sur les modèles Nemotron/Laguna ; Nemotron-3-Ultra (550B) est à la fois sobre (225 tokens) et correct. Pool de 2 clés dans `NVIDIA_API_KEYS`.
-- **Vigilance :** crédits d'évaluation (pool limité, rotation de clés indispensable). Plusieurs gros modèles du catalogue sont **inutilisables** : timeouts > 150 s (Mistral Large 4, MiniMax, GLM, Step) ou 100 s (Kimi K3.1). Ne pas les inclure dans la chaîne de repli.
+- **Vigilance :** accès gratuit limité en débit (voir section 5). Plusieurs gros modèles du catalogue sont **inutilisables** : timeouts > 150 s (Mistral Large 4, MiniMax, GLM, Step) ou 100 s (Kimi K3.1). Ne pas les inclure dans la chaîne de repli.
 - `nemotron-3.5-lightning-30b-a3b` : raisonnement natif, mais 639 tokens pour une tâche triviale → à réserver à la planification.
 
 ### 4.2. Groq
 - **Points forts :** latence ~1 s, ce qui laisse une large marge face au timeout de 900 s de SWE-bench. `qwen/qwen3.8-27b` est le plus sobre du lot (118 tokens). `gpt-oss-120b` : contexte 131k.
-- **Vigilance :** les limites TPM se saturent vite sur de gros dépôts : **rotation des 2 clés obligatoire** (`GROCK_API_KEYS`, nom de variable à conserver tel quel côté code). Catalogue réduit (3 modèles de chat).
+- **Vigilance :** les limites TPM se saturent vite sur de gros dépôts. La rotation des 2 clés (`GROCK_API_KEYS`, nom de variable à conserver tel quel côté code) n'aide que si elles appartiennent à des organisations différentes. Catalogue réduit (3 modèles de chat).
 
 ### 4.3. Google AI Studio (Gemini)
 - **Points forts :** fenêtre de contexte très grande ; les modèles `flash-lite` sont rapides (1.6-2.2 s) et sobres.
@@ -150,7 +150,7 @@ Légende : ✅ code correct au test · ❌ code incorrect · ⛔ erreur.
 
 ### 4.4. Cloudflare Workers AI
 - **Points forts :** `qwen2.5-coder-32b` est le plus sobre de tous les modèles testés (100 tokens), 3.3 s. Compatible OpenAI via `/accounts/<id>/ai/v1`.
-- **Vigilance :** les gros modèles récents (Kimi K2.7, GLM 5.3 Flash, DeepSeek V4) sont **refusés en plan Free (403)**. Quota gratuit de 10 000 *neurons*/jour (valeur de l'ancienne version, non re-vérifiée) : à surveiller. Pas d'endpoint `/models` : utiliser `/ai/models/search`. La variable d'environnement s'appelle `CLOUDFLARE_COUNT_ID` (sic, pour *account id*).
+- **Vigilance :** les gros modèles récents (Kimi K2.7, GLM 5.3 Flash, DeepSeek V4) sont **refusés en plan Free (403)**. Quota gratuit de 10 000 *neurons*/jour (voir section 5) : à surveiller. Pas d'endpoint `/models` : utiliser `/ai/models/search`. La variable d'environnement s'appelle `CLOUDFLARE_COUNT_ID` (sic, pour *account id*).
 
 ### 4.5. OpenRouter (`:free`)
 - **Points forts :** donne accès à Nemotron-3-Ultra et `north-mini-code` en doublon des autres providers, donc un fallback de plus.
@@ -158,14 +158,65 @@ Légende : ✅ code correct au test · ❌ code incorrect · ⛔ erreur.
 
 ### 4.6. Cohere
 - **Points forts :** `command-a-03-2025` est correct et sobre (166 tokens, 2.3 s).
-- **Vigilance :** `command-r-08-2024` et `command-r-plus-08-2024` ont échoué au test ; `command-a-reasoning` consomme 1288 tokens. Quota Trial restreint (~1 000 requêtes/mois d'après l'ancienne version) : fournisseur d'appoint uniquement.
+- **Vigilance :** `command-r-08-2024` et `command-r-plus-08-2024` ont échoué au test ; `command-a-reasoning` consomme 1288 tokens. Quota Trial restreint (1 000 requêtes/mois) : fournisseur d'appoint uniquement.
 
 ---
 
-## 5. Recommandations pratiques
+## 5. Forfaits gratuits et exploitabilité pendant l'évaluation
+
+> **Relevé du 2026-12-02.** Les quotas changent souvent : vérifier la console de chaque provider avant l'évaluation.
+
+### 5.1. Quotas
+
+| Provider | Requêtes / min | Requêtes / jour ou mois | Tokens | Portée | Fiabilité du chiffre |
+| :--- | :---: | :---: | :--- | :--- | :--- |
+| **Groq** (`qwen3.8-27b`, `gpt-oss-120b`, `gpt-oss-20b`) | 30 | 1 000 / jour | 8 000 / min, 200 000 / jour (par modèle) | organisation | ⚠️ page officielle, mais tableau non étiqueté « Free » ; mêmes valeurs dans des sources tierces pour le Free |
+| **Google AI Studio** (`3.1-flash-lite`, `3.5-flash-lite`) | 15 | 500 / jour (remise à zéro à minuit, heure du Pacifique) | 250 000 en entrée / min | projet | ⚠️ sources tierces ; portée et remise à zéro officielles |
+| **Google AI Studio** (`3-flash-preview`) | ? | ? | ? | projet | ❓ non trouvé |
+| **NVIDIA NIM** | 40 | 10 000 / jour | aucune limite annoncée | compte | ⚠️ sources tierces uniquement |
+| **OpenRouter** (`:free`, moins de 10 crédits achetés) | 20 | **50 / jour** (jour UTC) | aucune limite annoncée | compte | ✅ officiel (portée : source tierce) |
+| **Cloudflare** | 300 | pas de quota en requêtes | **10 000 neurons / jour** partagés entre les modèles (00:00 UTC) | compte | ✅ officiel |
+| **Cohere** (clé Trial) | 20 | **1 000 / mois** | non précisé | clé Trial | ✅ officiel (portée non précisée) |
+
+### 5.2. Consommation maximale d'une évaluation
+
+| Benchmark | Tâches | Requêtes max | Tokens max (entrée + sortie) | Temps max par tâche |
+| :--- | :---: | :---: | :---: | :---: |
+| MBPP | 5 | 50 | 37 500 (7 500 par tâche) | 120 s |
+| SWE-bench | 3 | 90 | 930 000 (310 000 par tâche) | 900 s |
+
+Ce sont des **pires cas** : toutes les limites du sujet atteintes. Une tâche MBPP réussie en 2 itérations consomme beaucoup moins.
+
+### 5.3. Verdict
+
+| Provider | MBPP | SWE-bench (pire cas) | Commentaire |
+| :--- | :---: | :---: | :--- |
+| **NVIDIA NIM** | ✅ | ✅ | Le plus large, si les 40 RPM / 10 000 RPD se confirment |
+| **Google flash-lite** | ✅ | ✅ | 500 requêtes / jour, soit environ 3 évaluations complètes (140 requêtes chacune) par modèle |
+| **Groq** | ✅ avec backoff | ❌ | 8 000 tokens / min = 120 000 tokens au plus en 900 s ; une tâche à 310 000 tokens dépasse aussi le quota journalier |
+| **Cloudflare** | ✅ | ❌ | MBPP : environ 2 500 neurons au pire. Une tâche SWE-bench complète en demande environ 10 000 à 19 000 selon le modèle |
+| **Cohere** | ✅ | ⚠️ secours | Au pire, 20 passages MBPP ou 11 passages SWE-bench par **mois**, développement compris |
+| **OpenRouter** | ⚠️ secours | ❌ | 50 requêtes / jour : un seul passage MBPP au pire, et SWE-bench en demande 90 |
+
+### 5.4. Précautions
+
+- **La rotation de clés n'augmente pas toujours le quota.** Chez Groq (organisation) et Google (projet), deux clés du même espace partagent les mêmes limites. Il en va de même chez NVIDIA si les clés viennent du même compte.
+- **Le développement consomme le même quota** : ne pas lancer de campagne de tests le jour de l'évaluation sur le provider retenu.
+- **Groq :** un billet tiers annonce une baisse à 10 requêtes / min et 100 / jour à partir du 14 décembre 2026. La page officielle consultée n'en dit rien : **non confirmé**, à surveiller.
+- **Vérifier ses propres quotas :** [AI Studio](https://aistudio.google.com/rate-limit), [console Groq](https://console.groq.com/settings/limits), [build.nvidia.com](https://build.nvidia.com).
+
+### 5.5. Sources
+
+- Officielles : [Groq](https://console.groq.com/docs/rate-limits), [Google](https://aistudio.google.com/docs/rate-limits), [OpenRouter](https://openrouter.ai/docs/api/reference/limits), [Cloudflare (tarifs)](https://developers.cloudflare.com/workers-ai/platform/pricing/), [Cloudflare (limites)](https://developers.cloudflare.com/workers-ai/platform/limits/), [Cohere](https://docs.cohere.com/docs/rate-limits).
+- Tierces : [Gemini](https://www.aifreeapi.com/en/posts/google-gemini-api-free-tier), [NVIDIA NIM](https://mvalentsev.github.io/awesome-free-ai-coding/providers/nvidia-nim/).
+
+---
+
+## 6. Recommandations pratiques
 
 1. **Chaîne de repli suggérée (SWE-bench) :**
-   `NVIDIA nemotron-3-ultra-550b` → `Groq gpt-oss-120b` → `Groq qwen3.8-27b` → `Gemini 3.1-flash-lite` → `OpenRouter nemotron-3-ultra:free`.
+   `NVIDIA nemotron-3-ultra-550b` → `Gemini 3.1-flash-lite` → `Gemini 3.5-flash-lite` → `NVIDIA laguna-xs-2.1` → `Cohere command-a-03-2025`.
+   Groq est écarté de cette chaîne à cause de son quota de tokens (section 5).
 2. **MBPP / tests rapides :** `Groq qwen3.8-27b` ou `gpt-oss-20b`, `Gemini 3.5-flash-lite`, `NVIDIA nemotron-3.5-bolt-e4b`.
 3. **Providers d'appoint (quota faible ou instable) :** Cloudflare, Cohere, OpenRouter.
 4. **Une seule classe client :** tous ces modèles sont servis par `OpenAICompatibleClient` ; seuls `base_url`, `api_key` et `model_name` changent.

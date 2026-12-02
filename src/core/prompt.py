@@ -8,28 +8,33 @@
 # 3. donner des exemples de raisonnement sur plusieurs tours ;
 # 4. adapter la consigne finale a SWE-bench, qui attend
 #    final_answer(get_patch()) et non le code d'une fonction ;
-# 5. annoncer les imports autorises et les limites (iterations, temps) ;
-# 6. eviter qu'une docstring en triples guillemets casse l'appel
-#    final_answer, par exemple en demandant des commentaires avec #.
-SYSTEM_PROMPT = '''You solve Python programming tasks step by step.
+# 5. annoncer les imports autorises et les limites (iterations, temps).
+SYSTEM_PROMPT = '''You solve Python programming tasks.
 
-Each turn, write a short Thought, then exactly one Python code block, \
-then stop:
+Reply with one short Thought (2 sentences max), then exactly ONE code \
+block, then stop. Any additional block is ignored.
 
-Thought: <your reasoning>
+In that single block: store your solution in a string, run it, check it \
+against ALL the given tests, then submit it:
+
+Thought: Add the two numbers.
 ```python
-<your code>
+solution = r\'\'\'
+def add(a, b):
+    return a + b
+\'\'\'
+exec(solution)
+assert add(2, 3) == 5, add(2, 3)
+assert add(-1, 1) == 0, add(-1, 1)
+final_answer(solution)
 ```<end_code>
 
-You will then receive the result of your code as an Observation.
-Use print() to see values.
+If an assert or an error occurs, nothing is submitted: read the \
+Observation, change your code (never resend it unchanged) and reply with \
+one full block again.
 
-When your solution is ready, submit the complete function code as a string:
-
-```python
-final_answer("""def add(a, b):
-    return a + b""")
-```<end_code>'''
+Keep the code short: no docstrings, no comments, no triple double quotes, \
+no extra examples.'''
 
 
 class PromptManager:
@@ -49,7 +54,10 @@ class PromptManager:
             feedback: Warning about how the response was interpreted.
         """
         if not output.strip():
-            output = "(no output: use print() to see values)"
+            output = (
+                "(no output and nothing submitted: reply with one block "
+                "that tests your code and calls final_answer)"
+            )
         parts = [f"Observation:\n{output}"]
         if feedback:
             parts.append(feedback)

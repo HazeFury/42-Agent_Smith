@@ -31,14 +31,18 @@ def test_loop() -> None:
         Path(f"evaluations/task_{task_id}.json").read_text()
     )
     load_dotenv()
-    keys_str = os.getenv("GEMINI_API_KEYS")
-    # keys_str = os.getenv("GROCK_API_KEYS")
-    # keys_str = os.getenv("COHERE_API_KEYS")
-    # keys_str = os.getenv("COHERE_API_KEYS")
-    # keys_str = os.getenv("OPENROUTER_API_KEYS")
-    # keys_str = os.getenv("CLOUDFLARE_API_KEY")
+    # keys_str = os.getenv("GEMINI_API_KEYS")
+    # `gemini-3.5-flash-lite` 10/10
+    # `gemini-3.1-flash-lite` 9/10
+    # `gemini-3-flash-preview` 9/10
+    # keys_str = os.getenv("GROCK_API_KEYS") # !!1000 tokens de sortie/min
+    # keys_str = os.getenv("COHERE_API_KEYS") # 9/10
+    keys_str = os.getenv("OPENROUTER_API_KEYS") # nemotron-3-ultra-550b-a55b 6/10
+    # keys_str = os.getenv("CLOUDFLARE_API_KEY") 8/10
     # count_id = os.getenv("CLOUDFLARE_COUNT_ID")
-    # keys_str = os.getenv("NVIDIA_API_KEYS")
+    # keys_str = os.getenv("NVIDIA_API_KEYS") # nvidia/nemotron-3.5-bolt-e4b 7/10
+    # nvidia/nemotron-3-ultra-550b-a55b 7/10
+    # keys_str = os.getenv("MISTRAL_API_KEY_5")
 
     api_key = keys_str.split(",")[0].strip().strip('"')
 
@@ -50,15 +54,15 @@ def test_loop() -> None:
     # open connections out of the first worker only. A worker restarted after
     # a timeout or a crash inherits them.
     with SandboxRunner(SandboxConfig()) as sandbox:
-        llm_client = OpenAICompatibleClient(
-            model_name="gemini-3.5-flash-lite",
-            base_url=(
-                "https://generativelanguage.googleapis.com/v1beta/openai"
-            ),
-            api_key=api_key,
-        )
         # llm_client = OpenAICompatibleClient(
-        #             model_name="@openai/gpt-oss-120b",
+        #     model_name="gemini-3.5-flash-lite",
+        #     base_url=(
+        #         "https://generativelanguage.googleapis.com/v1beta/openai"
+        #     ),
+        #     api_key=api_key,
+        # )
+        # llm_client = OpenAICompatibleClient(
+        #             model_name="openai/gpt-oss-120b",
         #             base_url=(
         #                 "https://api.groq.com/openai/v1"
         #             ),
@@ -71,13 +75,13 @@ def test_loop() -> None:
         #             ),
         #             api_key=api_key,
         #         )
-        # llm_client = OpenAICompatibleClient(
-        #             model_name="cohere/north-mini-code:free",
-        #             base_url=(
-        #                 "https://openrouter.ai/api/v1"
-        #             ),
-        #             api_key=api_key,
-        #         )
+        llm_client = OpenAICompatibleClient(
+                    model_name="nvidia/nemotron-3-ultra-550b-a55b:free",
+                    base_url=(
+                        "https://openrouter.ai/api/v1"
+                    ),
+                    api_key=api_key,
+                )
         # llm_client = OpenAICompatibleClient(
         #             model_name="@cf/qwen/qwen2.5-coder-32b-instruct",
         #             base_url=(
@@ -92,6 +96,11 @@ def test_loop() -> None:
         #             ),
         #             api_key=api_key,
         #         )
+        # llm_client = OpenAICompatibleClient(
+        #     model_name="mistral-small-latest",
+        #     base_url="https://api.mistral.ai/v1",
+        #     api_key=api_key,
+        # )
         try:
             agent = AgentLoop(
                 llm_client, sandbox, CodeExtractor(), PromptManager()
