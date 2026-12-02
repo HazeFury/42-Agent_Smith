@@ -87,12 +87,12 @@ class AgentLoop:
                 error = f"LLM call failed: {err}"
                 break
 
-            step, result = self._run_step(iteration, response)
+            step, exec_result = self._run_step(iteration, response)
             steps.append(step)
 
-            if result is not None and result.is_final_answer:
+            if exec_result is not None and exec_result.is_final_answer:
                 success = True
-                solution = result.final_answer_value or ""
+                solution = exec_result.final_answer_value or ""
                 break
 
             messages.append({"role": "assistant", "content": response.text})
@@ -131,7 +131,7 @@ class AgentLoop:
             execution result (``None`` if nothing was executed).
         """
         code = ""
-        result: ExecutionResult | None = None
+        exec_result: ExecutionResult | None = None
         try:
             extraction = self.extractor.extract(response.text)
         except CodeExtractionError as err:
@@ -140,13 +140,13 @@ class AgentLoop:
             )
         else:
             code = extraction.code
-            result = self.sandbox.execute(code)
-            if result.is_final_answer:
+            exec_result = self.sandbox.execute(code)
+            if exec_result.is_final_answer:
                 # Nothing is sent back to the LLM: record the raw output.
-                observation = result.output
+                observation = exec_result.output
             else:
                 observation = self.prompt_manager.format_observation(
-                    result.output, extraction.feedback()
+                    exec_result.output, extraction.feedback()
                 )
 
         step = StepMetrics(
@@ -160,4 +160,4 @@ class AgentLoop:
             sandbox_input=code,
             sandbox_output=observation,
         )
-        return step, result
+        return step, exec_result

@@ -45,20 +45,22 @@ class PromptManager:
 
     # TODO: verifier que les outils d'edition signalent les erreurs de
     # syntaxe et de lint dans leur sortie, comme l'exige le sujet.
-    def format_observation(self, output: str, feedback: str = "") -> str:
+    def format_observation(
+            self, sandbox_output: str, feedback: str = "") -> str:
         """Build the message sent back to the LLM after an execution.
 
         Args:
-            output: Sandbox output, which already reports errors, timeouts
-                and truncation.
+            sandbox_output: Sandbox sandbox_output, which already reports
+                errors, timeouts and truncation.
             feedback: Warning about how the response was interpreted.
         """
-        if not output.strip():
-            output = (
-                "(no output and nothing submitted: reply with one block "
-                "that tests your code and calls final_answer)"
+        if not sandbox_output.strip():
+            sandbox_output = (
+                "(no sandbox_output and nothing submitted: "
+                "reply with one block  that tests your code "
+                "and calls final_answer)"
             )
-        parts = [f"Observation:\n{output}"]
+        parts = [f"Observation:\n{sandbox_output}"]
         if feedback:
             parts.append(feedback)
         return "\n".join(parts)
