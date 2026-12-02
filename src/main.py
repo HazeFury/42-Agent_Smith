@@ -24,7 +24,8 @@ def build_task_prompt(task: MBPPTaskInput) -> str:
     )
 
 
-def test_loop() -> None:
+def main() -> None:
+    """Run an end-to-end MBPP agent loop test from task.json."""
     task = MBPPTaskInput.model_validate_json(Path(
         "task.json").read_text()
     )
@@ -38,15 +39,18 @@ def test_loop() -> None:
     # count_id = os.getenv("CLOUDFLARE_COUNT_ID")
     # keys_str = os.getenv("NVIDIA_API_KEYS")
 
+    if not keys_str:
+        logger.error("GEMINI_API_KEYS is missing: add it to the .env file.")
+        return
+
     api_key = keys_str.split(",")[0].strip().strip('"')
 
     if not api_key:
         logger.error("GEMINI_API_KEYS is missing: add it to the .env file.")
         return
 
-    # The sandbox worker is a fork: creating it before the HTTP client keeps
-    # open connections out of the first worker only. A worker restarted after
-    # a timeout or a crash inherits them.
+    # The sandbox worker runs in a spawned isolated process with its
+    # environment cleared and tools relayed over JSON IPC.
     with SandboxRunner(SandboxConfig()) as sandbox:
         llm_client = OpenAICompatibleClient(
             model_name="gemini-3.5-flash-lite",
@@ -95,7 +99,9 @@ def test_loop() -> None:
                 llm_client, sandbox, CodeExtractor(), PromptManager()
             )
             print("Running the agent loop...")
-            output = agent.run(str(task.task_id), "mbpp", build_task_prompt(task))
+            output = agent.run(
+                str(task.task_id), "mbpp", build_task_prompt(task)
+            )
             if output.error:
                 print(f"error: {output.error}")
         finally:
@@ -118,4 +124,4 @@ def test_loop() -> None:
 
 
 if __name__ == "__main__":
-    test_loop()
+    main()
