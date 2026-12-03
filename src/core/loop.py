@@ -121,7 +121,7 @@ class AgentLoop:
         )
 
     def _run_step(
-        self, iteration: int, response: LLMResponse
+        self, iteration: int, llm_response: LLMResponse
     ) -> tuple[StepMetrics, ExecutionResult | None]:
         """Extract the code of an LLM response and execute it.
 
@@ -133,7 +133,7 @@ class AgentLoop:
         code = ""
         exec_result: ExecutionResult | None = None
         try:
-            extraction = self.extractor.extract(response.text)
+            extraction = self.extractor.extract(llm_response.text)
         except CodeExtractionError as err:
             observation = self.prompt_manager.format_extraction_failure(
                 err.message
@@ -151,12 +151,12 @@ class AgentLoop:
 
         step = StepMetrics(
             step=iteration,
-            input_tokens=response.input_tokens,
-            output_tokens=response.output_tokens,
-            request_time_ms=response.request_time_ms,
-            api_url=response.api_url,
-            model_name=response.model_name,
-            llm_output=response.text,
+            input_tokens=llm_response.input_tokens,
+            output_tokens=llm_response.output_tokens,
+            request_time_ms=llm_response.request_time_ms,
+            api_url=llm_response.api_url,
+            model_name=llm_response.model_name,
+            llm_output=llm_response.text,
             sandbox_input=code,
             sandbox_output=observation,
         )

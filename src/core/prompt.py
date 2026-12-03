@@ -3,7 +3,9 @@
 
 # TODO: completer le prompt systeme (section V.1 du sujet). Chaque ligne
 # est renvoyee a chaque tour : surveiller le budget de 6 000 tokens (MBPP).
-# 1. documenter les outils disponibles ;
+# 1. documenter les outils disponibles ; ajouter dans le prompt:
+# Tool calls return a value but display nothing. You only see what you \
+# print: use print(read_file(filepath="main.py")).
 # 2. donner un exemple complet Thought, Code, Observation ;
 # 3. donner des exemples de raisonnement sur plusieurs tours ;
 # 4. adapter la consigne finale a SWE-bench, qui attend
@@ -50,20 +52,20 @@ class PromptManager:
         """Build the message sent back to the LLM after an execution.
 
         Args:
-            sandbox_output: Sandbox sandbox_output, which already reports
+            sandbox_output: Sandbox output, which already reports
                 errors, timeouts and truncation.
             feedback: Warning about how the response was interpreted.
         """
         if not sandbox_output.strip():
             sandbox_output = (
-                "(no sandbox_output and nothing submitted: "
-                "reply with one block  that tests your code "
+                "(no output and nothing submitted: "
+                "reply with one block that tests your code "
                 "and calls final_answer)"
             )
-        parts = [f"Observation:\n{sandbox_output}"]
+        observation = f"Observation:\n{sandbox_output}"
         if feedback:
-            parts.append(feedback)
-        return "\n".join(parts)
+            observation = f"{observation}\n{feedback}"
+        return observation
 
     def format_extraction_failure(self, reason: str) -> str:
         """Build the message sent when no code could be executed."""

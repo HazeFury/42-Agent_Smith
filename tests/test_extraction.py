@@ -17,10 +17,14 @@ from src.core.extraction import (
 )
 
 
+def _printed(call: str) -> str:
+    """Code expected for a tool call: run it, then show its result."""
+    return f"result = {call}\nprint(result)"
+
+
 # --------------------------------------------------------------------------
 # MarkdownExtractor
 # --------------------------------------------------------------------------
-
 
 def test_markdown_simple_block() -> None:
     """A closed python block is extracted, not truncated."""
@@ -189,7 +193,7 @@ def test_xml_single_parameter() -> None:
     result = XMLExtractor().extract(text)
 
     assert result is not None
-    assert result.code == "result = read_file(filepath='main.py')"
+    assert result.code == _printed("read_file(filepath='main.py')")
     assert result.source_format == "xml"
     assert result.truncated is False
 
@@ -205,7 +209,7 @@ def test_xml_several_parameters() -> None:
     result = XMLExtractor().extract(text)
 
     assert result is not None
-    assert result.code == "result = search_code(pattern='foo', path='src')"
+    assert result.code == _printed("search_code(pattern='foo', path='src')")
 
 
 def test_xml_no_parameter() -> None:
@@ -213,7 +217,7 @@ def test_xml_no_parameter() -> None:
     result = XMLExtractor().extract('<invoke name="list_files"></invoke>')
 
     assert result is not None
-    assert result.code == "result = list_files()"
+    assert result.code == _printed("list_files()")
 
 
 def test_xml_wrapped_in_function_calls() -> None:
@@ -229,7 +233,7 @@ def test_xml_wrapped_in_function_calls() -> None:
     result = XMLExtractor().extract(text)
 
     assert result is not None
-    assert result.code == "result = read_file(filepath='main.py')"
+    assert result.code == _printed("read_file(filepath='main.py')")
 
 
 def test_xml_multiline_value_keeps_indentation() -> None:
@@ -270,7 +274,7 @@ def test_xml_takes_first_invoke_when_several() -> None:
     result = XMLExtractor().extract(text)
 
     assert result is not None
-    assert result.code == "result = first_tool()"
+    assert result.code == _printed("first_tool()")
 
 
 def test_xml_returns_none_without_invoke() -> None:
@@ -314,7 +318,7 @@ def test_json_simple_call() -> None:
     result = JSONExtractor().extract(text)
 
     assert result is not None
-    assert result.code == "result = read_file(filepath='main.py')"
+    assert result.code == _printed("read_file(filepath='main.py')")
     assert result.source_format == "json"
     assert result.truncated is False
 
@@ -327,7 +331,7 @@ def test_json_several_arguments() -> None:
     result = JSONExtractor().extract(text)
 
     assert result is not None
-    assert result.code == "result = search_code(pattern='foo', path='src')"
+    assert result.code == _printed("search_code(pattern='foo', path='src')")
 
 
 def test_json_missing_arguments_means_no_argument() -> None:
@@ -335,7 +339,7 @@ def test_json_missing_arguments_means_no_argument() -> None:
     result = JSONExtractor().extract(_tool_call('{"name": "list_files"}'))
 
     assert result is not None
-    assert result.code == "result = list_files()"
+    assert result.code == _printed("list_files()")
 
 
 def test_json_empty_arguments() -> None:
@@ -344,7 +348,7 @@ def test_json_empty_arguments() -> None:
     result = JSONExtractor().extract(text)
 
     assert result is not None
-    assert result.code == "result = list_files()"
+    assert result.code == _printed("list_files()")
 
 
 def test_json_value_types_are_preserved() -> None:
@@ -383,7 +387,7 @@ def test_json_multiline_payload() -> None:
     result = JSONExtractor().extract(text)
 
     assert result is not None
-    assert result.code == "result = read_file(filepath='main.py')"
+    assert result.code == _printed("read_file(filepath='main.py')")
 
 
 def test_json_quotes_and_newlines_in_value_stay_valid_python() -> None:
@@ -405,7 +409,7 @@ def test_json_takes_first_tool_call_when_several() -> None:
     result = JSONExtractor().extract(text)
 
     assert result is not None
-    assert result.code == "result = first_tool()"
+    assert result.code == _printed("first_tool()")
 
 
 def test_json_returns_none_without_tag() -> None:
@@ -479,7 +483,7 @@ def test_react_simple_call() -> None:
     result = ReActExtractor().extract(text)
 
     assert result is not None
-    assert result.code == "result = read_file(filepath='main.py')"
+    assert result.code == _printed("read_file(filepath='main.py')")
     assert result.source_format == "react"
     assert result.truncated is False
 
@@ -493,7 +497,7 @@ def test_react_several_arguments() -> None:
     result = ReActExtractor().extract(text)
 
     assert result is not None
-    assert result.code == "result = search_code(pattern='foo', path='src')"
+    assert result.code == _printed("search_code(pattern='foo', path='src')")
 
 
 def test_react_missing_action_input_means_no_argument() -> None:
@@ -501,7 +505,7 @@ def test_react_missing_action_input_means_no_argument() -> None:
     result = ReActExtractor().extract("Action: list_files\n")
 
     assert result is not None
-    assert result.code == "result = list_files()"
+    assert result.code == _printed("list_files()")
 
 
 def test_react_empty_action_input() -> None:
@@ -509,7 +513,7 @@ def test_react_empty_action_input() -> None:
     result = ReActExtractor().extract("Action: list_files\nAction Input: {}")
 
     assert result is not None
-    assert result.code == "result = list_files()"
+    assert result.code == _printed("list_files()")
 
 
 def test_react_value_types_are_preserved() -> None:
@@ -545,7 +549,7 @@ def test_react_multiline_json_on_next_line() -> None:
     result = ReActExtractor().extract(text)
 
     assert result is not None
-    assert result.code == "result = read_file(filepath='main.py')"
+    assert result.code == _printed("read_file(filepath='main.py')")
 
 
 def test_react_ignores_hallucinated_observation_and_next_step() -> None:
@@ -562,7 +566,7 @@ def test_react_ignores_hallucinated_observation_and_next_step() -> None:
     result = ReActExtractor().extract(text)
 
     assert result is not None
-    assert result.code == "result = read_file(filepath='main.py')"
+    assert result.code == _printed("read_file(filepath='main.py')")
 
 
 def test_react_action_input_before_action_is_ignored() -> None:
@@ -571,7 +575,7 @@ def test_react_action_input_before_action_is_ignored() -> None:
     result = ReActExtractor().extract(text)
 
     assert result is not None
-    assert result.code == "result = tool()"
+    assert result.code == _printed("tool()")
 
 
 def test_react_final_answer_is_a_regular_call() -> None:
@@ -580,7 +584,7 @@ def test_react_final_answer_is_a_regular_call() -> None:
     result = ReActExtractor().extract(text)
 
     assert result is not None
-    assert result.code == "result = final_answer(answer='42')"
+    assert result.code == _printed("final_answer(answer='42')")
 
 
 def test_react_returns_none_without_action() -> None:
@@ -842,7 +846,7 @@ def test_xml_two_invokes_second_ignored() -> None:
     result = XMLExtractor().extract(text)
 
     assert result is not None
-    assert result.code == "result = a()"
+    assert result.code == _printed("a()")
     assert result.ignored_blocks == 1
 
 
@@ -855,7 +859,7 @@ def test_json_two_tool_calls_second_ignored() -> None:
     result = JSONExtractor().extract(text)
 
     assert result is not None
-    assert result.code == "result = a()"
+    assert result.code == _printed("a()")
     assert result.ignored_blocks == 1
 
 
@@ -865,7 +869,7 @@ def test_react_two_actions_second_ignored() -> None:
     result = ReActExtractor().extract(text)
 
     assert result is not None
-    assert result.code == "result = a()"
+    assert result.code == _printed("a()")
     assert result.ignored_blocks == 1
 
 
@@ -974,3 +978,14 @@ def test_react_errors_follow_the_convention(text: str) -> None:
     message = exc_info.value.message
     assert "Your action was not executed." in message
     assert "Action Input:" in message
+
+
+def test_tool_call_result_is_printed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Running a converted tool call shows the returned value."""
+    code = build_tool_call("read_file", {"filepath": "a.py"})
+
+    exec(code, {"read_file": lambda filepath: f"content of {filepath}"})
+
+    assert capsys.readouterr().out == "content of a.py\n"
