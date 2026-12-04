@@ -6,7 +6,11 @@ from src.core.exceptions import AgentSmithException
 from src.core.extraction import CodeExtractor
 from src.core.loop import AgentLoop
 from src.core.prompt import PromptManager
-from src.models.models_private import ExecutionResult, LLMResponse
+from src.models.models_private import (
+    AgentLimits,
+    ExecutionResult,
+    LLMResponse,
+)
 from src.models.models_public import SolutionOutput
 
 CODE = "```python\nprint(1)\n```"
@@ -19,14 +23,17 @@ class FakeLLM:
         self.replies = list(replies)
         self.histories: list[list[dict[str, Any]]] = []
         self.stop_sequences: list[list[str] | None] = []
+        self.max_tokens: list[int | None] = []
 
     def generate(
         self,
         messages: list[dict[str, Any]],
         stop_sequences: list[str] | None = None,
+        max_tokens: int | None = None,
     ) -> LLMResponse:
         self.histories.append(list(messages))
         self.stop_sequences.append(stop_sequences)
+        self.max_tokens.append(max_tokens)
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
@@ -52,11 +59,17 @@ def final(value: str) -> ExecutionResult:
 
 
 def run(
-    llm: FakeLLM, sandbox: FakeSandbox, max_iterations: int = 10
+    llm: FakeLLM,
+    sandbox: FakeSandbox,
+    max_iterations: int = 10,
+    max_output_tokens: int = 1500,
 ) -> SolutionOutput:
-    loop = AgentLoop(
-        llm, sandbox, CodeExtractor(), PromptManager(), max_iterations
+    limits = AgentLimits(
+        max_iterations=max_iterations,
+        max_input_tokens=6000,
+        max_output_tokens=max_output_tokens,
     )
+    loop = AgentLoop(limits, llm, sandbox, CodeExtractor(), PromptManager())
     return loop.run("1", "mbpp", "task")
 
 
@@ -150,9 +163,36 @@ def test_warning_is_added_to_the_observation() -> None:
 def test_default_limit_is_ten_iterations() -> None:
     llm = FakeLLM([CODE] * 11)
     sandbox = FakeSandbox([ExecutionResult()] * 11)
-    loop = AgentLoop(llm, sandbox, CodeExtractor(), PromptManager())
+    limits = AgentLimits(max_input_tokens=6000, max_output_tokens=1500)
+    loop = AgentLoop(limits, llm, sandbox, CodeExtractor(), PromptManager())
 
     output = loop.run("1", "mbpp", "task")
 
     assert output.iterations == output.total_requests == 10
     assert output.error is not None and "maximum of 10" in output.error
+
+
+def test_output_budget_caps_max_tokens() -> None:
+    llm = FakeLLM([CODE] * 5)
+    sandbox = FakeSandbox([ExecutionResult()] * 5)
+
+    output = run(llm, sandbox, max_output_tokens=108)
+
+    # 108 then 103 tokens remain; 98 is below the minimum of 100.
+    assert llm.max_tokens == [108, 103]
+    assert output.success is False
+    assert output.iterations == output.total_requests == 2
+    assert output.total_output_tokens == 10
+    assert output.error is not None and "output tokens" in output.error
+
+
+def test_exhausted_output_budget_makes_no_llm_call() -> None:
+    llm = FakeLLM([CODE])
+    sandbox = FakeSandbox([])
+
+    output = run(llm, sandbox, max_output_tokens=50)
+
+    assert llm.max_tokens == []
+    assert output.success is False
+    assert output.iterations == output.total_requests == 0
+    assert output.error is not None and "output tokens" in output.error

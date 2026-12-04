@@ -34,6 +34,7 @@ from src.models.models_public import (
     SandboxConfig,
     SolutionOutput,
 )
+from src.models.models_private import AgentLimits
 from src.sandbox import SandboxRunner
 
 TIME_LIMIT_SECONDS = 120
@@ -41,6 +42,8 @@ TIME_LIMIT_SECONDS = 120
 # solution: the grader kills the agent at TIME_LIMIT_SECONDS.
 SAFETY_MARGIN_SECONDS = 10.0
 MAX_ITERATIONS = 10
+MAX_INPUT_TOKENS = 6000
+MAX_OUTPUT_TOKENS = 1500
 MODEL_NAME_DEFAULT = "gemini-3.5-flash-lite"
 PROVIDER_URL_DEFAULT = "https://generativelanguage.googleapis.com/" \
                        "v1beta/openai"
@@ -105,7 +108,10 @@ def solve(
     Raises:
         AgentSmithException: If the provider is unknown or has no API key.
     """
-    api_key = load_api_keys(provider_url)[0]
+    try:
+        api_key = load_api_keys(provider_url)[0]
+    except AgentSmithException as err:
+        sys.exit(str(err))
     sandbox = SandboxRunner(config=SandboxConfig())
     with sandbox:
         llm_client = OpenAICompatibleClient(
@@ -115,10 +121,14 @@ def solve(
 
         try:
             agent_loop = AgentLoop(
+                AgentLimits(
+                    max_iterations=MAX_ITERATIONS,
+                    max_input_tokens=MAX_INPUT_TOKENS,
+                    max_output_tokens=MAX_OUTPUT_TOKENS
+                    ),
                 llm_client, sandbox,
                 CodeExtractor(),
                 PromptManager(),
-                max_iterations=MAX_ITERATIONS
                 )
 
             completed_task = agent_loop.run(

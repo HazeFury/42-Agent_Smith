@@ -9,6 +9,7 @@ from src.core.logger import get_logger
 from src.core.loop import AgentLoop
 from src.core.prompt import PromptManager
 from src.llm.openai_compatible import OpenAICompatibleClient
+from src.models.models_private import AgentLimits
 from src.models.models_public import SandboxConfig, MBPPTaskInput
 from src.sandbox import SandboxRunner
 
@@ -31,7 +32,7 @@ def test_loop() -> None:
         Path(f"evaluations/task_{task_id}.json").read_text()
     )
     load_dotenv()
-    keys_str = os.getenv("GEMINI_API_KEYS")
+    keys_str = os.getenv("GEMINI_API_KEYS", "")
     #   `gemini-3.5-flash-lite` 10/10
     #   `gemini-3.1-flash-lite` 9/10
     #   `gemini-3-flash-preview` 9/10
@@ -73,7 +74,7 @@ def test_loop() -> None:
     #   `meta/muse-glimmer-30b` agenterror
     #   `moonshotai/kimi-k3.1-pro` agenterror
 
-   # keys_str = os.getenv("MISTRAL_API_KEY_3")
+    # keys_str = os.getenv("MISTRAL_API_KEY_3")
     # rotation rapide des clés nécéssaire
     #   codestral-2508 4/4 puis agenterror
     #   mistral-medium-3.5 agenterror
@@ -140,11 +141,16 @@ def test_loop() -> None:
         #     api_key=api_key,
         # )
         try:
+            limits = AgentLimits(
+                max_input_tokens=6000, max_output_tokens=1500
+            )
             agent = AgentLoop(
-                llm_client, sandbox, CodeExtractor(), PromptManager()
+                limits, llm_client, sandbox, CodeExtractor(), PromptManager()
             )
             print("Running the agent loop...")
-            output = agent.run(str(task.task_id), "mbpp", build_task_prompt(task))
+            output = agent.run(
+                str(task.task_id), "mbpp", build_task_prompt(task)
+            )
             if output.error:
                 print(f"error: {output.error}")
         finally:

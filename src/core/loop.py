@@ -12,12 +12,13 @@ from src.core.exceptions import AgentSmithException, CodeExtractionError
 from src.core.extraction import CodeExtractor
 from src.core.logger import get_logger
 from src.core.prompt import PromptManager
-from src.models.models_private import ExecutionResult, LLMResponse
+from src.models.models_private import ExecutionResult, LLMResponse, AgentLimits
 from src.models.models_public import SolutionOutput, StepMetrics
 
 logger = get_logger(__name__)
 
 STOP_SEQUENCES = ["<end_code>", "\nObservation:"]
+MIN_REMAINING_OUTPUT_TOKENS = 100
 
 
 class LLMClient(Protocol):
@@ -25,6 +26,7 @@ class LLMClient(Protocol):
         self,
         messages: list[dict[str, Any]],
         stop_sequences: list[str] | None = None,
+        max_tokens: int | None = None
     ) -> LLMResponse: ...
 
 
@@ -35,17 +37,17 @@ class Sandbox(Protocol):
 class AgentLoop:
     def __init__(
         self,
+        agent_limits: AgentLimits,
         llm: LLMClient,
         sandbox: Sandbox,
         extractor: CodeExtractor,
         prompt_manager: PromptManager,
-        max_iterations: int = 10,
     ) -> None:
+        self.agent_limits: AgentLimits = agent_limits
         self.llm: LLMClient = llm
         self.sandbox: Sandbox = sandbox
         self.extractor: CodeExtractor = extractor
         self.prompt_manager: PromptManager = prompt_manager
-        self.max_iterations: int = max_iterations
 
     def run(
         self, task_id: str, benchmark: str, user_prompt: str
@@ -78,10 +80,22 @@ class AgentLoop:
         success = False
         error: str | None = None
 
-        for iteration in range(1, self.max_iterations + 1):
+        for iteration in range(1, self.agent_limits.max_iterations + 1):
+            output_tokens_used = sum(step.output_tokens for step in steps)
+            output_tokens_remaining = (
+                self.agent_limits.max_output_tokens - output_tokens_used)
+            if output_tokens_remaining < MIN_REMAINING_OUTPUT_TOKENS:
+                error = (
+                    f"number of output tokens is below the threshold limit "
+                    f"of {MIN_REMAINING_OUTPUT_TOKENS}"
+                    )
+                break
             total_requests += 1
+
             try:
-                response = self.llm.generate(messages, STOP_SEQUENCES)
+                response = self.llm.generate(
+                    messages, STOP_SEQUENCES, output_tokens_remaining
+                    )
             except AgentSmithException as err:
                 logger.error(f"LLM call failed at step {iteration}: {err}")
                 error = f"LLM call failed: {err}"
@@ -101,8 +115,8 @@ class AgentLoop:
             )
         else:
             error = (
-                f"Reached the maximum of {self.max_iterations} iterations "
-                "without a final answer."
+                f"Reached the maximum of {self.agent_limits.max_iterations} "
+                "iterations without a final answer."
             )
 
         return SolutionOutput(

@@ -8,13 +8,13 @@ from src.core.exceptions import CodeExtractionError
 from src.core.extraction import (
     build_tool_call,
     BaseExtractor,
-    CodeExtractionResult,
     CodeExtractor,
     JSONExtractor,
     MarkdownExtractor,
     ReActExtractor,
     XMLExtractor,
 )
+from src.models.models_private import CodeExtractionResult
 
 
 def _printed(call: str) -> str:
