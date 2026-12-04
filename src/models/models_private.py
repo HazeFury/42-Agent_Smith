@@ -3,6 +3,22 @@ from typing import Optional, Literal
 from pydantic import BaseModel, Field
 
 
+class AgentLimits(BaseModel):
+    """Pydantic model representing the limits for a task"""
+    max_iterations: int = Field(
+        default=10,
+        description="Maximal number of agent loop iterations for a task."
+        )
+    max_input_tokens: int = Field(
+        ...,
+        description="Maximal number of input tokens used for a task."
+        )
+    max_output_tokens: int = Field(
+        ...,
+        description="Maximal number of output tokens used for a task."
+        )
+
+
 class LLMResponse(BaseModel):
     """Pydantic model representing a standardized response from an LLM."""
 

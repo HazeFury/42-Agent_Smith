@@ -3,33 +3,40 @@
 
 # TODO: completer le prompt systeme (section V.1 du sujet). Chaque ligne
 # est renvoyee a chaque tour : surveiller le budget de 6 000 tokens (MBPP).
-# 1. documenter les outils disponibles ;
+# 1. documenter les outils disponibles ; ajouter dans le prompt:
+# Tool calls return a value but display nothing. You only see what you \
+# print: use print(read_file(filepath="main.py")).
 # 2. donner un exemple complet Thought, Code, Observation ;
 # 3. donner des exemples de raisonnement sur plusieurs tours ;
 # 4. adapter la consigne finale a SWE-bench, qui attend
 #    final_answer(get_patch()) et non le code d'une fonction ;
-# 5. annoncer les imports autorises et les limites (iterations, temps) ;
-# 6. eviter qu'une docstring en triples guillemets casse l'appel
-#    final_answer, par exemple en demandant des commentaires avec #.
-SYSTEM_PROMPT = '''You solve Python programming tasks step by step.
+# 5. annoncer les imports autorises et les limites (iterations, temps).
+SYSTEM_PROMPT = '''You solve Python programming tasks.
 
-Each turn, write a short Thought, then exactly one Python code block, \
-then stop:
+Reply with one short Thought (2 sentences max), then exactly ONE code \
+block, then stop. Any additional block is ignored.
 
-Thought: <your reasoning>
+In that single block: store your solution in a string, run it, check it \
+against ALL the given tests, then submit it:
+
+Thought: Add the two numbers.
 ```python
-<your code>
+solution = r\'\'\'
+def add(a, b):
+    return a + b
+\'\'\'
+exec(solution)
+assert add(2, 3) == 5, add(2, 3)
+assert add(-1, 1) == 0, add(-1, 1)
+final_answer(solution)
 ```<end_code>
 
-You will then receive the result of your code as an Observation.
-Use print() to see values.
+If an assert or an error occurs, nothing is submitted: read the \
+Observation, change your code (never resend it unchanged) and reply with \
+one full block again.
 
-When your solution is ready, submit the complete function code as a string:
-
-```python
-final_answer("""def add(a, b):
-    return a + b""")
-```<end_code>'''
+Keep the code short: no docstrings, no comments, no triple double quotes, \
+no extra examples.'''
 
 
 class PromptManager:
@@ -40,20 +47,25 @@ class PromptManager:
 
     # TODO: verifier que les outils d'edition signalent les erreurs de
     # syntaxe et de lint dans leur sortie, comme l'exige le sujet.
-    def format_observation(self, output: str, feedback: str = "") -> str:
+    def format_observation(
+            self, sandbox_output: str, feedback: str = "") -> str:
         """Build the message sent back to the LLM after an execution.
 
         Args:
-            output: Sandbox output, which already reports errors, timeouts
-                and truncation.
+            sandbox_output: Sandbox output, which already reports
+                errors, timeouts and truncation.
             feedback: Warning about how the response was interpreted.
         """
-        if not output.strip():
-            output = "(no output: use print() to see values)"
-        parts = [f"Observation:\n{output}"]
+        if not sandbox_output.strip():
+            sandbox_output = (
+                "(no output and nothing submitted: "
+                "reply with one block that tests your code "
+                "and calls final_answer)"
+            )
+        observation = f"Observation:\n{sandbox_output}"
         if feedback:
-            parts.append(feedback)
-        return "\n".join(parts)
+            observation = f"{observation}\n{feedback}"
+        return observation
 
     def format_extraction_failure(self, reason: str) -> str:
         """Build the message sent when no code could be executed."""

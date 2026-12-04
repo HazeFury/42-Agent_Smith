@@ -157,7 +157,11 @@ class OpenAICompatibleClient:
             )
             usage = response_data.get("usage") or {}
             input_tokens = usage.get("prompt_tokens", 0)
-            output_tokens = usage.get("completion_tokens", 0)
+
+            completion_tokens = usage.get("completion_tokens", 0)
+            total_tokens = usage.get("total-tokens", 0)
+            output_tokens = max(completion_tokens, total_tokens - input_tokens)
+
         except (
             ValueError, KeyError, IndexError, TypeError, AttributeError
         ) as err:

@@ -31,8 +31,9 @@ def build_tool_call(name: str, arguments: dict[str, Any]) -> str:
 
     is parsed by its extractor, then converted by this function:
 
-    >>> build_tool_call("read_file", {"filepath": "main.py"})
-    "result = read_file(filepath='main.py')"
+    >>> print(build_tool_call("read_file", {"filepath": "main.py"}))
+    result = read_file(filepath='main.py')
+    print(result)
 
     Argument values are rendered with ``repr()``, which yields valid Python
     literals (quotes, escapes, nested structures) with the right types.
@@ -43,7 +44,8 @@ def build_tool_call(name: str, arguments: dict[str, Any]) -> str:
             output (JSON-compatible values).
 
     Returns:
-        A single assignment of the form ``result = name(key=value, ...)``.
+        Two statements: ``result = name(key=value, ...)`` followed by
+        ``print(result)``, so that the LLM sees what the tool returned.
 
     Raises:
         CodeExtractionError: If ``name`` or an argument key is not a valid
@@ -61,7 +63,7 @@ def build_tool_call(name: str, arguments: dict[str, Any]) -> str:
                 "executed.")
     args = ", ".join(
         f"{key}={repr(value)}" for key, value in arguments.items())
-    return f"result = {name}({args})"
+    return f"result = {name}({args})\nprint(result)"
 
 
 class BaseExtractor(ABC):

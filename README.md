@@ -31,12 +31,13 @@ To define.
 
 ### Prerequisites
 Before using this template, ensure you have the following installed on your system:
-- **Python 3.10+**
+- **Python 3.10**
 - **uv 0.10.12+**
 
 ### Quick Start
-To set up the environment and run the project for the first time, simply use the following command in your terminal:
+Set up the environment, add your API key to a `.env` file (see `.env.example`), then solve and validate one MBPP task. This requires the moulinette in `../moulinette` and Docker:
 
+	make install
 	make run
 
 ### Makefile Commands Reference
@@ -47,8 +48,9 @@ This project is fully automated using Make. Here is the complete list of availab
 - ```make setup```: Checks your Python version and presence of the uv package manager. Exit if both check are not valid.
 
 **Execution & Debugging**
-- ```make run```: Executes the main entry point (src/main.py) inside the isolated virtual environment.
-- ```make debug```: Launches the project using the Python Debugger (pdb), allowing you to step through your code line by line.
+- ```make run ID=2```: Dumps an MBPP task from the moulinette, solves it with agent_mbpp and validates the solution. Files are written to evaluations/. Use ```MOULINETTE=path``` if the moulinette is elsewhere.
+- ```make run-agent TASK=task.json OUTPUT=solution.json```: Runs agent_mbpp alone on an existing task file.
+- ```make debug TASK=task.json OUTPUT=solution.json```: Runs agent_mbpp with the Python Debugger (pdb), allowing you to step through your code line by line.
 
 **Quality & Testing**
 - ```make lint```: Runs flake8 for style checking and mypy for static type checking to ensure code quality.
@@ -59,7 +61,7 @@ This project is fully automated using Make. Here is the complete list of availab
 **Building & Cleaning**
 - ```make build```: Packages the project into distributable files inside a dist/ directory.
 - ```make clean```: Removes all temporary files, such as __pycache__ folders and linter caches.
-- ```make fclean```: Performs a deep clean. It executes the clean rule and also removes the virtual environment and build files.
+- ```make fclean```: Performs a deep clean. It executes the clean rule and also removes the virtual environment, build files and the content of evaluations/ (tasks, solutions and logs).
 - ```make re```: Rebuilds the project from scratch by running fclean followed by all.
 
 ***
