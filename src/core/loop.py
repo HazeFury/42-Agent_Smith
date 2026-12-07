@@ -19,6 +19,7 @@ logger = get_logger(__name__)
 
 STOP_SEQUENCES = ["<end_code>", "\nObservation:"]
 MIN_REMAINING_OUTPUT_TOKENS = 100
+MIN_REMAINING_SECONDS = 5.0
 # Deliberately low, so that the estimate of the input tokens is rather high.
 CHARS_PER_TOKEN = 3
 
@@ -28,7 +29,8 @@ class LLMClient(Protocol):
         self,
         messages: list[dict[str, Any]],
         stop_sequences: list[str] | None = None,
-        max_tokens: int | None = None
+        max_tokens: int | None = None,
+        task_timeout: float | None = None
     ) -> LLMResponse: ...
 
 
@@ -65,7 +67,10 @@ class AgentLoop:
         self.prompt_manager: PromptManager = prompt_manager
 
     def run(
-        self, task_id: str, benchmark: str, user_prompt: str
+        self, task_id: str,
+        benchmark: str,
+        user_prompt: str,
+        deadline: float | None = None
     ) -> SolutionOutput:
         """Iterate until final_answer() is called or a limit is reached.
 
@@ -77,6 +82,7 @@ class AgentLoop:
             task_id: MBPP task_id or SWE-bench instance_id.
             benchmark: "mbpp" or "swebench".
             user_prompt: Task statement.
+            deadline: deadline for the end of the task
 
         Returns:
             The solution and the metrics of every step. A handled failure
@@ -94,8 +100,17 @@ class AgentLoop:
         solution = ""
         success = False
         error: str | None = None
+        remaining_time: float | None = None
 
         for iteration in range(1, self.agent_limits.max_iterations + 1):
+            if deadline is not None:
+                remaining_time = deadline - time.monotonic()
+                if remaining_time < MIN_REMAINING_SECONDS:
+                    error = (
+                        f"Time remaining is below the threshold limit "
+                        f"of {MIN_REMAINING_SECONDS} seconds."
+                    )
+                    break
             output_tokens_used = sum(step.output_tokens for step in steps)
             output_tokens_remaining = (
                 self.agent_limits.max_output_tokens - output_tokens_used)
@@ -121,7 +136,10 @@ class AgentLoop:
 
             try:
                 response = self.llm.generate(
-                    messages, STOP_SEQUENCES, output_tokens_remaining
+                    messages,
+                    STOP_SEQUENCES,
+                    output_tokens_remaining,
+                    task_timeout=remaining_time
                     )
             except AgentSmithException as err:
                 logger.error(f"LLM call failed at step {iteration}: {err}")

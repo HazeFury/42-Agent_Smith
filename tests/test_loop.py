@@ -1,5 +1,6 @@
 """Tests for the agent loop, with a fake LLM and a fake sandbox."""
 
+import time
 from typing import Any
 
 from src.core.exceptions import AgentSmithException
@@ -24,16 +25,19 @@ class FakeLLM:
         self.histories: list[list[dict[str, Any]]] = []
         self.stop_sequences: list[list[str] | None] = []
         self.max_tokens: list[int | None] = []
+        self.task_timeouts: list[float | None] = []
 
     def generate(
         self,
         messages: list[dict[str, Any]],
         stop_sequences: list[str] | None = None,
         max_tokens: int | None = None,
+        task_timeout: float | None = None,
     ) -> LLMResponse:
         self.histories.append(list(messages))
         self.stop_sequences.append(stop_sequences)
         self.max_tokens.append(max_tokens)
+        self.task_timeouts.append(task_timeout)
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
             raise reply
@@ -63,6 +67,7 @@ def run(
     sandbox: FakeSandbox,
     max_iterations: int = 10,
     max_output_tokens: int = 1500,
+    deadline: float | None = None,
 ) -> SolutionOutput:
     limits = AgentLimits(
         max_iterations=max_iterations,
@@ -70,7 +75,7 @@ def run(
         max_output_tokens=max_output_tokens,
     )
     loop = AgentLoop(limits, llm, sandbox, CodeExtractor(), PromptManager())
-    return loop.run("1", "mbpp", "task")
+    return loop.run("1", "mbpp", "task", deadline)
 
 
 def test_stops_on_final_answer() -> None:
@@ -221,3 +226,44 @@ def test_history_keeps_only_the_last_two_exchanges() -> None:
         replies[1], "Observation:\ntwo",
         replies[2], "Observation:\nthree",
     ]
+
+
+def test_passed_deadline_makes_no_llm_call() -> None:
+    llm = FakeLLM([CODE])
+    sandbox = FakeSandbox([])
+
+    output = run(llm, sandbox, deadline=time.monotonic() - 1)
+
+    assert llm.max_tokens == []
+    assert output.success is False
+    assert output.iterations == output.total_requests == 0
+    assert output.error is not None and "Time remaining" in output.error
+
+
+def test_distant_deadline_does_not_stop_the_loop() -> None:
+    llm = FakeLLM([CODE])
+    sandbox = FakeSandbox([final("done")])
+
+    output = run(llm, sandbox, deadline=time.monotonic() + 60)
+
+    assert output.success is True
+
+
+def test_remaining_time_is_sent_to_the_llm() -> None:
+    llm = FakeLLM([CODE, CODE])
+    sandbox = FakeSandbox([ExecutionResult(output="1"), final("done")])
+
+    run(llm, sandbox, deadline=time.monotonic() + 60)
+
+    first, second = llm.task_timeouts
+    assert first is not None and second is not None
+    assert 0 < second <= first <= 60
+
+
+def test_no_deadline_sends_no_timeout() -> None:
+    llm = FakeLLM([CODE])
+    sandbox = FakeSandbox([final("done")])
+
+    run(llm, sandbox)
+
+    assert llm.task_timeouts == [None]

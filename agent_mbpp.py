@@ -38,6 +38,7 @@ from src.models.models_private import AgentLimits
 from src.sandbox import SandboxRunner
 
 TIME_LIMIT_SECONDS = 120
+SANDBOX_TIMEOUT_SECONDS = 5
 # Covers startup (uv, imports) before T0 and the final write of the
 # solution: the grader kills the agent at TIME_LIMIT_SECONDS.
 SAFETY_MARGIN_SECONDS = 10.0
@@ -89,7 +90,7 @@ def build_task_prompt(task: MBPPTaskInput) -> str:
 
 
 def solve(
-    task: MBPPTaskInput, model_name: str, provider_url: str
+    task: MBPPTaskInput, model_name: str, provider_url: str, deadline: float
 ) -> SolutionOutput:
     """Run the agent loop on one task.
 
@@ -100,6 +101,7 @@ def solve(
         task: The task to solve.
         model_name: Model identifier, as expected by the provider.
         provider_url: Base URL of an OpenAI-compatible API.
+        deadline: deadline for the end of a task.
 
     Returns:
         The solution and the metrics of every step. LLM failures and a
@@ -112,7 +114,7 @@ def solve(
         api_key = load_api_keys(provider_url)[0]
     except AgentSmithException as err:
         sys.exit(str(err))
-    sandbox = SandboxRunner(config=SandboxConfig())
+    sandbox = SandboxRunner(config=SandboxConfig(max_execution_time_seconds=SANDBOX_TIMEOUT_SECONDS))
     with sandbox:
         llm_client = OpenAICompatibleClient(
             model_name=model_name,
@@ -134,7 +136,8 @@ def solve(
             completed_task = agent_loop.run(
                 task_id=str(task.task_id),
                 benchmark="mbpp",
-                user_prompt=build_task_prompt(task)
+                user_prompt=build_task_prompt(task),
+                deadline=deadline
                 )
 
             return completed_task
@@ -185,8 +188,6 @@ def main() -> int:
     Raises:
         SystemExit: Raised by argparse on ``--help`` or invalid arguments.
     """
-    # TODO: le transmettre a AgentLoop.run() quand la boucle gerera le
-    # budget temps.
     time_start = time.monotonic()
     time_deadline = time_start + TIME_LIMIT_SECONDS - SAFETY_MARGIN_SECONDS
 
@@ -203,7 +204,8 @@ def main() -> int:
         solution = solve(
             task=task,
             model_name=args.model_name,
-            provider_url=args.provider_url
+            provider_url=args.provider_url,
+            deadline=time_deadline
             )
         solution.to_file(args.output)
         time_remaining = time_deadline - time.monotonic()

@@ -46,6 +46,8 @@ import httpx
 from src.core.exceptions import AgentSmithException, LLMQuotaExhaustedError
 from src.models.models_private import LLMResponse
 
+DEFAULT_TIMEOUT_SECONDS = 60.0
+
 
 class OpenAICompatibleClient:
     """Client for LLM providers implementing the OpenAI chat completion API."""
@@ -62,23 +64,18 @@ class OpenAICompatibleClient:
         self.model_name = model_name
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
-        # TODO: borner la duree totale d'un appel au modele. Les 60 s de
-        # httpx valent pour chaque operation (connexion, envoi, lecture),
-        # pas pour la requete entiere. Reste a faire :
-        # 1. transmettre T0 a la boucle pour calculer le temps restant ;
+        # TODO:
         # 2. entourer le seul appel LLM d'une alarme SIGALRM, puis recreer
         #    le client HTTP apres une interruption ;
-        # 3. passer aussi le temps restant comme timeout de post() ;
-        # 4. remplir SolutionOutput.error si l'echeance est depassee ;
-        # 5. adapter le message "timed out after 60s" au delai reel ;
         # 6. tester avec un faux serveur lent.
-        self._client = httpx.Client(timeout=60.0)
+        self._client = httpx.Client(timeout=DEFAULT_TIMEOUT_SECONDS)
 
     def generate(
         self,
         messages: list[dict[str, Any]],
         stop_sequences: list[str] | None = None,
         max_tokens: int | None = None,
+        task_timeout: float | None = None
     ) -> LLMResponse:
         """Send chat messages via an HTTP POST following the OpenAI standard.
 
@@ -95,7 +92,8 @@ class OpenAICompatibleClient:
             stop_sequences: Optional tokens halting generation early.
             max_tokens: Optional ceiling on the tokens generated for this
                 request. It also caps the reasoning tokens of reasoning
-                models. The agent loop does not pass it yet.
+                models.
+            task_timeout: maximal time for a LLM request.
 
         Returns:
             Standardized LLMResponse with generated text and usage metrics.
@@ -120,16 +118,21 @@ class OpenAICompatibleClient:
             payload["max_tokens"] = max_tokens
 
         start_time: float = time.monotonic()
+        if task_timeout is None:
+            task_timeout = DEFAULT_TIMEOUT_SECONDS
+        call_timeout = min(task_timeout, DEFAULT_TIMEOUT_SECONDS)
 
         try:
             response = self._client.post(
                 url=url,
                 headers=headers,
                 json=payload,
+                timeout=call_timeout,
             )
         except httpx.TimeoutException as err:
             raise AgentSmithException(
-                f"Request to {self.model_name} timed out after 60s: {err}"
+                f"Request to {self.model_name} "
+                f"timed out after {call_timeout:.0f}s: {err}"
             ) from err
         except httpx.RequestError as err:
             raise AgentSmithException(
