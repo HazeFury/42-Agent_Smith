@@ -8,9 +8,10 @@ masking critical system signals (KeyboardInterrupt, SystemExit).
 class AgentSmithException(Exception):
     """Base exception for all handled errors within Agent Smith."""
 
-    def __init__(self, message: str = "") -> None:
+    def __init__(self, message: str = "", retries: int = 0) -> None:
         super().__init__(message)
         self.message = message
+        self.retries = retries
 
     def __str__(self) -> str:
         return f"[{self.__class__.__name__}] {self.message}"
@@ -50,6 +51,10 @@ class TokenLimitExceededError(AgentSmithException):
 
 class MaxIterationsReachedError(AgentSmithException):
     """Raised when the agent loop hits max_iterations without final_answer."""
+
+
+class LLMTemporaryBreakdownError(AgentSmithException):
+    """Raised when a provider can not temporary answer."""
 
 
 class FinalAnswerSignal(BaseException):

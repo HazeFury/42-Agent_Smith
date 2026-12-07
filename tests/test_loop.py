@@ -267,3 +267,38 @@ def test_no_deadline_sends_no_timeout() -> None:
     run(llm, sandbox)
 
     assert llm.task_timeouts == [None]
+
+
+class RetriedLLM(FakeLLM):
+    """A fake LLM whose successful calls needed two retries."""
+
+    def generate(
+        self,
+        messages: list[dict[str, Any]],
+        stop_sequences: list[str] | None = None,
+        max_tokens: int | None = None,
+        task_timeout: float | None = None,
+    ) -> LLMResponse:
+        response = super().generate(messages)
+        response.retries = 2
+        return response
+
+
+def test_retries_of_a_step_are_recorded() -> None:
+    llm = RetriedLLM([CODE])
+    sandbox = FakeSandbox([final("done")])
+
+    output = run(llm, sandbox)
+
+    assert output.steps[0].retries == 2
+    assert output.total_requests == 3
+    assert output.iterations == 1
+
+
+def test_retries_of_a_failed_call_are_counted() -> None:
+    llm = FakeLLM([AgentSmithException("boom", retries=3)])
+
+    output = run(llm, FakeSandbox([]))
+
+    assert output.total_requests == 4
+    assert output.iterations == 0

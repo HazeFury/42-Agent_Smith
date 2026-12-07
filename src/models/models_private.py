@@ -46,6 +46,10 @@ class LLMResponse(BaseModel):
         default="",
         description="Model identifier used for this step",
     )
+    retries: int = Field(
+        default=0,
+        description="Number of retries for a LLM call."
+    )
 
 
 class CodeExtractionResult(BaseModel):

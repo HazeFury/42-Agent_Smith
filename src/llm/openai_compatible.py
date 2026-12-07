@@ -43,10 +43,14 @@ from typing import Any
 
 import httpx
 
-from src.core.exceptions import AgentSmithException, LLMQuotaExhaustedError
+from src.core.exceptions import (
+    AgentSmithException,
+    LLMQuotaExhaustedError,
+    LLMTemporaryBreakdownError)
 from src.models.models_private import LLMResponse
 
 DEFAULT_TIMEOUT_SECONDS = 60.0
+SERVER_ERRORS = [500, 502, 503, 504]
 
 
 class OpenAICompatibleClient:
@@ -130,12 +134,12 @@ class OpenAICompatibleClient:
                 timeout=call_timeout,
             )
         except httpx.TimeoutException as err:
-            raise AgentSmithException(
+            raise LLMTemporaryBreakdownError(
                 f"Request to {self.model_name} "
                 f"timed out after {call_timeout:.0f}s: {err}"
             ) from err
         except httpx.RequestError as err:
-            raise AgentSmithException(
+            raise LLMTemporaryBreakdownError(
                 f"Network communication failure with {self.base_url}: {err}"
             ) from err
 
@@ -143,6 +147,13 @@ class OpenAICompatibleClient:
             raise LLMQuotaExhaustedError(
                 f"Quota exhausted on {self.model_name}: {response.text}"
             )
+
+        if response.status_code in SERVER_ERRORS:
+            raise LLMTemporaryBreakdownError(
+                f"Server error {response.status_code} from {self.model_name}: "
+                f"{response.text}"
+            )
+
         if response.status_code != 200:
             raise AgentSmithException(
                 f"HTTP {response.status_code} error from {self.model_name}: "

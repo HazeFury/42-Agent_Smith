@@ -142,10 +142,12 @@ class AgentLoop:
                     task_timeout=remaining_time
                     )
             except AgentSmithException as err:
+                total_requests += err.retries
                 logger.error(f"LLM call failed at step {iteration}: {err}")
                 error = f"LLM call failed: {err}"
                 break
 
+            total_requests += response.retries
             step, exec_result = self._run_step(iteration, response)
             steps.append(step)
 
@@ -219,5 +221,6 @@ class AgentLoop:
             llm_output=llm_response.text,
             sandbox_input=code,
             sandbox_output=observation,
+            retries=llm_response.retries,
         )
         return step, exec_result

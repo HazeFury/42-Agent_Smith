@@ -29,6 +29,7 @@ from src.core.shutdown import (
 )
 from src.llm.api_keys import load_api_keys
 from src.llm.openai_compatible import OpenAICompatibleClient
+from src.llm.retry import RetryingClient
 from src.models.models_public import (
     MBPPTaskInput,
     SandboxConfig,
@@ -95,7 +96,8 @@ def solve(
     """Run the agent loop on one task.
 
     A sandbox and an LLM client are created for this run and closed before
-    returning, even if the run fails. Only the first API key is used.
+    returning, even if the run fails.
+    One client per API key; failed calls are retried.
 
     Args:
         task: The task to solve.
@@ -111,7 +113,7 @@ def solve(
         AgentSmithException: If the provider is unknown or has no API key.
     """
     try:
-        api_key = load_api_keys(provider_url)[0]
+        api_keys = load_api_keys(provider_url)
     except AgentSmithException as err:
         sys.exit(str(err))
     sandbox = SandboxRunner(
@@ -120,10 +122,11 @@ def solve(
             )
         )
     with sandbox:
-        llm_client = OpenAICompatibleClient(
+        llm_clients = [OpenAICompatibleClient(
             model_name=model_name,
             base_url=provider_url,
-            api_key=api_key)
+            api_key=key
+            ) for key in api_keys]
 
         try:
             agent_loop = AgentLoop(
@@ -132,7 +135,7 @@ def solve(
                     max_input_tokens=MAX_INPUT_TOKENS,
                     max_output_tokens=MAX_OUTPUT_TOKENS
                     ),
-                llm_client, sandbox,
+                RetryingClient(llm_clients), sandbox,
                 CodeExtractor(),
                 PromptManager(),
                 )
@@ -147,7 +150,8 @@ def solve(
             return completed_task
 
         finally:
-            llm_client.close()
+            for llm_client in llm_clients:
+                llm_client.close()
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

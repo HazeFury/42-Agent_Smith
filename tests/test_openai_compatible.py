@@ -1,10 +1,15 @@
-"""Tests for the timeout of an LLM call, without any network access."""
+"""Tests for the LLM client, without any network access."""
 
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 import pytest
 
+from src.core.exceptions import (
+    AgentSmithException,
+    LLMQuotaExhaustedError,
+    LLMTemporaryBreakdownError,
+)
 from src.llm.openai_compatible import OpenAICompatibleClient
 
 REPLY = {"choices": [{"message": {"content": "ok"}}]}
@@ -35,3 +40,51 @@ def test_call_waits_for_the_shortest_delay(
     assert seen[0] == dict.fromkeys(
         ("connect", "read", "write", "pool"), expected
     )
+
+
+def generate_with(
+    handler: Callable[[httpx.Request], httpx.Response],
+) -> None:
+    client = OpenAICompatibleClient("model", "https://example.test", "key")
+    client.close()
+    client._client = httpx.Client(transport=httpx.MockTransport(handler))
+    try:
+        client.generate([{"role": "user", "content": "hi"}])
+    finally:
+        client.close()
+
+
+@pytest.mark.parametrize(
+    "status, expected",
+    [
+        (500, LLMTemporaryBreakdownError),
+        (502, LLMTemporaryBreakdownError),
+        (503, LLMTemporaryBreakdownError),
+        (504, LLMTemporaryBreakdownError),
+        (429, LLMQuotaExhaustedError),
+        (400, AgentSmithException),
+        (401, AgentSmithException),
+        (404, AgentSmithException),
+    ],
+)
+def test_http_status_selects_the_exception(
+    status: int, expected: type[AgentSmithException]
+) -> None:
+    with pytest.raises(AgentSmithException) as info:
+        generate_with(lambda request: httpx.Response(status, text="no"))
+
+    # The exact class: a subclass would change the retry decision.
+    assert type(info.value) is expected
+
+
+@pytest.mark.parametrize(
+    "failure", [httpx.ReadTimeout, httpx.ConnectError]
+)
+def test_network_failure_is_temporary(
+    failure: type[httpx.RequestError],
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise failure("boom", request=request)
+
+    with pytest.raises(LLMTemporaryBreakdownError):
+        generate_with(handler)
