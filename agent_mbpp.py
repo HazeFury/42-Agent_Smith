@@ -114,7 +114,11 @@ def solve(
         api_key = load_api_keys(provider_url)[0]
     except AgentSmithException as err:
         sys.exit(str(err))
-    sandbox = SandboxRunner(config=SandboxConfig(max_execution_time_seconds=SANDBOX_TIMEOUT_SECONDS))
+    sandbox = SandboxRunner(
+        config=SandboxConfig(
+            max_execution_time_seconds=SANDBOX_TIMEOUT_SECONDS
+            )
+        )
     with sandbox:
         llm_client = OpenAICompatibleClient(
             model_name=model_name,
