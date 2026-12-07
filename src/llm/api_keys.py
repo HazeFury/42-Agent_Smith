@@ -37,6 +37,7 @@ def load_api_keys(provider_url: str) -> list[str]:
 
     if not keys:
         raise AgentSmithException(
-            f"No API key found: set {plural} or {singular} in the .env file."
+            f"No API key found: set {plural} or {singular} in the "
+            "environment or in a .env file (see .env.example)."
         )
     return keys

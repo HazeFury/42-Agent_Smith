@@ -19,6 +19,8 @@ logger = get_logger(__name__)
 
 STOP_SEQUENCES = ["<end_code>", "\nObservation:"]
 MIN_REMAINING_OUTPUT_TOKENS = 100
+# Deliberately low, so that the estimate of the input tokens is rather high.
+CHARS_PER_TOKEN = 3
 
 
 class LLMClient(Protocol):
@@ -32,6 +34,19 @@ class LLMClient(Protocol):
 
 class Sandbox(Protocol):
     def execute(self, code: str) -> ExecutionResult: ...
+
+
+def estimate_input_tokens(messages: list[dict[str, Any]]) -> int:
+    """Estimate the input tokens of a call from the length of its messages.
+
+    Args:
+        messages: All the messages of the next call.
+
+    Returns:
+        The total number of characters divided by CHARS_PER_TOKEN.
+    """
+    chars = sum(len(message["content"]) for message in messages)
+    return chars // CHARS_PER_TOKEN
 
 
 class AgentLoop:
@@ -90,6 +105,18 @@ class AgentLoop:
                     f"of {MIN_REMAINING_OUTPUT_TOKENS}"
                     )
                 break
+
+            input_tokens_used = sum(step.input_tokens for step in steps)
+            input_tokens_estimate = estimate_input_tokens(messages)
+            if (input_tokens_used + input_tokens_estimate
+                    > self.agent_limits.max_input_tokens):
+                error = (
+                    f"Not enough input tokens left: {input_tokens_used} used, "
+                    f"about {input_tokens_estimate} needed, limit "
+                    f"{self.agent_limits.max_input_tokens}."
+                )
+                break
+
             total_requests += 1
 
             try:
@@ -109,6 +136,7 @@ class AgentLoop:
                 solution = exec_result.final_answer_value or ""
                 break
 
+            messages = messages[:2] + messages[2:][-2:]
             messages.append({"role": "assistant", "content": response.text})
             messages.append(
                 {"role": "user", "content": step.sandbox_output}

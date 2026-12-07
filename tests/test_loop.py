@@ -196,3 +196,28 @@ def test_exhausted_output_budget_makes_no_llm_call() -> None:
     assert output.success is False
     assert output.iterations == output.total_requests == 0
     assert output.error is not None and "output tokens" in output.error
+
+
+def test_history_keeps_only_the_last_two_exchanges() -> None:
+    replies = [f"```python\nprint({n})\n```" for n in (1, 2, 3, 4)]
+    llm = FakeLLM(list(replies))
+    sandbox = FakeSandbox(
+        [
+            ExecutionResult(output="one"),
+            ExecutionResult(output="two"),
+            ExecutionResult(output="three"),
+            final("done"),
+        ]
+    )
+
+    run(llm, sandbox)
+
+    first_call, fourth_call = llm.histories[0], llm.histories[3]
+    assert [m["role"] for m in fourth_call] == [
+        "system", "user", "assistant", "user", "assistant", "user"
+    ]
+    assert fourth_call[:2] == first_call
+    assert [m["content"] for m in fourth_call[2:]] == [
+        replies[1], "Observation:\ntwo",
+        replies[2], "Observation:\nthree",
+    ]

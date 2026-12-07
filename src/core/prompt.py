@@ -38,6 +38,8 @@ one full block again.
 Keep the code short: no docstrings, no comments, no triple double quotes, \
 no extra examples.'''
 
+MAX_OBSERVATION_CHARS = 1000
+
 
 class PromptManager:
     # TODO: recevoir le manuel des outils MCP et les regles de la sandbox,
@@ -62,6 +64,8 @@ class PromptManager:
                 "reply with one block that tests your code "
                 "and calls final_answer)"
             )
+        sandbox_output = self.shorten_long_observation(
+            sandbox_output, MAX_OBSERVATION_CHARS)
         observation = f"Observation:\n{sandbox_output}"
         if feedback:
             observation = f"{observation}\n{feedback}"
@@ -70,3 +74,14 @@ class PromptManager:
     def format_extraction_failure(self, reason: str) -> str:
         """Build the message sent when no code could be executed."""
         return f"Observation:\n{reason}"
+
+    @staticmethod
+    def shorten_long_observation(
+            text: str, max_observation_chars: int) -> str:
+        """Keep the head and the tail of a text longer than max_chars."""
+        if len(text) <= max_observation_chars:
+            return text
+        head = text[:max_observation_chars//3]
+        tail = text[-(max_observation_chars // 3 * 2):]
+        removed = len(text) - max_observation_chars
+        return f"{head}\n[...{removed} characters removed...]\n{tail}"
