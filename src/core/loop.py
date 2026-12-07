@@ -12,12 +12,15 @@ from src.core.exceptions import AgentSmithException, CodeExtractionError
 from src.core.extraction import CodeExtractor
 from src.core.logger import get_logger
 from src.core.prompt import PromptManager
-from src.models.models_private import ExecutionResult, LLMResponse
+from src.models.models_private import ExecutionResult, LLMResponse, AgentLimits
 from src.models.models_public import SolutionOutput, StepMetrics
 
 logger = get_logger(__name__)
 
 STOP_SEQUENCES = ["<end_code>", "\nObservation:"]
+MIN_REMAINING_OUTPUT_TOKENS = 100
+# Deliberately low, so that the estimate of the input tokens is rather high.
+CHARS_PER_TOKEN = 3
 
 
 class LLMClient(Protocol):
@@ -25,6 +28,7 @@ class LLMClient(Protocol):
         self,
         messages: list[dict[str, Any]],
         stop_sequences: list[str] | None = None,
+        max_tokens: int | None = None
     ) -> LLMResponse: ...
 
 
@@ -32,20 +36,33 @@ class Sandbox(Protocol):
     def execute(self, code: str) -> ExecutionResult: ...
 
 
+def estimate_input_tokens(messages: list[dict[str, Any]]) -> int:
+    """Estimate the input tokens of a call from the length of its messages.
+
+    Args:
+        messages: All the messages of the next call.
+
+    Returns:
+        The total number of characters divided by CHARS_PER_TOKEN.
+    """
+    chars = sum(len(message["content"]) for message in messages)
+    return chars // CHARS_PER_TOKEN
+
+
 class AgentLoop:
     def __init__(
         self,
+        agent_limits: AgentLimits,
         llm: LLMClient,
         sandbox: Sandbox,
         extractor: CodeExtractor,
         prompt_manager: PromptManager,
-        max_iterations: int = 10,
     ) -> None:
+        self.agent_limits: AgentLimits = agent_limits
         self.llm: LLMClient = llm
         self.sandbox: Sandbox = sandbox
         self.extractor: CodeExtractor = extractor
         self.prompt_manager: PromptManager = prompt_manager
-        self.max_iterations: int = max_iterations
 
     def run(
         self, task_id: str, benchmark: str, user_prompt: str
@@ -78,31 +95,56 @@ class AgentLoop:
         success = False
         error: str | None = None
 
-        for iteration in range(1, self.max_iterations + 1):
+        for iteration in range(1, self.agent_limits.max_iterations + 1):
+            output_tokens_used = sum(step.output_tokens for step in steps)
+            output_tokens_remaining = (
+                self.agent_limits.max_output_tokens - output_tokens_used)
+            if output_tokens_remaining < MIN_REMAINING_OUTPUT_TOKENS:
+                error = (
+                    f"number of output tokens is below the threshold limit "
+                    f"of {MIN_REMAINING_OUTPUT_TOKENS}"
+                    )
+                break
+
+            input_tokens_used = sum(step.input_tokens for step in steps)
+            input_tokens_estimate = estimate_input_tokens(messages)
+            if (input_tokens_used + input_tokens_estimate
+                    > self.agent_limits.max_input_tokens):
+                error = (
+                    f"Not enough input tokens left: {input_tokens_used} used, "
+                    f"about {input_tokens_estimate} needed, limit "
+                    f"{self.agent_limits.max_input_tokens}."
+                )
+                break
+
             total_requests += 1
+
             try:
-                response = self.llm.generate(messages, STOP_SEQUENCES)
+                response = self.llm.generate(
+                    messages, STOP_SEQUENCES, output_tokens_remaining
+                    )
             except AgentSmithException as err:
                 logger.error(f"LLM call failed at step {iteration}: {err}")
                 error = f"LLM call failed: {err}"
                 break
 
-            step, result = self._run_step(iteration, response)
+            step, exec_result = self._run_step(iteration, response)
             steps.append(step)
 
-            if result is not None and result.is_final_answer:
+            if exec_result is not None and exec_result.is_final_answer:
                 success = True
-                solution = result.final_answer_value or ""
+                solution = exec_result.final_answer_value or ""
                 break
 
+            messages = messages[:2] + messages[2:][-2:]
             messages.append({"role": "assistant", "content": response.text})
             messages.append(
                 {"role": "user", "content": step.sandbox_output}
             )
         else:
             error = (
-                f"Reached the maximum of {self.max_iterations} iterations "
-                "without a final answer."
+                f"Reached the maximum of {self.agent_limits.max_iterations} "
+                "iterations without a final answer."
             )
 
         return SolutionOutput(
@@ -121,7 +163,7 @@ class AgentLoop:
         )
 
     def _run_step(
-        self, iteration: int, response: LLMResponse
+        self, iteration: int, llm_response: LLMResponse
     ) -> tuple[StepMetrics, ExecutionResult | None]:
         """Extract the code of an LLM response and execute it.
 
@@ -131,33 +173,33 @@ class AgentLoop:
             execution result (``None`` if nothing was executed).
         """
         code = ""
-        result: ExecutionResult | None = None
+        exec_result: ExecutionResult | None = None
         try:
-            extraction = self.extractor.extract(response.text)
+            extraction = self.extractor.extract(llm_response.text)
         except CodeExtractionError as err:
             observation = self.prompt_manager.format_extraction_failure(
                 err.message
             )
         else:
             code = extraction.code
-            result = self.sandbox.execute(code)
-            if result.is_final_answer:
+            exec_result = self.sandbox.execute(code)
+            if exec_result.is_final_answer:
                 # Nothing is sent back to the LLM: record the raw output.
-                observation = result.output
+                observation = exec_result.output
             else:
                 observation = self.prompt_manager.format_observation(
-                    result.output, extraction.feedback()
+                    exec_result.output, extraction.feedback()
                 )
 
         step = StepMetrics(
             step=iteration,
-            input_tokens=response.input_tokens,
-            output_tokens=response.output_tokens,
-            request_time_ms=response.request_time_ms,
-            api_url=response.api_url,
-            model_name=response.model_name,
-            llm_output=response.text,
+            input_tokens=llm_response.input_tokens,
+            output_tokens=llm_response.output_tokens,
+            request_time_ms=llm_response.request_time_ms,
+            api_url=llm_response.api_url,
+            model_name=llm_response.model_name,
+            llm_output=llm_response.text,
             sandbox_input=code,
             sandbox_output=observation,
         )
-        return step, result
+        return step, exec_result

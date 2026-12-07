@@ -16,8 +16,9 @@ documentation/*subject.pdf
 moulinette/
 .antigravity/
 .claude/
+scripts/
 
 .env
 
-task.json
-solution.json
+evaluations/*
+!evaluations/.gitkeep
