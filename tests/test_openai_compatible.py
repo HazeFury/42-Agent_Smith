@@ -7,6 +7,7 @@ import pytest
 
 from src.core.exceptions import (
     AgentSmithException,
+    LLMAuthError,
     LLMQuotaExhaustedError,
     LLMTemporaryBreakdownError,
 )
@@ -62,8 +63,11 @@ def generate_with(
         (503, LLMTemporaryBreakdownError),
         (504, LLMTemporaryBreakdownError),
         (429, LLMQuotaExhaustedError),
+        (401, LLMAuthError),
+        (403, LLMAuthError),
+        # A bad request or a wrong URL is not a key problem: still not
+        # retried, and no key is dropped.
         (400, AgentSmithException),
-        (401, AgentSmithException),
         (404, AgentSmithException),
     ],
 )

@@ -42,7 +42,7 @@ class MCPCommunicationError(AgentSmithException):
 
 
 class LLMQuotaExhaustedError(AgentSmithException):
-    """Raised when all provider API keys exhausted quota (429 rate limit)."""
+    """Raised when a provider API key exhausted quota (429 rate limit)."""
 
 
 class TokenLimitExceededError(AgentSmithException):
@@ -55,6 +55,14 @@ class MaxIterationsReachedError(AgentSmithException):
 
 class LLMTemporaryBreakdownError(AgentSmithException):
     """Raised when a provider can not temporary answer."""
+
+
+class LLMAuthError(AgentSmithException):
+    """Raised when one API key is refused: invalid, revoked or disabled.
+
+    Permanent for this key, which must be dropped for the rest of the run;
+    the other keys of the provider may still work.
+    """
 
 
 class FinalAnswerSignal(BaseException):

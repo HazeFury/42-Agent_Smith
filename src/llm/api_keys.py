@@ -5,6 +5,10 @@ from urllib.parse import urlparse
 
 from src.core.exceptions import AgentSmithException
 
+PROVIDER_URL_DEFAULT = (
+    "https://generativelanguage.googleapis.com/v1beta/openai"
+)
+
 # Provider host -> prefix of its environment variable.
 PROVIDER_PREFIXES = {
     "generativelanguage.googleapis.com": "GEMINI",

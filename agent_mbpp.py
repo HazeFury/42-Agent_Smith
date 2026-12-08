@@ -27,7 +27,7 @@ from src.core.shutdown import (
     exit_code_for,
     install_signal_handlers,
 )
-from src.llm.api_keys import load_api_keys
+from src.llm.api_keys import PROVIDER_URL_DEFAULT, load_api_keys
 from src.llm.openai_compatible import OpenAICompatibleClient
 from src.llm.retry import RetryingClient
 from src.models.models_public import (
@@ -47,8 +47,6 @@ MAX_ITERATIONS = 10
 MAX_INPUT_TOKENS = 6000
 MAX_OUTPUT_TOKENS = 1500
 MODEL_NAME_DEFAULT = "gemini-3.5-flash-lite"
-PROVIDER_URL_DEFAULT = "https://generativelanguage.googleapis.com/" \
-                       "v1beta/openai"
 
 
 def load_task(path: Path) -> MBPPTaskInput:

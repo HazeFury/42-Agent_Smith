@@ -45,12 +45,20 @@ import httpx
 
 from src.core.exceptions import (
     AgentSmithException,
+    LLMAuthError,
     LLMQuotaExhaustedError,
     LLMTemporaryBreakdownError)
 from src.models.models_private import LLMResponse
 
 DEFAULT_TIMEOUT_SECONDS = 60.0
 SERVER_ERRORS = [500, 502, 503, 504]
+# Every provider refuses a key with one of these. A provider that also
+# hides a refusal behind a generic 400 (Gemini does) is not detected
+# here on purpose: a 400 is usually a malformed request, and dropping
+# every key on one bad payload would be worse than the miss. Such a key
+# is reported by the rotation as a plain error, and is best caught by
+# checking the keys before a run.
+AUTH_ERRORS = [401, 403]
 
 
 class OpenAICompatibleClient:
@@ -104,6 +112,7 @@ class OpenAICompatibleClient:
 
         Raises:
             LLMQuotaExhaustedError: On HTTP 429 (Rate limit / quota exhausted).
+            LLMAuthError: On HTTP 401 or 403, the key being refused.
             AgentSmithException: On any other network or HTTP API failure,
                 or if the response body does not have the expected format.
         """
@@ -152,6 +161,12 @@ class OpenAICompatibleClient:
             raise LLMTemporaryBreakdownError(
                 f"Server error {response.status_code} from {self.model_name}: "
                 f"{response.text}"
+            )
+
+        if response.status_code in AUTH_ERRORS:
+            raise LLMAuthError(
+                f"API key refused by {self.base_url} "
+                f"(HTTP {response.status_code}): {response.text}"
             )
 
         if response.status_code != 200:

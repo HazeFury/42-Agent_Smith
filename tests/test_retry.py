@@ -6,6 +6,7 @@ import pytest
 
 from src.core.exceptions import (
     AgentSmithException,
+    LLMAuthError,
     LLMQuotaExhaustedError,
     LLMTemporaryBreakdownError,
 )
@@ -37,6 +38,27 @@ class FakeClient:
         if isinstance(reply, Exception):
             raise reply
         return reply
+
+
+class LogSpy:
+    """Collect the messages the retries log, instead of printing them."""
+
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+
+    def warning(self, message: str) -> None:
+        self.lines.append(message)
+
+    def error(self, message: str) -> None:
+        self.lines.append(message)
+
+
+@pytest.fixture
+def logs(monkeypatch: pytest.MonkeyPatch) -> LogSpy:
+    """Replace the logger of the module under test."""
+    spy = LogSpy()
+    monkeypatch.setattr("src.llm.retry.logger", spy)
+    return spy
 
 
 @pytest.fixture
@@ -106,11 +128,60 @@ def test_rotation_goes_back_to_the_first_key(sleeps: list[float]) -> None:
     assert (first.calls, second.calls) == (2, 1)
 
 
-def test_single_key_waits_on_quota_error(sleeps: list[float]) -> None:
+def test_single_key_waits_on_quota_error(
+    sleeps: list[float], logs: LogSpy
+) -> None:
     client = FakeClient(LLMQuotaExhaustedError("429"), OK)
 
     RetryingClient([client]).generate(MESSAGES)
 
+    assert sleeps == [1]
+    # Nothing to switch to: the log says so instead of pointing at
+    # the very key that just refused.
+    assert "no other key available" in logs.lines[0]
+
+
+def test_refused_key_is_dropped_for_good(sleeps: list[float]) -> None:
+    """A refused key is skipped at once, and never called again."""
+    refused = FakeClient(LLMAuthError("401"))
+    valid = FakeClient(fresh_ok(), fresh_ok())
+    retrying = RetryingClient([refused, valid])
+
+    retrying.generate(MESSAGES)
+    retrying.generate(MESSAGES)
+
+    # Called once, not once per call: the key is out for the whole run.
+    assert (refused.calls, valid.calls) == (1, 2)
+    assert retrying.dead_keys == {0}
+    # Switching to another key is free: a refusal never heals.
+    assert sleeps == []
+
+
+def test_all_keys_refused_raises_the_auth_error(sleeps: list[float]) -> None:
+    clients = [FakeClient(LLMAuthError(str(n))) for n in range(3)]
+
+    with pytest.raises(LLMAuthError):
+        RetryingClient(clients).generate(MESSAGES)
+
+    # No key is tried twice, and no time is wasted waiting.
+    assert [client.calls for client in clients] == [1, 1, 1]
+    assert sleeps == []
+
+
+def test_quota_backoff_counts_only_the_live_keys(
+    sleeps: list[float],
+) -> None:
+    """A dead key must not delay the wait of a full quota round."""
+    refused = FakeClient(LLMAuthError("401"))
+    quota = LLMQuotaExhaustedError("429")
+    second = FakeClient(quota, fresh_ok())
+    third = FakeClient(quota)
+
+    response = RetryingClient([refused, second, third]).generate(MESSAGES)
+
+    assert response.text == "ok"
+    # Two live keys, both saturated: one wait, after the second 429 and
+    # not after a hypothetical third one.
     assert sleeps == [1]
 
 
@@ -125,6 +196,31 @@ def test_last_error_is_raised_after_all_attempts(
 
     assert info.value is errors[-1]
     assert client.calls == MAX_ATTEMPTS
+
+
+def test_a_rotation_is_logged_with_the_key_number(
+    sleeps: list[float], logs: LogSpy
+) -> None:
+    """The log must show the rotation happening, and no secret."""
+    first = FakeClient(LLMQuotaExhaustedError("429"))
+    second = FakeClient(fresh_ok())
+
+    RetryingClient([first, second]).generate(MESSAGES)
+
+    assert "Key 1/2 is rate limited; next key 2" in logs.lines[0]
+
+
+def test_a_dropped_key_is_logged(
+    sleeps: list[float], logs: LogSpy
+) -> None:
+    refused = FakeClient(LLMAuthError("401"))
+    valid = FakeClient(fresh_ok())
+
+    RetryingClient([refused, valid]).generate(MESSAGES)
+
+    assert "Key 1/2" in logs.lines[0]
+    assert "dropped for this run" in logs.lines[0]
+    assert "1 key(s) left" in logs.lines[0]
 
 
 def test_other_errors_are_not_retried(sleeps: list[float]) -> None:
