@@ -59,6 +59,7 @@ class RetryingClient:
         # Two rounds at least, so that every key gets a second chance.
         attempts = max(MAX_ATTEMPTS, 2 * len(self.clients))
         quota_errors = 0
+        breakdown_errors = 0
         remaining = task_timeout
         last_error: AgentSmithException | None = None
 
@@ -88,10 +89,13 @@ class RetryingClient:
                 wait = 2 ** (quota_errors // len(self.clients) - 1)
             except LLMTemporaryBreakdownError as error:
                 # The server is struggling: we do not change the key,
-                # as that would not help. Instead, we simply implement a wait
-                # period that doubles with each attempt: 1, 2, 4, 8 s.
+                # as that would not help. Instead, we simply implement a
+                # wait period that doubles with each breakdown: 1, 2, 4,
+                # 8 s. Counted apart from the quota errors, so that a key
+                # rotation never inflates this wait.
                 last_error = error
-                wait = 2 ** attempt
+                breakdown_errors += 1
+                wait = 2 ** (breakdown_errors - 1)
             except AgentSmithException as error:
                 error.retries = llm_calls_number - 1
                 raise

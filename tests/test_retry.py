@@ -57,6 +57,31 @@ def test_temporary_error_waits_longer_each_time(
     assert sleeps == [1, 2]
 
 
+def test_quota_error_does_not_inflate_the_breakdown_wait(
+    sleeps: list[float],
+) -> None:
+    """A rotation costs no wait, so the next breakdown starts back at 1 s."""
+    first = FakeClient(LLMQuotaExhaustedError("429"))
+    second = FakeClient(LLMTemporaryBreakdownError("503"), OK)
+
+    assert RetryingClient([first, second]).generate(MESSAGES) == OK
+    assert (first.calls, second.calls) == (1, 2)
+    # The breakdown is the first one, even though it is the second attempt.
+    assert sleeps == [1]
+
+
+def test_breakdown_does_not_inflate_the_quota_wait(
+    sleeps: list[float],
+) -> None:
+    """Each kind of error backs off on its own count."""
+    client = FakeClient(
+        LLMTemporaryBreakdownError("503"), LLMQuotaExhaustedError("429"), OK
+    )
+
+    assert RetryingClient([client]).generate(MESSAGES) == OK
+    assert sleeps == [1, 1]
+
+
 def test_quota_error_switches_key_without_waiting(
     sleeps: list[float],
 ) -> None:
