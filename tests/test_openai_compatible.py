@@ -8,6 +8,7 @@ import pytest
 from src.core.exceptions import (
     AgentSmithException,
     LLMAuthError,
+    LLMModelNotFoundError,
     LLMQuotaExhaustedError,
     LLMTemporaryBreakdownError,
 )
@@ -65,10 +66,12 @@ def generate_with(
         (429, LLMQuotaExhaustedError),
         (401, LLMAuthError),
         (403, LLMAuthError),
-        # A bad request or a wrong URL is not a key problem: still not
-        # retried, and no key is dropped.
+        # A bad request would fail the same way on every client:
+        # still not retried, and no key is dropped.
         (400, AgentSmithException),
-        (404, AgentSmithException),
+        # A missing model, on the other hand, concerns this client
+        # alone: dropped like a refused key, the rotation goes on.
+        (404, LLMModelNotFoundError),
     ],
 )
 def test_http_status_selects_the_exception(
@@ -79,6 +82,21 @@ def test_http_status_selects_the_exception(
 
     # The exact class: a subclass would change the retry decision.
     assert type(info.value) is expected
+
+
+def test_404_names_the_provider_the_model_was_asked_of() -> None:
+    """The provider's own 404 never says which host refused it."""
+    with pytest.raises(AgentSmithException) as info:
+        generate_with(
+            lambda request: httpx.Response(404, text="models/x not found")
+        )
+
+    message = str(info.value)
+    assert "'model' is not served by https://example.test" in message
+    # The two ways out, and the provider's own text kept for the logs.
+    assert "--provider-url" in message
+    assert "PROVIDERS" in message
+    assert "models/x not found" in message
 
 
 @pytest.mark.parametrize(

@@ -46,6 +46,7 @@ import httpx
 from src.core.exceptions import (
     AgentSmithException,
     LLMAuthError,
+    LLMModelNotFoundError,
     LLMQuotaExhaustedError,
     LLMTemporaryBreakdownError)
 from src.models.models_private import LLMResponse
@@ -69,7 +70,7 @@ class OpenAICompatibleClient:
 
         Args:
             model_name: Target model identifier (e.g. 'qwen/qwen3.8-27b').
-            base_url: Provider base endpoint (e.g. 'https://api.groq.com').
+            base_url: Provider base URL (e.g. 'https://api.groq.com').
             api_key: Secret API token for authentication.
             _client: Connection manager.
         """
@@ -167,6 +168,18 @@ class OpenAICompatibleClient:
             raise LLMAuthError(
                 f"API key refused by {self.base_url} "
                 f"(HTTP {response.status_code}): {response.text}"
+            )
+
+        # A 404 says the pair (base URL, model) does not exist here.
+        # The usual cause is a model pinned without its provider, which
+        # sends it to the primary one.
+        if response.status_code == 404:
+            raise LLMModelNotFoundError(
+                f"Model {self.model_name!r} is not served by "
+                f"{self.base_url} (HTTP 404). Name the provider that "
+                f"has it with --provider-url, or check its default "
+                f"in PROVIDERS. Provider said: "
+                f"{response.text}"
             )
 
         if response.status_code != 200:

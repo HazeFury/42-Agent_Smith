@@ -6,6 +6,7 @@ from typing import Any, Sequence
 from src.core.exceptions import (
     AgentSmithException,
     LLMAuthError,
+    LLMModelNotFoundError,
     LLMQuotaExhaustedError,
     LLMTemporaryBreakdownError,
 )
@@ -20,7 +21,7 @@ MAX_WAIT_SECONDS = 8
 
 
 class RetryingClient:
-    """Retry failed calls, switching keys on a quota error or a refusal.
+    """Retry failed calls, switching client on anything a switch fixes.
 
     It has the same ``generate`` method as the clients it wraps, so the
     agent loop uses it like any other LLM client. The state of the keys
@@ -29,7 +30,13 @@ class RetryingClient:
     """
 
     def __init__(self, clients: Sequence[LLMClient]) -> None:
-        """Wrap one client per API key, all for the same model."""
+        """Wrap one client per API key, in the order to try them.
+
+        The list is the one ``build_clients`` flattens, so consecutive
+        clients may belong to different providers and carry different
+        models. Nothing here knows that: rotating to the next index is
+        what makes the fallback between providers happen.
+        """
         # Sequence au lieu de list pour mypy : Sequence est en lecture
         # seule, une liste d'OpenAICompatibleClient est donc acceptee.
         self.clients = clients
@@ -87,15 +94,8 @@ class RetryingClient:
             deadline = time.monotonic() + task_timeout
         # Two rounds at least, so that every key gets a second chance.
         attempts = max(MAX_ATTEMPTS, 2 * len(self.clients))
-        # A round is one pass over the keyring. The first counter says
-        # how many live keys have refused in the pass under way, and is
-        # reset at the end of each pass; the second says how many passes
-        # every live key refused, and drives the backoff. Counting a
-        # round instead of a modulo on len(self.clients) stays correct
-        # when a key dies mid-call and self.live_keys() changes.
-        keys_refused_in_round = 0
-        saturated_rounds = 0
-        breakdown_errors = 0
+        keys_failed_in_round = 0
+        failed_rounds = 0
         remaining = task_timeout
         last_error: AgentSmithException | None = None
 
@@ -113,54 +113,57 @@ class RetryingClient:
                 )
                 response.retries = llm_calls_number - 1
                 return response
-            except LLMQuotaExhaustedError as error:
+            except (
+                LLMQuotaExhaustedError, LLMTemporaryBreakdownError
+            ) as error:
+                # Both are worth a switch: the next client often belongs
+                # to another provider, which answers at once, and even a
+                # sibling key of the same provider costs only one fast
+                # 429 or 503. Sleeping on a saturated or sick provider is
+                # the last resort, once every live key has failed in this
+                # pass; the wait then doubles, 1, 2, 4, 8 s. One count for
+                # both causes: isolating them would only ever buy the two
+                # seconds between 2 ** 1 and 2 ** 2.
                 last_error = error
-                saturated = self.current
+                failed = self.current
                 self._rotate()
-                # The index, never the key itself: a log must stay
-                # safe to paste in a bug report.
+                # The index, never the key itself: a log must stay safe
+                # to paste in a bug report.
                 switch = (
                     f"next key {self.current + 1}"
-                    if self.current != saturated
+                    if self.current != failed
                     else "no other key available"
                 )
-                logger.warning(
-                    f"Key {saturated + 1}/{len(self.clients)} is rate "
-                    f"limited; {switch}"
+                cause = (
+                    "is rate limited"
+                    if isinstance(error, LLMQuotaExhaustedError)
+                    else "is unavailable"
                 )
-                keys_refused_in_round += 1
-                # Some live keys not tried yet in this round:
-                # switch without waiting.
-                if keys_refused_in_round < self.live_keys():
+                logger.warning(
+                    f"Key {failed + 1}/{len(self.clients)} {cause}; "
+                    f"{switch}"
+                )
+                keys_failed_in_round += 1
+                # Some live keys not tried yet in this round: switch
+                # without waiting.
+                if keys_failed_in_round < self.live_keys():
                     continue
-                # Every live key has refused: wait 1 s, then 2 s, 4 s...
-                keys_refused_in_round = 0
-                saturated_rounds += 1
-                wait = 2 ** (saturated_rounds - 1)
-            except LLMTemporaryBreakdownError as error:
-                # The server is struggling: we do not change the key,
-                # as that would not help. Instead, we simply implement a
-                # wait period that doubles with each breakdown: 1, 2, 4,
-                # 8 s. Counted apart from the quota errors, so that a key
-                # rotation never inflates this wait.
-                last_error = error
-                breakdown_errors += 1
-                logger.warning(
-                    f"Provider unavailable (breakdown "
-                    f"{breakdown_errors}); keeping key "
-                    f"{self.current + 1}/{len(self.clients)}"
-                )
-                wait = 2 ** (breakdown_errors - 1)
-            except LLMAuthError as error:
-                # That key is refused; the others may still answer.
-                # A refused key never heals, so we drop it and switch at
-                # once: waiting would buy nothing.
+                keys_failed_in_round = 0
+                failed_rounds += 1
+                wait = 2 ** (failed_rounds - 1)
+            except (LLMAuthError, LLMModelNotFoundError) as error:
+                # A key refused, or a model the provider does not have:
+                # both are permanent for this client and harmless to
+                # the others, so we drop it and switch at once. Waiting
+                # would buy nothing, and it is what lets the fallback
+                # carry a stale default model instead of losing the run
+                # on the first 404.
                 last_error = error
                 self.dead_keys.add(self.current)
                 logger.error(
-                    f"Key {self.current + 1}/{len(self.clients)} was "
-                    f"refused by the provider and is dropped for this "
-                    f"run; {self.live_keys()} key(s) left"
+                    f"Key {self.current + 1}/{len(self.clients)} is "
+                    f"unusable ({type(error).__name__}) and is dropped "
+                    f"for this run; {self.live_keys()} key(s) left"
                 )
                 if not self.live_keys():
                     break

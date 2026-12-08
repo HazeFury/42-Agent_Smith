@@ -7,6 +7,7 @@ import pytest
 from src.core.exceptions import (
     AgentSmithException,
     LLMAuthError,
+    LLMModelNotFoundError,
     LLMQuotaExhaustedError,
     LLMTemporaryBreakdownError,
 )
@@ -79,29 +80,66 @@ def test_temporary_error_waits_longer_each_time(
     assert sleeps == [1, 2]
 
 
-def test_quota_error_does_not_inflate_the_breakdown_wait(
+def test_a_mixed_round_counts_as_one_round(
     sleeps: list[float],
 ) -> None:
-    """A rotation costs no wait, so the next breakdown starts back at 1 s."""
-    first = FakeClient(LLMQuotaExhaustedError("429"))
-    second = FakeClient(LLMTemporaryBreakdownError("503"), OK)
+    """A pass failing on two different causes is still a single pass."""
+    first = FakeClient(LLMQuotaExhaustedError("429"), OK)
+    second = FakeClient(LLMTemporaryBreakdownError("503"))
 
     assert RetryingClient([first, second]).generate(MESSAGES) == OK
-    assert (first.calls, second.calls) == (1, 2)
+    assert (first.calls, second.calls) == (2, 1)
     # The breakdown is the first one, even though it is the second attempt.
     assert sleeps == [1]
 
 
-def test_breakdown_does_not_inflate_the_quota_wait(
+def test_breakdown_switches_key_without_waiting(
     sleeps: list[float],
 ) -> None:
-    """Each kind of error backs off on its own count."""
+    """A switch may reach another provider, so it comes before the wait."""
+    first = FakeClient(LLMTemporaryBreakdownError("503"))
+    second = FakeClient(OK)
+
+    assert RetryingClient([first, second]).generate(MESSAGES) == OK
+    assert (first.calls, second.calls) == (1, 1)
+    assert sleeps == []
+
+
+def test_breakdown_waits_once_every_key_is_unavailable(
+    sleeps: list[float],
+) -> None:
+    """The wait is the last resort, after a full pass over the keyring."""
+    down = LLMTemporaryBreakdownError("503")
+    first = FakeClient(down, OK)
+    second = FakeClient(down)
+
+    assert RetryingClient([first, second]).generate(MESSAGES) == OK
+    # One wait for the completed pass, not one per unavailable key.
+    assert sleeps == [1]
+
+
+def test_breakdown_reports_the_switch(logs: LogSpy) -> None:
+    """The log names the key left behind and the one taken up."""
+    first = FakeClient(LLMTemporaryBreakdownError("503"))
+    second = FakeClient(OK)
+
+    RetryingClient([first, second]).generate(MESSAGES)
+
+    assert logs.lines == ["Key 1/2 is unavailable; next key 2"]
+
+
+def test_the_backoff_counts_the_rounds_whatever_their_cause(
+    sleeps: list[float],
+) -> None:
+    """One backoff for both causes: a provider that answers neither way
+    deserves the longer wait, and splitting the two counts would only
+    ever buy the seconds between 2 ** 1 and 2 ** 2."""
     client = FakeClient(
         LLMTemporaryBreakdownError("503"), LLMQuotaExhaustedError("429"), OK
     )
 
     assert RetryingClient([client]).generate(MESSAGES) == OK
-    assert sleeps == [1, 1]
+    assert sleeps == [1, 2]
 
 
 def test_quota_error_switches_key_without_waiting(
@@ -298,6 +336,54 @@ def test_every_key_is_tried_twice_before_giving_up(
     assert [client.calls for client in clients] == [2] * 5
     # One wait between the two rounds, none after the last attempt.
     assert sleeps == [1]
+
+
+def test_a_missing_model_falls_back_to_the_next_provider(
+    sleeps: list[float],
+) -> None:
+    """A stale default must cost its own client, not the whole run."""
+    stale = FakeClient(LLMModelNotFoundError("HTTP 404"))
+    other = FakeClient(OK)
+
+    assert RetryingClient([stale, other]).generate(MESSAGES) == OK
+    assert (stale.calls, other.calls) == (1, 1)
+    # Nothing to wait for: the model will not appear during the run.
+    assert sleeps == []
+
+
+def test_a_missing_model_is_never_asked_again() -> None:
+    """Dropped for the run, like a refused key."""
+    stale = FakeClient(LLMModelNotFoundError("HTTP 404"))
+    other = FakeClient(OK, OK)
+    client = RetryingClient([stale, other])
+
+    client.generate(MESSAGES)
+    client.generate(MESSAGES)
+
+    assert stale.calls == 1
+    assert client.dead_keys == {0}
+
+
+def test_every_model_missing_still_fails() -> None:
+    """With no client left, the last error is raised as it stands."""
+    first = FakeClient(LLMModelNotFoundError("404 one"))
+    second = FakeClient(LLMModelNotFoundError("404 two"))
+
+    with pytest.raises(LLMModelNotFoundError):
+        RetryingClient([first, second]).generate(MESSAGES)
+
+    assert (first.calls, second.calls) == (1, 1)
+
+
+def test_a_bad_request_is_not_a_fallback(sleeps: list[float]) -> None:
+    """A malformed call would fail the same way on every client."""
+    first = FakeClient(AgentSmithException("HTTP 400"))
+    second = FakeClient(OK)
+
+    with pytest.raises(AgentSmithException):
+        RetryingClient([first, second]).generate(MESSAGES)
+
+    assert second.calls == 0
 
 
 def fresh_ok() -> LLMResponse:

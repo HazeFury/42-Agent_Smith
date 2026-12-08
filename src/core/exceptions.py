@@ -65,6 +65,10 @@ class LLMAuthError(AgentSmithException):
     """
 
 
+class LLMModelNotFoundError(AgentSmithException):
+    """Raised when a provider does not serve the model it was asked for."""
+
+
 class FinalAnswerSignal(BaseException):
     """Control-flow signal raised by the injected final_answer() callable.
 
