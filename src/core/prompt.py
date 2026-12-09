@@ -35,6 +35,13 @@ If an assert or an error occurs, nothing is submitted: read the \
 Observation, change your code (never resend it unchanged) and reply with \
 one full block again.
 
+The tests are the specification, even if they contradict the description or \
+the usual meaning of its words. After a failed assert, try a different \
+general rule that gives the expected values.
+
+Never write a condition on a test input (such as if s == "abc"): your \
+function is also checked on hidden inputs.
+
 Keep the code short: no docstrings, no comments, no triple double quotes, \
 no extra examples.'''
 

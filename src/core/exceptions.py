@@ -8,9 +8,10 @@ masking critical system signals (KeyboardInterrupt, SystemExit).
 class AgentSmithException(Exception):
     """Base exception for all handled errors within Agent Smith."""
 
-    def __init__(self, message: str = "") -> None:
+    def __init__(self, message: str = "", retries: int = 0) -> None:
         super().__init__(message)
         self.message = message
+        self.retries = retries
 
     def __str__(self) -> str:
         return f"[{self.__class__.__name__}] {self.message}"
@@ -41,7 +42,7 @@ class MCPCommunicationError(AgentSmithException):
 
 
 class LLMQuotaExhaustedError(AgentSmithException):
-    """Raised when all provider API keys exhausted quota (429 rate limit)."""
+    """Raised when a provider API key exhausted quota (429 rate limit)."""
 
 
 class TokenLimitExceededError(AgentSmithException):
@@ -50,6 +51,26 @@ class TokenLimitExceededError(AgentSmithException):
 
 class MaxIterationsReachedError(AgentSmithException):
     """Raised when the agent loop hits max_iterations without final_answer."""
+
+
+class TaskDeadlineExceededError(AgentSmithException):
+    """Raised when too little time is left to run one more iteration."""
+
+
+class LLMTemporaryBreakdownError(AgentSmithException):
+    """Raised when a provider can not temporary answer."""
+
+
+class LLMAuthError(AgentSmithException):
+    """Raised when one API key is refused: invalid, revoked or disabled.
+
+    Permanent for this key, which must be dropped for the rest of the run;
+    the other keys of the provider may still work.
+    """
+
+
+class LLMModelNotFoundError(AgentSmithException):
+    """Raised when a provider does not serve the model it was asked for."""
 
 
 class FinalAnswerSignal(BaseException):
