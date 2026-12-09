@@ -21,25 +21,6 @@ PROVIDER_PREFIXES = {
 }
 
 
-def provider_prefix(provider_url: str) -> str:
-    """Return the environment prefix of a provider, e.g. ``GEMINI``.
-
-    Args:
-        provider_url: Base URL of an OpenAI-compatible API.
-
-    Returns:
-        The prefix every variable of this provider starts with.
-
-    Raises:
-        AgentSmithException: If the host is not a known provider.
-    """
-    host = urlparse(provider_url).hostname or ""
-    prefix = PROVIDER_PREFIXES.get(host)
-    if prefix is None:
-        raise AgentSmithException(f"Unknown provider host: {host!r}")
-    return prefix
-
-
 def env_names(provider_url: str) -> tuple[str, str]:
     """Return the plural and singular key variables of this provider.
 
@@ -53,7 +34,10 @@ def env_names(provider_url: str) -> tuple[str, str]:
     Raises:
         AgentSmithException: If the host is not a known provider.
     """
-    prefix = provider_prefix(provider_url)
+    host = urlparse(provider_url).hostname or ""
+    prefix = PROVIDER_PREFIXES.get(host)
+    if prefix is None:
+        raise AgentSmithException(f"Unknown provider host: {host!r}")
     return f"{prefix}_API_KEYS", f"{prefix}_API_KEY"
 
 
@@ -81,21 +65,4 @@ def find_api_keys(provider_url: str) -> list[str]:
         key = raw_key.strip().strip('"')
         if key:
             keys.append(key)
-    return keys
-
-
-def load_api_keys(provider_url: str) -> list[str]:
-    """Return the API keys configured for the provider of this URL.
-
-    Raises:
-        AgentSmithException: If the host is not a known provider, or if
-            no key is configured for it.
-    """
-    keys = find_api_keys(provider_url)
-    if not keys:
-        plural, singular = env_names(provider_url)
-        raise AgentSmithException(
-            f"No API key found: set {plural} or {singular} in the "
-            "environment or in a .env file (see .env.example)."
-        )
     return keys
