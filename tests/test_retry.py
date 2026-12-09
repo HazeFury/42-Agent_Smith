@@ -10,6 +10,7 @@ from src.core.exceptions import (
     LLMModelNotFoundError,
     LLMQuotaExhaustedError,
     LLMTemporaryBreakdownError,
+    TaskDeadlineExceededError,
 )
 from src.llm.retry import MAX_ATTEMPTS, RetryingClient
 from src.models.models_private import LLMResponse
@@ -423,3 +424,51 @@ def test_error_without_retry_reports_earlier_attempts(
         RetryingClient([client]).generate(MESSAGES)
 
     assert info.value.retries == 2
+
+
+def test_an_exhausted_deadline_calls_nobody(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No time left means no call: the error names the deadline, and
+    not a provider that was never asked."""
+    Clock(monkeypatch)
+    client = FakeClient(fresh_ok())
+
+    with pytest.raises(TaskDeadlineExceededError) as info:
+        RetryingClient([client]).generate(MESSAGES, task_timeout=0)
+
+    assert client.calls == 0
+    assert info.value.retries == 0
+
+
+def test_a_spent_deadline_stops_before_the_next_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The time is checked before every attempt, so a slow failure ends
+    the call instead of starting one more that cannot finish."""
+    clock = Clock(monkeypatch)
+    down = LLMTemporaryBreakdownError("503")
+
+    class SlowClient(FakeClient):
+        """Burn the whole budget, then fail."""
+
+        def generate(
+            self,
+            messages: list[dict[str, Any]],
+            stop_sequences: list[str] | None = None,
+            max_tokens: int | None = None,
+            task_timeout: float | None = None,
+        ) -> LLMResponse:
+            self.calls += 1
+            clock.now += 5
+            raise down
+
+    slow = SlowClient()
+    second = FakeClient(fresh_ok())
+
+    with pytest.raises(LLMTemporaryBreakdownError) as info:
+        RetryingClient([slow, second]).generate(MESSAGES, task_timeout=3)
+
+    # The provider error is kept: it is the real cause of the failure.
+    assert info.value is down
+    assert (slow.calls, second.calls) == (1, 0)

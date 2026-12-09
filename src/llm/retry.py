@@ -9,6 +9,7 @@ from src.core.exceptions import (
     LLMModelNotFoundError,
     LLMQuotaExhaustedError,
     LLMTemporaryBreakdownError,
+    TaskDeadlineExceededError,
 )
 from src.core.loop import LLMClient
 from src.core.logger import get_logger
@@ -46,12 +47,7 @@ class RetryingClient:
         self.dead_keys: set[int] = set()
 
     def _model_of(self, index: int) -> str:
-        """Return the model of a client, for the logs.
-
-        ``LLMClient`` is a protocol that only promises ``generate``, so
-        the attribute is read defensively: a client that carries no
-        model name is still loggable.
-        """
+        """Return the model of a client, for the logs."""
         return str(getattr(self.clients[index], "model_name", "unknown model"))
 
     def live_keys(self) -> int:
@@ -65,9 +61,7 @@ class RetryingClient:
     def _rotate(self) -> None:
         """Move to the next key that has not been refused.
 
-        A saturated key keeps its turn: asking it again costs one fast,
-        token-free 429, and is the only reliable way to learn that its
-        quota is back. The backoff already bounds how often we ask.
+        A saturated key keeps its turn.
         """
         for _ in range(len(self.clients)):
             self.current = (self.current + 1) % len(self.clients)
@@ -94,9 +88,11 @@ class RetryingClient:
             The first successful response.
 
         Raises:
-            AgentSmithException: The last error, when the attempts, the
-                time or the usable keys run out. An error that a
-                retry cannot fix is raised at once.
+            AgentSmithException: The last error, when the attempts or
+                the usable keys run out, or a
+                ``TaskDeadlineExceededError`` when the time runs out
+                before any call is made. An error that a retry cannot
+                fix is raised at once.
         """
         deadline: float | None = None
         if task_timeout is not None:
@@ -107,13 +103,12 @@ class RetryingClient:
         failed_rounds = 0
         remaining = task_timeout
         last_error: AgentSmithException | None = None
-
         llm_calls_number: int = 0
 
         for attempt in range(attempts):
             if deadline is not None:
                 remaining = deadline - time.monotonic()
-                if last_error is not None and remaining <= 0:
+                if remaining <= 0:
                     break
             try:
                 llm_calls_number += 1
@@ -192,6 +187,14 @@ class RetryingClient:
             logger.warning(f"Waiting {wait}s before the next attempt")
             time.sleep(wait)
 
-        assert last_error is not None
-        last_error.retries = llm_calls_number - 1
+        if last_error is None:
+            # The deadline was already spent on entry: nothing was
+            # called, so there is no provider error to report, and
+            # calling anyway would only buy a 0 s timeout blamed on the
+            # provider.
+            last_error = TaskDeadlineExceededError(
+                "No time left to call the LLM"
+            )
+        # max, because no call at all means no retry, not -1.
+        last_error.retries = max(llm_calls_number - 1, 0)
         raise last_error
