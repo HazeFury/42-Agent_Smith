@@ -51,7 +51,12 @@ from src.core.exceptions import (
     LLMTemporaryBreakdownError)
 from src.models.models_private import LLMResponse
 
-DEFAULT_TIMEOUT_SECONDS = 60.0
+# Fallback ceiling on one HTTP call, for a client built outside an
+# agent run (REPL, scripts/check_keys.py, tests), where no benchmark
+# states its own. Each entry point passes the value its budget allows:
+# a benchmark granting 120 s for the whole task and one granting 900 s
+# cannot cap a single call the same way.
+DEFAULT_CALL_TIMEOUT_SECONDS = 60.0
 SERVER_ERRORS = [500, 502, 503, 504]
 # Every provider refuses a key with one of these. A provider that also
 # hides a refusal behind a generic 400 (Gemini does) is not detected
@@ -65,23 +70,35 @@ AUTH_ERRORS = [401, 403]
 class OpenAICompatibleClient:
     """Client for LLM providers implementing the OpenAI chat completion API."""
 
-    def __init__(self, model_name: str, base_url: str, api_key: str) -> None:
+    def __init__(
+        self,
+        model_name: str,
+        base_url: str,
+        api_key: str,
+        call_timeout_seconds: float = DEFAULT_CALL_TIMEOUT_SECONDS,
+    ) -> None:
         """Initialize the client with model identifier and credentials.
 
         Args:
             model_name: Target model identifier (e.g. 'qwen/qwen3.8-27b').
             base_url: Provider base URL (e.g. 'https://api.groq.com').
             api_key: Secret API token for authentication.
+            call_timeout_seconds: Ceiling on ONE call, whatever budget
+                the caller still has. It bounds what a silent provider
+                can cost, so that the rotation of ``RetryingClient``
+                keeps enough time to reach another key. Per call, not
+                per task: the task budget is handled by ``AgentLoop``.
             _client: Connection manager.
         """
         self.model_name = model_name
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
+        self.call_timeout_seconds = call_timeout_seconds
         # TODO:
         # 2. entourer le seul appel LLM d'une alarme SIGALRM, puis recreer
         #    le client HTTP apres une interruption ;
         # 6. tester avec un faux serveur lent.
-        self._client = httpx.Client(timeout=DEFAULT_TIMEOUT_SECONDS)
+        self._client = httpx.Client(timeout=call_timeout_seconds)
 
     def generate(
         self,
@@ -133,8 +150,8 @@ class OpenAICompatibleClient:
 
         start_time: float = time.monotonic()
         if task_timeout is None:
-            task_timeout = DEFAULT_TIMEOUT_SECONDS
-        call_timeout = min(task_timeout, DEFAULT_TIMEOUT_SECONDS)
+            task_timeout = self.call_timeout_seconds
+        call_timeout = min(task_timeout, self.call_timeout_seconds)
 
         try:
             response = self._client.post(

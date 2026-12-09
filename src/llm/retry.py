@@ -45,6 +45,15 @@ class RetryingClient:
         # across calls, since a refused key never becomes valid again.
         self.dead_keys: set[int] = set()
 
+    def _model_of(self, index: int) -> str:
+        """Return the model of a client, for the logs.
+
+        ``LLMClient`` is a protocol that only promises ``generate``, so
+        the attribute is read defensively: a client that carries no
+        model name is still loggable.
+        """
+        return str(getattr(self.clients[index], "model_name", "unknown model"))
+
     def live_keys(self) -> int:
         """Return the number of keys still worth calling.
 
@@ -161,9 +170,10 @@ class RetryingClient:
                 last_error = error
                 self.dead_keys.add(self.current)
                 logger.error(
-                    f"Key {self.current + 1}/{len(self.clients)} is "
-                    f"unusable ({type(error).__name__}) and is dropped "
-                    f"for this run; {self.live_keys()} key(s) left"
+                    f"Key {self.current + 1}/{len(self.clients)} "
+                    f"({self._model_of(self.current)}) is unusable "
+                    f"({type(error).__name__}) and is dropped for this "
+                    f"run; {self.live_keys()} key(s) left"
                 )
                 if not self.live_keys():
                     break

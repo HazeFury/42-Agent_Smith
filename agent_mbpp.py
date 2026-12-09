@@ -40,6 +40,12 @@ from src.sandbox import SandboxRunner
 
 TIME_LIMIT_SECONDS = 120
 SANDBOX_TIMEOUT_SECONDS = 5
+# Ceiling on ONE LLM call, out of the 120 s of the task. Measured on
+# evaluations/: 87 calls, median 3.2 s, p99 19.9 s, slowest 20.7 s, so
+# 30 s is still ample for a healthy call. It only ever bites on a
+# silent provider, and it is what leaves room for three rotations
+# instead of one before the task deadline.
+LLM_CALL_TIMEOUT_SECONDS = 30.0
 # Covers startup (uv, imports) before T0 and the final write of the
 # solution: the grader kills the agent at TIME_LIMIT_SECONDS.
 SAFETY_MARGIN_SECONDS = 10.0
@@ -114,10 +120,15 @@ def solve(
         missing final answer are reported in its ``error`` field.
 
     Raises:
-        AgentSmithException: If the provider is unknown or has no API key.
+        SystemExit: If no provider is usable, or if one is named that is
+            not a known host. Both are known before the sandbox starts
+            and before any call, so the run ends here rather than
+            spending its budget to report them later.
     """
     try:
-        llm_clients = build_clients(provider_url, model_name)
+        llm_clients = build_clients(
+            provider_url, model_name, LLM_CALL_TIMEOUT_SECONDS
+        )
     except AgentSmithException as err:
         sys.exit(str(err))
     sandbox = SandboxRunner(
@@ -125,8 +136,10 @@ def solve(
             max_execution_time_seconds=SANDBOX_TIMEOUT_SECONDS
             )
         )
-    with sandbox:
-        try:
+    # Outside the sandbox block: the clients are built before it, so a
+    # sandbox that fails to start must not leak their connection pools.
+    try:
+        with sandbox:
             agent_loop = AgentLoop(
                 AgentLimits(
                     max_iterations=MAX_ITERATIONS,
@@ -148,9 +161,9 @@ def solve(
 
             return completed_task
 
-        finally:
-            for llm_client in llm_clients:
-                llm_client.close()
+    finally:
+        for llm_client in llm_clients:
+            llm_client.close()
 
 
 def check_output_path(path: Path) -> None:

@@ -17,8 +17,15 @@ from dataclasses import dataclass
 
 from src.core.exceptions import AgentSmithException
 from src.core.logger import get_logger
-from src.llm.api_keys import PROVIDER_URL_DEFAULT, find_api_keys
-from src.llm.openai_compatible import OpenAICompatibleClient
+from src.llm.api_keys import (
+    PROVIDER_URL_DEFAULT,
+    env_names,
+    find_api_keys,
+)
+from src.llm.openai_compatible import (
+    DEFAULT_CALL_TIMEOUT_SECONDS,
+    OpenAICompatibleClient,
+)
 
 logger = get_logger(__name__)
 
@@ -28,12 +35,13 @@ logger = get_logger(__name__)
 # qui ne fait que porter des données.
 # frozen=True veut dire immuable : une fois créé, provider.url = ...
 # lève une exception.
-class Provider:
+class ProviderAndModel:
     """One OpenAI-compatible base URL and the model to ask it for.
 
-    The model is the one written below, or the one ``--model-name``
-    names. Nothing reads it from the environment: a single place to
-    look for what a provider answers with.
+    The model is the one to fall back on: ``--model-name`` wins over
+    it, and ``build_clients`` is where the two are arbitrated, so this
+    field is not always the model a run ends up calling.
+
     """
 
     url: str
@@ -50,21 +58,23 @@ class Provider:
 # with scripts/check_keys.py before an evaluation, and use --model-name
 # to run against any other model.
 PROVIDERS = [
-    Provider(PROVIDER_URL_DEFAULT, "gemini-3.5-flash-lite"),
-    Provider(
+    ProviderAndModel(PROVIDER_URL_DEFAULT, "gemini-3.5-flash-lite"),
+    ProviderAndModel(
         "https://openrouter.ai/api/v1",
         "nvidia/nemotron-3-ultra-550b-a55b:free",
     ),
-    Provider("https://api.groq.com/openai/v1", "qwen/qwen3.8-27b"),
+    ProviderAndModel(
+        "https://api.groq.com/openai/v1", "qwen/qwen3.8-27b"
+    ),
     # No default yet: no Mistral key has been available to measure one.
     # scripts/check_keys.py, run once a key is set, names the candidates.
-    Provider("https://api.mistral.ai/v1"),
+    ProviderAndModel("https://api.mistral.ai/v1"),
 ]
 
 
 def chosen_providers(
     provider_url: str | None = None, model_name: str | None = None
-) -> list[Provider]:
+) -> list[ProviderAndModel]:
     """Return the providers to use, in the order they will be tried.
 
     Naming either a provider or a model pins the run to one provider and
@@ -85,11 +95,13 @@ def chosen_providers(
         return list(PROVIDERS)
     url = provider_url or PROVIDERS[0].url
     known = [provider for provider in PROVIDERS if provider.url == url]
-    return known or [Provider(url)]
+    return known or [ProviderAndModel(url)]
 
 
 def build_clients(
-    provider_url: str | None = None, model_name: str | None = None
+    provider_url: str | None = None,
+    model_name: str | None = None,
+    call_timeout_seconds: float = DEFAULT_CALL_TIMEOUT_SECONDS,
 ) -> list[OpenAICompatibleClient]:
     """Build one client per usable API key, in fallback order.
 
@@ -98,6 +110,10 @@ def build_clients(
         model_name: The only model to use; disables the fallback and wins
         over both the environment variable and the default of the
         provider.
+        call_timeout_seconds: Ceiling on one call, given to every
+            client. The benchmark decides it: its own time budget says
+            what a single call may cost before the rotation has to get
+            its turn.
     Returns:
         One client per configured key. The keys of a provider stay
         together and the providers keep the order of ``PROVIDERS``.
@@ -117,6 +133,12 @@ def build_clients(
     for provider in providers:
         keys = find_api_keys(provider.url)
         if not keys:
+            plural, singular = env_names(provider.url)
+            logger.info(
+                f"No key for {provider.url}: set {plural} or "
+                f"{singular} in the environment or in a .env file. "
+                f"Provider skipped."
+            )
             continue
         model = model_name or provider.model_default
         if not model:
@@ -131,7 +153,10 @@ def build_clients(
         )
         clients += [
             OpenAICompatibleClient(
-                model_name=model, base_url=provider.url, api_key=key
+                model_name=model,
+                base_url=provider.url,
+                api_key=key,
+                call_timeout_seconds=call_timeout_seconds,
             )
             for key in keys
         ]

@@ -240,3 +240,16 @@ def test_naming_a_known_provider_keeps_its_model() -> None:
     assert chosen_providers(GEMINI)[0].model_default == (
         "gemini-3.5-flash-lite"
     )
+
+
+def test_call_timeout_reaches_every_client(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """The benchmark decides the ceiling; no client keeps the default."""
+    monkeypatch.setenv("GEMINI_API_KEYS", "a,b")
+    monkeypatch.delenv("OPENROUTER_API_KEYS", raising=False)
+    monkeypatch.delenv("GROQ_API_KEYS", raising=False)
+    monkeypatch.delenv("MISTRAL_API_KEYS", raising=False)
+
+    clients = build_clients(call_timeout_seconds=30.0)
+
+    assert [client.call_timeout_seconds for client in clients] == [30.0, 30.0]
