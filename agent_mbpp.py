@@ -28,7 +28,7 @@ from src.core.shutdown import (
     exit_code_for,
     install_signal_handlers,
 )
-from src.llm.providers import build_clients
+from src.llm.providers import PROVIDERS_AND_MODELS_MBPP, build_clients
 from src.llm.retry import RetryingClient
 from src.models.models_public import (
     MBPPTaskInput,
@@ -105,7 +105,7 @@ def solve(
     returning, even if the run fails.
     One client per API key of every configured provider; failed calls
     are retried, and the rotation falls back from one provider to the
-    next in the order of src.llm.providers.PROVIDERS.
+    next in the order of PROVIDERS_AND_MODELS_MBPP.
 
     Args:
         task: The task to solve.
@@ -127,7 +127,10 @@ def solve(
     """
     try:
         llm_clients = build_clients(
-            provider_url, model_name, LLM_CALL_TIMEOUT_SECONDS
+            provider_url,
+            model_name,
+            LLM_CALL_TIMEOUT_SECONDS,
+            PROVIDERS_AND_MODELS_MBPP,
         )
     except AgentSmithException as err:
         sys.exit(str(err))

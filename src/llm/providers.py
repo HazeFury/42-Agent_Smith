@@ -1,7 +1,8 @@
 """The LLM providers, in fallback order, and the clients they get.
 
-The order of ``PROVIDERS`` is the order the rotation walks: every key of
-the first provider, then every key of the next one. So a provider that
+The order of ``PROVIDERS_AND_MODELS`` is the order the rotation
+walks: every key of the first provider, then every key of the next
+one. So a provider that
 saturates or breaks down hands over to the following one before the
 first second of backoff, and ``RetryingClient`` needs to know nothing
 about any of this — it only ever sees a list of clients.
@@ -14,6 +15,7 @@ and runs the agent with no command line option to make up for it.
 """
 
 from dataclasses import dataclass
+from typing import Sequence
 
 from src.core.exceptions import AgentSmithException
 from src.core.logger import get_logger
@@ -57,7 +59,7 @@ class ProviderAndModel:
 # clients of this provider and carries on with the next one. Check them
 # with scripts/check_keys.py before an evaluation, and use --model-name
 # to run against any other model.
-PROVIDERS = [
+PROVIDERS_AND_MODELS_MBPP = [
     ProviderAndModel(PROVIDER_URL_DEFAULT, "gemini-3.5-flash-lite"),
     ProviderAndModel(
         "https://openrouter.ai/api/v1",
@@ -71,9 +73,24 @@ PROVIDERS = [
     ProviderAndModel("https://api.mistral.ai/v1"),
 ]
 
+# The same cascade cannot serve SWE-bench: 300 000 input tokens and
+# 900 s per task rule out entries that MBPP is happy with. Groq, for
+# one, caps at 8 000 tokens/min, so a single task exceeds what it will
+# serve in its whole window (documentation/steph_doc/
+# LLM_RANKING_CLAUDE_RESPONSE.md). Left empty on purpose rather than
+# guessed: an entry here claims a model measured against a 10 000-token
+# prompt, and none has been.
+# TODO: fill it before the first SWE-bench evaluation, with
+# scripts/check_keys.py and the quota table of the ranking document.
+PROVIDERS_AND_MODELS_SWEBENCH: list[ProviderAndModel] = []
+
 
 def chosen_providers(
-    provider_url: str | None = None, model_name: str | None = None
+    provider_url: str | None = None,
+    model_name: str | None = None,
+    providers_and_models: Sequence[ProviderAndModel] = (
+        PROVIDERS_AND_MODELS_MBPP
+    ),
 ) -> list[ProviderAndModel]:
     """Return the providers to use, in the order they will be tried.
 
@@ -81,20 +98,38 @@ def chosen_providers(
     disables the fallback.
 
     Args:
-        provider_url: The only provider to use. Its entry of
-            ``PROVIDERS`` is reused when the URL is one of them.
+        provider_url: The only provider to use. Its entry of the
+            cascade is reused when the URL is one of them.
         model_name: A model to pin, served by the primary provider
             unless ``provider_url`` names another one.
+        providers_and_models: The cascade to walk. Each benchmark has
+            its own, its token and time budgets deciding which entries
+            can serve it at all.
 
     Returns:
         The providers to try, the first one being the primary. A single
         entry when the run is pinned.
+
+    Raises:
+        AgentSmithException: If the cascade is empty while nothing is
+            pinned, since there is then no provider to fall back on.
     """
     if provider_url is None and model_name is None:
+        if not providers_and_models:
+            raise AgentSmithException(
+                "Empty provider cascade: no provider is configured for "
+                "this benchmark, so there is nothing to call. Fill its "
+                "list in src.llm.providers, or name one provider with "
+                "--provider-url."
+            )
         # list(...) sur une liste en fait une copie.
-        return list(PROVIDERS)
-    url = provider_url or PROVIDERS[0].url
-    known = [provider for provider in PROVIDERS if provider.url == url]
+        return list(providers_and_models)
+    url = provider_url or providers_and_models[0].url
+    known = [
+        provider
+        for provider in providers_and_models
+        if provider.url == url
+    ]
     return known or [ProviderAndModel(url)]
 
 
@@ -102,6 +137,9 @@ def build_clients(
     provider_url: str | None = None,
     model_name: str | None = None,
     call_timeout_seconds: float = DEFAULT_CALL_TIMEOUT_SECONDS,
+    providers_and_models: Sequence[ProviderAndModel] = (
+        PROVIDERS_AND_MODELS_MBPP
+    ),
 ) -> list[OpenAICompatibleClient]:
     """Build one client per usable API key, in fallback order.
 
@@ -111,18 +149,23 @@ def build_clients(
         over both the environment variable and the default of the
         provider.
         call_timeout_seconds: Ceiling on one call, given to every
-            client. The benchmark decides it: its own time budget says
-            what a single call may cost before the rotation has to get
-            its turn.
+            client. It belongs to the benchmark, not to this module: a
+            call that hangs for the whole task budget leaves no time to
+            try another key, so the ceiling has to be small enough for
+            several attempts to fit in the time the benchmark grants.
+        providers_and_models: The cascade to walk, in fallback order.
+
     Returns:
         One client per configured key. The keys of a provider stay
-        together and the providers keep the order of ``PROVIDERS``.
+        together and the providers keep the order of the cascade.
 
     Raises:
         AgentSmithException: If no provider is usable, or if a named
             provider is not a known host.
     """
-    providers = chosen_providers(provider_url, model_name)
+    providers = chosen_providers(
+        provider_url, model_name, providers_and_models
+    )
     if len(providers) == 1:
         logger.info(
             f"No fallback possible: {providers[0].url} is the only "
@@ -144,8 +187,8 @@ def build_clients(
         if not model:
             logger.warning(
                 f"{provider.url} has {len(keys)} key(s) but no model: "
-                f"pass --model-name, or give it a default in PROVIDERS. "
-                f"Provider skipped."
+                f"pass --model-name, or give it a default in "
+                f"PROVIDERS_AND_MODELS. Provider skipped."
             )
             continue
         logger.info(

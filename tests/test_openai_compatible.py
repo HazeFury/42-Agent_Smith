@@ -95,7 +95,7 @@ def test_404_names_the_provider_the_model_was_asked_of() -> None:
     assert "'model' is not served by https://example.test" in message
     # The two ways out, and the provider's own text kept for the logs.
     assert "--provider-url" in message
-    assert "PROVIDERS" in message
+    assert "src.llm.providers" in message
     assert "models/x not found" in message
 
 

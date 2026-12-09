@@ -4,7 +4,12 @@ import pytest
 
 from src.core.exceptions import AgentSmithException
 from src.llm.openai_compatible import OpenAICompatibleClient
-from src.llm.providers import build_clients, chosen_providers
+from src.llm.providers import (
+    PROVIDERS_AND_MODELS_SWEBENCH,
+    ProviderAndModel,
+    build_clients,
+    chosen_providers,
+)
 
 GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai"
 OPENROUTER = "https://openrouter.ai/api/v1"
@@ -63,8 +68,8 @@ def test_a_provider_without_a_model_is_skipped(
 ) -> None:
     """Better unused than failing when it is needed.
 
-    Mistral is the one entry of PROVIDERS with no default model, so it
-    is what the skip can still be observed on.
+    Mistral is the one entry of PROVIDERS_AND_MODELS_MBPP with no default
+    model, so it is what the skip can still be observed on.
     """
     monkeypatch.setenv("GEMINI_API_KEYS", "a")
     monkeypatch.setenv("MISTRAL_API_KEYS", "c")
@@ -253,3 +258,40 @@ def test_call_timeout_reaches_every_client(
     clients = build_clients(call_timeout_seconds=30.0)
 
     assert [client.call_timeout_seconds for client in clients] == [30.0, 30.0]
+
+
+def test_empty_cascade_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A benchmark whose list is unfilled must say so, not run blind."""
+    monkeypatch.setenv("GEMINI_API_KEYS", "a")
+
+    with pytest.raises(AgentSmithException, match="Empty provider cascade"):
+        build_clients(providers_and_models=PROVIDERS_AND_MODELS_SWEBENCH)
+
+
+def test_empty_cascade_still_takes_a_pinned_provider(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """--provider-url names a provider the cascade does not have to hold."""
+    monkeypatch.setenv("GEMINI_API_KEYS", "a")
+
+    clients = build_clients(
+        provider_url=GEMINI,
+        model_name="pinned",
+        providers_and_models=PROVIDERS_AND_MODELS_SWEBENCH,
+    )
+
+    assert [client.model_name for client in clients] == ["pinned"]
+
+
+def test_cascade_is_walked_in_its_own_order(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """The caller's order wins; nothing re-sorts it."""
+    monkeypatch.setenv("GROQ_API_KEYS", "a")
+    monkeypatch.setenv("GEMINI_API_KEYS", "b")
+    cascade = [
+        ProviderAndModel(GROQ, "first"),
+        ProviderAndModel(GEMINI, "second"),
+    ]
+
+    clients = build_clients(providers_and_models=cascade)
+
+    assert [client.base_url for client in clients] == [GROQ, GEMINI]

@@ -83,12 +83,8 @@ class OpenAICompatibleClient:
             model_name: Target model identifier (e.g. 'qwen/qwen3.8-27b').
             base_url: Provider base URL (e.g. 'https://api.groq.com').
             api_key: Secret API token for authentication.
-            call_timeout_seconds: Ceiling on ONE call, whatever budget
-                the caller still has. It bounds what a silent provider
-                can cost, so that the rotation of ``RetryingClient``
-                keeps enough time to reach another key. Per call, not
-                per task: the task budget is handled by ``AgentLoop``.
-            _client: Connection manager.
+            call_timeout_seconds: call_timeout_seconds: Ceiling on one call,
+            given to every client. It belongs to the benchmark.
         """
         self.model_name = model_name
         self.base_url = base_url.rstrip("/")
@@ -195,7 +191,7 @@ class OpenAICompatibleClient:
                 f"Model {self.model_name!r} is not served by "
                 f"{self.base_url} (HTTP 404). Name the provider that "
                 f"has it with --provider-url, or check its default "
-                f"in PROVIDERS. Provider said: "
+                f"in the cascade of src.llm.providers. Provider said: "
                 f"{response.text}"
             )
 
