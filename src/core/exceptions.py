@@ -53,6 +53,10 @@ class MaxIterationsReachedError(AgentSmithException):
     """Raised when the agent loop hits max_iterations without final_answer."""
 
 
+class TaskDeadlineExceededError(AgentSmithException):
+    """Raised when too little time is left to run one more iteration."""
+
+
 class LLMTemporaryBreakdownError(AgentSmithException):
     """Raised when a provider can not temporary answer."""
 

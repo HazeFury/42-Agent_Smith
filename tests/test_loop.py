@@ -3,7 +3,12 @@
 import time
 from typing import Any
 
-from src.core.exceptions import AgentSmithException
+from src.core.exceptions import (
+    AgentSmithException,
+    MaxIterationsReachedError,
+    TaskDeadlineExceededError,
+    TokenLimitExceededError,
+)
 from src.core.extraction import CodeExtractor
 from src.core.loop import AgentLoop
 from src.core.prompt import PromptManager
@@ -67,12 +72,15 @@ def run(
     sandbox: FakeSandbox,
     max_iterations: int = 10,
     max_output_tokens: int = 1500,
+    max_input_tokens: int = 6000,
+    sandbox_timeout_seconds: float = 5.0,
     deadline: float | None = None,
 ) -> SolutionOutput:
     limits = AgentLimits(
         max_iterations=max_iterations,
-        max_input_tokens=6000,
+        max_input_tokens=max_input_tokens,
         max_output_tokens=max_output_tokens,
+        sandbox_timeout_seconds=sandbox_timeout_seconds,
     )
     loop = AgentLoop(limits, llm, sandbox, CodeExtractor(), PromptManager())
     return loop.run("1", "mbpp", "task", deadline)
@@ -129,6 +137,7 @@ def test_stops_at_max_iterations() -> None:
     assert output.success is False
     assert output.iterations == 3
     assert output.error is not None and "maximum of 3" in output.error
+    assert output.error.startswith(f"[{MaxIterationsReachedError.__name__}]")
 
 
 def test_llm_failure_keeps_previous_steps() -> None:
@@ -168,13 +177,18 @@ def test_warning_is_added_to_the_observation() -> None:
 def test_default_limit_is_ten_iterations() -> None:
     llm = FakeLLM([CODE] * 11)
     sandbox = FakeSandbox([ExecutionResult()] * 11)
-    limits = AgentLimits(max_input_tokens=6000, max_output_tokens=1500)
+    limits = AgentLimits(
+        max_input_tokens=6000,
+        max_output_tokens=1500,
+        sandbox_timeout_seconds=5.0,
+    )
     loop = AgentLoop(limits, llm, sandbox, CodeExtractor(), PromptManager())
 
     output = loop.run("1", "mbpp", "task")
 
     assert output.iterations == output.total_requests == 10
     assert output.error is not None and "maximum of 10" in output.error
+    assert output.error.startswith(f"[{MaxIterationsReachedError.__name__}]")
 
 
 def test_output_budget_caps_max_tokens() -> None:
@@ -189,6 +203,7 @@ def test_output_budget_caps_max_tokens() -> None:
     assert output.iterations == output.total_requests == 2
     assert output.total_output_tokens == 10
     assert output.error is not None and "output tokens" in output.error
+    assert output.error.startswith(f"[{TokenLimitExceededError.__name__}]")
 
 
 def test_exhausted_output_budget_makes_no_llm_call() -> None:
@@ -201,6 +216,22 @@ def test_exhausted_output_budget_makes_no_llm_call() -> None:
     assert output.success is False
     assert output.iterations == output.total_requests == 0
     assert output.error is not None and "output tokens" in output.error
+    assert output.error.startswith(f"[{TokenLimitExceededError.__name__}]")
+
+
+def test_exhausted_input_budget_makes_no_llm_call() -> None:
+    """The estimated prompt alone is over the input budget: no LLM call."""
+    llm = FakeLLM([CODE])
+    sandbox = FakeSandbox([])
+
+    output = run(llm, sandbox, max_input_tokens=1)
+
+    assert llm.histories == []
+    assert output.success is False
+    assert output.iterations == output.total_requests == 0
+    assert output.error is not None
+    assert output.error.startswith(f"[{TokenLimitExceededError.__name__}]")
+    assert "Not enough input tokens left" in output.error
 
 
 def test_history_keeps_only_the_last_two_exchanges() -> None:
@@ -238,6 +269,7 @@ def test_passed_deadline_makes_no_llm_call() -> None:
     assert output.success is False
     assert output.iterations == output.total_requests == 0
     assert output.error is not None and "Time remaining" in output.error
+    assert output.error.startswith(f"[{TaskDeadlineExceededError.__name__}]")
 
 
 def test_distant_deadline_does_not_stop_the_loop() -> None:
@@ -258,6 +290,32 @@ def test_remaining_time_is_sent_to_the_llm() -> None:
     first, second = llm.task_timeouts
     assert first is not None and second is not None
     assert 0 < second <= first <= 60
+
+
+def test_llm_budget_excludes_the_sandbox_reserve() -> None:
+    """The LLM gets the remaining time minus one sandbox execution."""
+    llm = FakeLLM([CODE])
+    sandbox = FakeSandbox([final("done")])
+
+    run(llm, sandbox, sandbox_timeout_seconds=5.0,
+        deadline=time.monotonic() + 60)
+
+    first = llm.task_timeouts[0]
+    assert first is not None and 54.0 < first <= 55.0
+
+
+def test_deadline_floor_includes_the_sandbox_reserve() -> None:
+    """9 s left is below the floor of 5 s of LLM plus 5 s of sandbox."""
+    llm = FakeLLM([CODE])
+    sandbox = FakeSandbox([])
+
+    output = run(llm, sandbox, sandbox_timeout_seconds=5.0,
+                 deadline=time.monotonic() + 9)
+
+    assert llm.task_timeouts == []
+    assert output.iterations == output.total_requests == 0
+    assert output.error is not None
+    assert output.error.startswith(f"[{TaskDeadlineExceededError.__name__}]")
 
 
 def test_no_deadline_sends_no_timeout() -> None:

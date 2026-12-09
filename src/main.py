@@ -92,7 +92,8 @@ def test_loop() -> None:
     # The sandbox worker is a fork: creating it before the HTTP client keeps
     # open connections out of the first worker only. A worker restarted after
     # a timeout or a crash inherits them.
-    with SandboxRunner(SandboxConfig()) as sandbox:
+    sandbox_config = SandboxConfig()
+    with SandboxRunner(sandbox_config) as sandbox:
         llm_client = OpenAICompatibleClient(
             model_name="gemini-3.5-flash-lite",
             base_url=(
@@ -142,7 +143,11 @@ def test_loop() -> None:
         # )
         try:
             limits = AgentLimits(
-                max_input_tokens=6000, max_output_tokens=1500
+                max_input_tokens=6000,
+                max_output_tokens=1500,
+                sandbox_timeout_seconds=(
+                    sandbox_config.max_execution_time_seconds
+                ),
             )
             agent = AgentLoop(
                 limits, llm_client, sandbox, CodeExtractor(), PromptManager()

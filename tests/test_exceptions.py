@@ -11,6 +11,7 @@ from src.core.exceptions import (
     SandboxMemoryError,
     SandboxSecurityError,
     SandboxTimeoutError,
+    TaskDeadlineExceededError,
     TaskValidationError,
     TokenLimitExceededError,
 )
@@ -34,6 +35,7 @@ def test_custom_exceptions_inherit_from_agent_smith_exception() -> None:
         LLMQuotaExhaustedError,
         TokenLimitExceededError,
         MaxIterationsReachedError,
+        TaskDeadlineExceededError,
     ]
     for cls in subclasses:
         assert issubclass(cls, AgentSmithException)

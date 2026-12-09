@@ -131,7 +131,8 @@ def solve(
                 AgentLimits(
                     max_iterations=MAX_ITERATIONS,
                     max_input_tokens=MAX_INPUT_TOKENS,
-                    max_output_tokens=MAX_OUTPUT_TOKENS
+                    max_output_tokens=MAX_OUTPUT_TOKENS,
+                    sandbox_timeout_seconds=SANDBOX_TIMEOUT_SECONDS
                     ),
                 RetryingClient(llm_clients), sandbox,
                 CodeExtractor(),

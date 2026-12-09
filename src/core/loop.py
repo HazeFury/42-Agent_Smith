@@ -8,7 +8,13 @@ prompt manager. It never creates them, so tests can replace them with fakes.
 import time
 from typing import Any, Protocol
 
-from src.core.exceptions import AgentSmithException, CodeExtractionError
+from src.core.exceptions import (
+    AgentSmithException,
+    CodeExtractionError,
+    MaxIterationsReachedError,
+    TaskDeadlineExceededError,
+    TokenLimitExceededError,
+)
 from src.core.extraction import CodeExtractor
 from src.core.logger import get_logger
 from src.core.prompt import PromptManager
@@ -19,7 +25,9 @@ logger = get_logger(__name__)
 
 STOP_SEQUENCES = ["<end_code>", "\nObservation:"]
 MIN_REMAINING_OUTPUT_TOKENS = 100
-MIN_REMAINING_SECONDS = 5.0
+# Time an LLM call needs to be worth starting. The floor for one more
+# iteration is this plus the sandbox budget, kept in AgentLimits.
+MIN_REMAINING_LLM_SECONDS = 5.0
 # Deliberately low, so that the estimate of the input tokens is rather high.
 CHARS_PER_TOKEN = 3
 
@@ -101,35 +109,41 @@ class AgentLoop:
         success = False
         error: str | None = None
         remaining_time: float | None = None
+        llm_timeout: float | None = None
+        # Kept out of the LLM budget so that the execution following the call
+        # still fits before the deadline.
+        sandbox_reserve = self.agent_limits.sandbox_timeout_seconds
+        min_remaining = sandbox_reserve + MIN_REMAINING_LLM_SECONDS
 
         for iteration in range(1, self.agent_limits.max_iterations + 1):
             if deadline is not None:
                 remaining_time = deadline - time.monotonic()
-                if remaining_time < MIN_REMAINING_SECONDS:
-                    error = (
+                if remaining_time < min_remaining:
+                    error = str(TaskDeadlineExceededError(
                         f"Time remaining is below the threshold limit "
-                        f"of {MIN_REMAINING_SECONDS} seconds."
-                    )
+                        f"of {min_remaining} seconds."
+                    ))
                     break
+                llm_timeout = remaining_time - sandbox_reserve
             output_tokens_used = sum(step.output_tokens for step in steps)
             output_tokens_remaining = (
                 self.agent_limits.max_output_tokens - output_tokens_used)
             if output_tokens_remaining < MIN_REMAINING_OUTPUT_TOKENS:
-                error = (
+                error = str(TokenLimitExceededError(
                     f"number of output tokens is below the threshold limit "
                     f"of {MIN_REMAINING_OUTPUT_TOKENS}"
-                    )
+                    ))
                 break
 
             input_tokens_used = sum(step.input_tokens for step in steps)
             input_tokens_estimate = estimate_input_tokens(messages)
             if (input_tokens_used + input_tokens_estimate
                     > self.agent_limits.max_input_tokens):
-                error = (
+                error = str(TokenLimitExceededError(
                     f"Not enough input tokens left: {input_tokens_used} used, "
                     f"about {input_tokens_estimate} needed, limit "
                     f"{self.agent_limits.max_input_tokens}."
-                )
+                ))
                 break
 
             total_requests += 1
@@ -139,7 +153,7 @@ class AgentLoop:
                     messages,
                     STOP_SEQUENCES,
                     output_tokens_remaining,
-                    task_timeout=remaining_time
+                    task_timeout=llm_timeout
                     )
             except AgentSmithException as err:
                 total_requests += err.retries
@@ -162,10 +176,10 @@ class AgentLoop:
                 {"role": "user", "content": step.sandbox_output}
             )
         else:
-            error = (
+            error = str(MaxIterationsReachedError(
                 f"Reached the maximum of {self.agent_limits.max_iterations} "
                 "iterations without a final answer."
-            )
+            ))
 
         return SolutionOutput(
             task_id=task_id,
