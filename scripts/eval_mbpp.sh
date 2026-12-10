@@ -4,7 +4,10 @@
 set -uo pipefail
 
 AGENT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-MOULINETTE="${MOULINETTE:-$AGENT_DIR/../moulinette/moulinette}"
+# The moulinette project root, NOT the inner package directory: uv run puts
+# the cwd on sys.path, and from the inner dir moulinette/swebench/ shadows the
+# installed swebench package, which breaks every import with a circular one.
+MOULINETTE="${MOULINETTE:-$AGENT_DIR/../moulinette}"
 COUNT=10
 SEED=""
 IDS=""
@@ -26,7 +29,7 @@ Usage: scripts/eval_mbpp.sh [options]
   -h             this help
 
 Environment:
-  MOULINETTE     path to the moulinette project (default: ../moulinette/moulinette)
+  MOULINETTE     path to the moulinette project root (default: ../moulinette)
 USAGE
 }
 
@@ -46,6 +49,14 @@ done
 
 if [ ! -d "$MOULINETTE" ]; then
 	echo "Error: moulinette not found in $MOULINETTE." >&2
+	exit 1
+fi
+
+# Catch the inner-package directory, whose imports all fail (see above).
+if [ ! -f "$MOULINETTE/pyproject.toml" ]; then
+	echo "Error: $MOULINETTE is not the moulinette project root" \
+		"(no pyproject.toml). Point MOULINETTE at the project root, not" \
+		"at the inner moulinette/ package directory." >&2
 	exit 1
 fi
 
@@ -74,9 +85,12 @@ if seed:
     random.seed(int(seed))
 count = min(count, len(pool))
 print(json.dumps(random.sample(pool, count)))
-' "$COUNT" "$SEED" 2>/dev/null | tail -n 1)"
+' "$COUNT" "$SEED" 2>"$LOG_DIR/list_tasks.log" | tail -n 1)"
 	if [ -z "$POOL_JSON" ]; then
 		echo "Error: cannot list the MBPP tasks of the moulinette." >&2
+		# Without this the real cause (a bad path, a missing dataset, a
+		# broken moulinette env) stays invisible.
+		sed 's/^/  | /' "$LOG_DIR/list_tasks.log" >&2
 		exit 1
 	fi
 	# shellcheck disable=SC2207

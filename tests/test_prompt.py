@@ -1,6 +1,10 @@
 """Tests for the shortening of long observations."""
 
-from src.core.prompt import MAX_OBSERVATION_CHARS, PromptManager
+from src.core.prompt import (
+    MAX_OBSERVATION_CHARS,
+    PromptManager,
+    keep_sandbox_frames,
+)
 
 shorten = PromptManager.shorten_long_observation
 
@@ -36,3 +40,118 @@ def test_observation_is_shortened_but_not_the_feedback() -> None:
     assert "characters removed" in observation
     assert observation.endswith(f"ValueError: last line\n{feedback}")
     assert len(observation) < MAX_OBSERVATION_CHARS + len(feedback) + 100
+
+
+REAL_TRACEBACK = '''[error]
+Traceback (most recent call last):
+  File "/home/user/agent_smith/src/sandbox/core.py", line 137, \
+in _execute_code_in_worker
+    exec(compiled_code, worker_globals)
+  File "<sandbox>", line 9, in <module>
+AssertionError: 3
+'''
+
+
+def test_runner_frames_are_dropped() -> None:
+    kept = keep_sandbox_frames(REAL_TRACEBACK)
+
+    assert "core.py" not in kept
+    assert "exec(compiled_code" not in kept
+    assert '  File "<sandbox>", line 9, in <module>' in kept
+    assert kept.endswith("AssertionError: 3\n")
+    assert kept.startswith('[error]\nTraceback (most recent call last):\n')
+
+
+def test_a_sandbox_frame_keeps_its_source_and_caret_lines() -> None:
+    text = (
+        'Traceback (most recent call last):\n'
+        '  File "/runner/core.py", line 137, in _run\n'
+        '    exec(code, ns)\n'
+        '  File "<sandbox>", line 4, in <module>\n'
+        '    total = a + b\n'
+        '            ~~^~~\n'
+        'TypeError: unsupported operand\n'
+    )
+
+    kept = keep_sandbox_frames(text)
+
+    assert "    total = a + b\n" in kept
+    assert "            ~~^~~\n" in kept
+    assert "exec(code, ns)" not in kept
+
+
+def test_text_without_any_frame_is_unchanged() -> None:
+    assert keep_sandbox_frames("got 3 expected 4\n") == "got 3 expected 4\n"
+
+
+def test_a_traceback_without_a_sandbox_frame_is_unchanged() -> None:
+    """A runner bug must not be hidden: nothing is dropped."""
+    text = (
+        'Traceback (most recent call last):\n'
+        '  File "/runner/core.py", line 42, in execute\n'
+        '    self._dispatch()\n'
+        'RuntimeError: worker died\n'
+    )
+
+    assert keep_sandbox_frames(text) == text
+
+
+def test_several_sandbox_frames_are_all_kept() -> None:
+    text = (
+        'Traceback (most recent call last):\n'
+        '  File "/runner/core.py", line 137, in _run\n'
+        '    exec(code, ns)\n'
+        '  File "<sandbox>", line 9, in <module>\n'
+        '  File "<sandbox>", line 5, in solve\n'
+        'ZeroDivisionError: division by zero\n'
+    )
+
+    kept = keep_sandbox_frames(text)
+
+    assert kept.count('File "<sandbox>"') == 2
+    assert "core.py" not in kept
+
+
+def test_the_observation_of_a_failed_assert_shows_only_the_code() -> None:
+    observation = PromptManager().format_observation(REAL_TRACEBACK)
+
+    assert "core.py" not in observation
+    assert "AssertionError: 3" in observation
+    assert observation.startswith("Observation:\n[error]\n")
+
+
+def test_the_frames_of_the_exec_ed_solution_are_kept() -> None:
+    """The prompt makes the LLM exec() its solution, so the frame that
+    names the failing function is reported under "<string>"."""
+    text = (
+        'Traceback (most recent call last):\n'
+        '  File "/runner/core.py", line 137, in _run\n'
+        '    exec(code, ns)\n'
+        '  File "<sandbox>", line 9, in <module>\n'
+        '  File "<string>", line 3, in add\n'
+        'ZeroDivisionError: division by zero\n'
+    )
+
+    kept = keep_sandbox_frames(text)
+
+    assert '  File "<string>", line 3, in add\n' in kept
+    assert "core.py" not in kept
+
+
+def test_the_printed_output_before_a_traceback_is_kept() -> None:
+    """The LLM only sees what it prints, so stdout must survive."""
+    text = (
+        'checking add\n'
+        '\n'
+        '[error]\n'
+        'Traceback (most recent call last):\n'
+        '  File "/runner/core.py", line 137, in _run\n'
+        '    exec(code, ns)\n'
+        '  File "<sandbox>", line 8, in <module>\n'
+        'AssertionError: -1\n'
+    )
+
+    kept = keep_sandbox_frames(text)
+
+    assert kept.startswith("checking add\n")
+    assert "exec(code, ns)" not in kept
