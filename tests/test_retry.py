@@ -27,6 +27,8 @@ class FakeClient:
     def __init__(self, *replies: LLMResponse | Exception) -> None:
         self.replies = list(replies)
         self.calls = 0
+        # Like any client without retries: one call per ``generate``.
+        self.current_request_attempts = 1
 
     def generate(
         self,
@@ -183,7 +185,7 @@ def test_single_key_waits_on_quota_error(
 def test_refused_key_is_dropped_for_good(sleeps: list[float]) -> None:
     """A refused key is skipped at once, and never called again."""
     refused = FakeClient(LLMAuthError("401"))
-    valid = FakeClient(fresh_ok(), fresh_ok())
+    valid = FakeClient(OK, OK)
     retrying = RetryingClient([refused, valid])
 
     retrying.generate(MESSAGES)
@@ -213,7 +215,7 @@ def test_quota_backoff_counts_only_the_live_keys(
     """A dead key must not delay the wait of a full quota round."""
     refused = FakeClient(LLMAuthError("401"))
     quota = LLMQuotaExhaustedError("429")
-    second = FakeClient(quota, fresh_ok())
+    second = FakeClient(quota, OK)
     third = FakeClient(quota)
 
     response = RetryingClient([refused, second, third]).generate(MESSAGES)
@@ -242,7 +244,7 @@ def test_a_rotation_is_logged_with_the_key_number(
 ) -> None:
     """The log must show the rotation happening, and no secret."""
     first = FakeClient(LLMQuotaExhaustedError("429"))
-    second = FakeClient(fresh_ok())
+    second = FakeClient(OK)
 
     RetryingClient([first, second]).generate(MESSAGES)
 
@@ -253,7 +255,7 @@ def test_a_dropped_key_is_logged(
     sleeps: list[float], logs: LogSpy
 ) -> None:
     refused = FakeClient(LLMAuthError("401"))
-    valid = FakeClient(fresh_ok())
+    valid = FakeClient(OK)
 
     RetryingClient([refused, valid]).generate(MESSAGES)
 
@@ -387,31 +389,31 @@ def test_a_bad_request_is_not_a_fallback(sleeps: list[float]) -> None:
     assert second.calls == 0
 
 
-def fresh_ok() -> LLMResponse:
-    """Return a copy of OK, because the retries are written on it."""
-    return OK.model_copy()
-
-
-def test_response_reports_the_retries(sleeps: list[float]) -> None:
+def test_a_successful_call_reports_the_attempts(sleeps: list[float]) -> None:
     down = LLMTemporaryBreakdownError("503")
-    client = FakeClient(down, down, fresh_ok())
+    retrying = RetryingClient([FakeClient(down, down, OK)])
 
-    assert RetryingClient([client]).generate(MESSAGES).retries == 2
+    retrying.generate(MESSAGES)
 
-
-def test_first_attempt_success_has_no_retry() -> None:
-    client = FakeClient(fresh_ok())
-
-    assert RetryingClient([client]).generate(MESSAGES).retries == 0
+    assert retrying.current_request_attempts == 3
 
 
-def test_final_error_reports_the_retries(sleeps: list[float]) -> None:
+def test_first_attempt_success_reports_one_attempt() -> None:
+    retrying = RetryingClient([FakeClient(OK)])
+
+    retrying.generate(MESSAGES)
+
+    assert retrying.current_request_attempts == 1
+
+
+def test_final_error_reports_the_attempts(sleeps: list[float]) -> None:
     errors = [LLMTemporaryBreakdownError("503")] * MAX_ATTEMPTS
+    retrying = RetryingClient([FakeClient(*errors)])
 
-    with pytest.raises(LLMTemporaryBreakdownError) as info:
-        RetryingClient([FakeClient(*errors)]).generate(MESSAGES)
+    with pytest.raises(LLMTemporaryBreakdownError):
+        retrying.generate(MESSAGES)
 
-    assert info.value.retries == MAX_ATTEMPTS - 1
+    assert retrying.current_request_attempts == MAX_ATTEMPTS
 
 
 def test_error_without_retry_reports_earlier_attempts(
@@ -419,11 +421,23 @@ def test_error_without_retry_reports_earlier_attempts(
 ) -> None:
     down = LLMTemporaryBreakdownError("503")
     client = FakeClient(down, down, AgentSmithException("401"))
+    retrying = RetryingClient([client])
 
-    with pytest.raises(AgentSmithException) as info:
-        RetryingClient([client]).generate(MESSAGES)
+    with pytest.raises(AgentSmithException):
+        retrying.generate(MESSAGES)
 
-    assert info.value.retries == 2
+    assert retrying.current_request_attempts == 3
+
+
+def test_a_new_call_restarts_the_count(sleeps: list[float]) -> None:
+    """The count describes the last call, not the whole run."""
+    down = LLMTemporaryBreakdownError("503")
+    retrying = RetryingClient([FakeClient(down, down, OK, OK)])
+
+    retrying.generate(MESSAGES)
+    retrying.generate(MESSAGES)
+
+    assert retrying.current_request_attempts == 1
 
 
 def test_an_exhausted_deadline_calls_nobody(
@@ -432,13 +446,15 @@ def test_an_exhausted_deadline_calls_nobody(
     """No time left means no call: the error names the deadline, and
     not a provider that was never asked."""
     Clock(monkeypatch)
-    client = FakeClient(fresh_ok())
+    client = FakeClient(OK)
 
-    with pytest.raises(TaskDeadlineExceededError) as info:
-        RetryingClient([client]).generate(MESSAGES, task_timeout=0)
+    retrying = RetryingClient([client])
+
+    with pytest.raises(TaskDeadlineExceededError):
+        retrying.generate(MESSAGES, task_timeout=0)
 
     assert client.calls == 0
-    assert info.value.retries == 0
+    assert retrying.current_request_attempts == 0
 
 
 def test_a_spent_deadline_stops_before_the_next_key(
@@ -464,7 +480,7 @@ def test_a_spent_deadline_stops_before_the_next_key(
             raise down
 
     slow = SlowClient()
-    second = FakeClient(fresh_ok())
+    second = FakeClient(OK)
 
     with pytest.raises(LLMTemporaryBreakdownError) as info:
         RetryingClient([slow, second]).generate(MESSAGES, task_timeout=3)

@@ -90,6 +90,10 @@ class OpenAICompatibleClient:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.call_timeout_seconds = call_timeout_seconds
+        # One request per ``generate``, no retry: the count never moves.
+        # The attribute is there so that the agent loop can count the
+        # requests of any client without knowing whether it retries.
+        self.current_request_attempts = 1
         # TODO:
         # 2. entourer le seul appel LLM d'une alarme SIGALRM, puis recreer
         #    le client HTTP apres une interruption ;

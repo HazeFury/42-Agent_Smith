@@ -17,13 +17,6 @@ class AgentLimits(BaseModel):
         ...,
         description="Maximal number of output tokens used for a task."
         )
-    sandbox_timeout_seconds: float = Field(
-        ...,
-        description="Wall-clock budget of one sandbox execution. Must mirror "
-                    "SandboxConfig.max_execution_time_seconds: the loop "
-                    "reserves it out of the time it grants to the LLM, so "
-                    "that an iteration never runs past the task deadline."
-        )
 
 
 class LLMResponse(BaseModel):
@@ -52,10 +45,6 @@ class LLMResponse(BaseModel):
     model_name: str = Field(
         default="",
         description="Model identifier used for this step",
-    )
-    retries: int = Field(
-        default=0,
-        description="Number of retries for a LLM call."
     )
 
 

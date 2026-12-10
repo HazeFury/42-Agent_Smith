@@ -28,6 +28,10 @@ class RetryingClient:
     agent loop uses it like any other LLM client. The state of the keys
     lives on the instance, so one call benefits from what the previous
     ones learned: a refused key stays out for the whole run.
+
+    ``current_request_attempts`` counts the attempts of the ``generate``
+    under way, and still holds that count once the call has returned or
+    raised.
     """
 
     def __init__(self, clients: Sequence[LLMClient]) -> None:
@@ -45,6 +49,9 @@ class RetryingClient:
         # Keys the provider refused: dropped until the end of the run,
         # across calls, since a refused key never becomes valid again.
         self.dead_keys: set[int] = set()
+        # Calls sent by the last ``generate``, reset on every call: 0
+        # before the first one, as nothing has been sent yet.
+        self.current_request_attempts = 0
 
     def _model_of(self, index: int) -> str:
         """Return the model of a client, for the logs."""
@@ -85,7 +92,9 @@ class RetryingClient:
                 waits between them. No limit if None.
 
         Returns:
-            The first successful response.
+            The first successful response. ``current_request_attempts``
+            then holds the attempts it took, the failed ones included.
+            It survives the call, so the caller may read it after.
 
         Raises:
             AgentSmithException: The last error, when the attempts or
@@ -98,24 +107,23 @@ class RetryingClient:
         if task_timeout is not None:
             deadline = time.monotonic() + task_timeout
         # Two rounds at least, so that every key gets a second chance.
-        attempts = max(MAX_ATTEMPTS, 2 * len(self.clients))
+        max_attempts = max(MAX_ATTEMPTS, 2 * len(self.clients))
+        self.current_request_attempts = 0
         keys_failed_in_round = 0
         failed_rounds = 0
         remaining = task_timeout
         last_error: AgentSmithException | None = None
-        llm_calls_number: int = 0
 
-        for attempt in range(attempts):
+        for attempt in range(max_attempts):
             if deadline is not None:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     break
             try:
-                llm_calls_number += 1
+                self.current_request_attempts += 1
                 response = self.clients[self.current].generate(
                     messages, stop_sequences, max_tokens, remaining
                 )
-                response.retries = llm_calls_number - 1
                 return response
             except (
                 LLMQuotaExhaustedError, LLMTemporaryBreakdownError
@@ -174,13 +182,10 @@ class RetryingClient:
                     break
                 self._rotate()
                 continue
-            except AgentSmithException as error:
-                error.retries = llm_calls_number - 1
-                raise
 
             wait = min(wait, MAX_WAIT_SECONDS)
             # last attempt: waiting is not useful.
-            if attempt == attempts - 1:
+            if attempt == max_attempts - 1:
                 break
             if deadline is not None and wait >= deadline - time.monotonic():
                 break
@@ -195,6 +200,4 @@ class RetryingClient:
             last_error = TaskDeadlineExceededError(
                 "No time left to call the LLM"
             )
-        # max, because no call at all means no retry, not -1.
-        last_error.retries = max(llm_calls_number - 1, 0)
         raise last_error

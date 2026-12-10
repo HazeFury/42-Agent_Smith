@@ -39,7 +39,6 @@ from src.models.models_private import AgentLimits
 from src.sandbox import SandboxRunner
 
 TIME_LIMIT_SECONDS = 120
-SANDBOX_TIMEOUT_SECONDS = 5
 # Ceiling on ONE LLM call, out of the 120 s of the task. Measured on
 # evaluations/: 87 calls, median 3.2 s, p99 19.9 s, slowest 20.7 s, so
 # 30 s is still ample for a healthy call. It only ever bites on a
@@ -134,11 +133,10 @@ def solve(
         )
     except AgentSmithException as err:
         sys.exit(str(err))
-    sandbox = SandboxRunner(
-        config=SandboxConfig(
-            max_execution_time_seconds=SANDBOX_TIMEOUT_SECONDS
-            )
-        )
+    # max_execution_time_seconds keeps its prescribed default of 30 s: it
+    # is a safety ceiling on one execution, not a share of the task budget.
+    # The loop narrows each call with what the deadline really leaves.
+    sandbox = SandboxRunner(config=SandboxConfig())
     # Outside the sandbox block: the clients are built before it, so a
     # sandbox that fails to start must not leak their connection pools.
     try:
@@ -148,7 +146,6 @@ def solve(
                     max_iterations=MAX_ITERATIONS,
                     max_input_tokens=MAX_INPUT_TOKENS,
                     max_output_tokens=MAX_OUTPUT_TOKENS,
-                    sandbox_timeout_seconds=SANDBOX_TIMEOUT_SECONDS
                     ),
                 RetryingClient(llm_clients), sandbox,
                 CodeExtractor(),

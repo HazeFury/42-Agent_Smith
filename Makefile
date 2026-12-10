@@ -5,7 +5,9 @@ PYTHON_VERSION = 3.10
 TASK ?= task.json
 OUTPUT ?= solution.json
 ID ?= 2
-MOULINETTE ?= ../moulinette
+N ?= 10
+ARGS ?=
+MOULINETTE ?= ../moulinette/moulinette
 EVAL_DIR = $(CURDIR)/evaluations
 TASK_FILE = $(EVAL_DIR)/task_$(ID).json
 SOLUTION_FILE = $(EVAL_DIR)/solution_$(ID).json
@@ -40,6 +42,9 @@ run:
 	@uv run python -m agent_mbpp --task-file $(TASK_FILE) \
 		--output $(SOLUTION_FILE)
 	@$(GRADER) validate mbpp $(TASK_FILE) $(SOLUTION_FILE)
+
+eval:
+	@MOULINETTE=$(MOULINETTE) ./scripts/eval_mbpp.sh -n $(N) $(ARGS)
 
 run-agent:
 	@uv run python -m agent_mbpp --task-file $(TASK) --output $(OUTPUT)
@@ -80,4 +85,4 @@ test-file:
 	@uv run pytest $(ARGS) -v
 
 
-.PHONY: all install setup run run-agent build debug clean fclean re lint lint-strict test test-file
+.PHONY: all install setup run eval run-agent build debug clean fclean re lint lint-strict test test-file

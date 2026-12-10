@@ -31,6 +31,7 @@ class FakeLLM:
         self.stop_sequences: list[list[str] | None] = []
         self.max_tokens: list[int | None] = []
         self.task_timeouts: list[float | None] = []
+        self.current_request_attempts = 1
 
     def generate(
         self,
@@ -57,9 +58,13 @@ class FakeSandbox:
     def __init__(self, results: list[ExecutionResult]) -> None:
         self.results = list(results)
         self.executed: list[str] = []
+        self.remaining_task_seconds: list[float | None] = []
 
-    def execute(self, code: str) -> ExecutionResult:
+    def execute(
+        self, code: str, remaining_task_seconds: float | None = None
+    ) -> ExecutionResult:
         self.executed.append(code)
+        self.remaining_task_seconds.append(remaining_task_seconds)
         return self.results.pop(0)
 
 
@@ -73,14 +78,12 @@ def run(
     max_iterations: int = 10,
     max_output_tokens: int = 1500,
     max_input_tokens: int = 6000,
-    sandbox_timeout_seconds: float = 5.0,
     deadline: float | None = None,
 ) -> SolutionOutput:
     limits = AgentLimits(
         max_iterations=max_iterations,
         max_input_tokens=max_input_tokens,
         max_output_tokens=max_output_tokens,
-        sandbox_timeout_seconds=sandbox_timeout_seconds,
     )
     loop = AgentLoop(limits, llm, sandbox, CodeExtractor(), PromptManager())
     return loop.run("1", "mbpp", "task", deadline)
@@ -180,7 +183,6 @@ def test_default_limit_is_ten_iterations() -> None:
     limits = AgentLimits(
         max_input_tokens=6000,
         max_output_tokens=1500,
-        sandbox_timeout_seconds=5.0,
     )
     loop = AgentLoop(limits, llm, sandbox, CodeExtractor(), PromptManager())
 
@@ -292,25 +294,43 @@ def test_remaining_time_is_sent_to_the_llm() -> None:
     assert 0 < second <= first <= 60
 
 
-def test_llm_budget_excludes_the_sandbox_reserve() -> None:
-    """The LLM gets the remaining time minus one sandbox execution."""
+def test_llm_budget_withholds_only_the_sandbox_floor() -> None:
+    """The LLM gets the remaining time minus the sandbox floor, not a share."""
     llm = FakeLLM([CODE])
     sandbox = FakeSandbox([final("done")])
 
-    run(llm, sandbox, sandbox_timeout_seconds=5.0,
-        deadline=time.monotonic() + 60)
+    run(llm, sandbox, deadline=time.monotonic() + 60)
 
     first = llm.task_timeouts[0]
-    assert first is not None and 54.0 < first <= 55.0
+    assert first is not None and 56.0 < first <= 57.0
 
 
-def test_deadline_floor_includes_the_sandbox_reserve() -> None:
-    """9 s left is below the floor of 5 s of LLM plus 5 s of sandbox."""
+def test_sandbox_is_given_the_time_the_deadline_really_leaves() -> None:
+    """Not a fixed reserve: what is left once the LLM has answered."""
+    llm = FakeLLM([CODE])
+    sandbox = FakeSandbox([final("done")])
+
+    run(llm, sandbox, deadline=time.monotonic() + 60)
+
+    granted = sandbox.remaining_task_seconds[0]
+    assert granted is not None and 59.0 < granted <= 60.0
+
+
+def test_sandbox_gets_no_budget_without_a_deadline() -> None:
+    llm = FakeLLM([CODE])
+    sandbox = FakeSandbox([final("done")])
+
+    run(llm, sandbox)
+
+    assert sandbox.remaining_task_seconds == [None]
+
+
+def test_deadline_floor_is_the_sum_of_the_two_floors() -> None:
+    """7 s left is below the floor of 5 s of LLM plus 3 s of sandbox."""
     llm = FakeLLM([CODE])
     sandbox = FakeSandbox([])
 
-    output = run(llm, sandbox, sandbox_timeout_seconds=5.0,
-                 deadline=time.monotonic() + 9)
+    output = run(llm, sandbox, deadline=time.monotonic() + 7)
 
     assert llm.task_timeouts == []
     assert output.iterations == output.total_requests == 0
@@ -328,7 +348,7 @@ def test_no_deadline_sends_no_timeout() -> None:
 
 
 class RetriedLLM(FakeLLM):
-    """A fake LLM whose successful calls needed two retries."""
+    """A fake LLM whose calls each took three attempts."""
 
     def generate(
         self,
@@ -337,12 +357,11 @@ class RetriedLLM(FakeLLM):
         max_tokens: int | None = None,
         task_timeout: float | None = None,
     ) -> LLMResponse:
-        response = super().generate(messages)
-        response.retries = 2
-        return response
+        self.current_request_attempts = 3
+        return super().generate(messages)
 
 
-def test_retries_of_a_step_are_recorded() -> None:
+def test_attempts_of_a_step_are_recorded_as_retries() -> None:
     llm = RetriedLLM([CODE])
     sandbox = FakeSandbox([final("done")])
 
@@ -353,10 +372,10 @@ def test_retries_of_a_step_are_recorded() -> None:
     assert output.iterations == 1
 
 
-def test_retries_of_a_failed_call_are_counted() -> None:
-    llm = FakeLLM([AgentSmithException("boom", retries=3)])
+def test_attempts_of_a_failed_call_are_counted() -> None:
+    llm = RetriedLLM([AgentSmithException("boom")])
 
     output = run(llm, FakeSandbox([]))
 
-    assert output.total_requests == 4
+    assert output.total_requests == 3
     assert output.iterations == 0
