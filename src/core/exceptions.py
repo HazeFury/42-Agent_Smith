@@ -8,10 +8,9 @@ masking critical system signals (KeyboardInterrupt, SystemExit).
 class AgentSmithException(Exception):
     """Base exception for all handled errors within Agent Smith."""
 
-    def __init__(self, message: str = "", retries: int = 0) -> None:
+    def __init__(self, message: str = "") -> None:
         super().__init__(message)
         self.message = message
-        self.retries = retries
 
     def __str__(self) -> str:
         return f"[{self.__class__.__name__}] {self.message}"
