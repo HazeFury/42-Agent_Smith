@@ -33,23 +33,17 @@ assert add(-1, 1) == 0
 final_answer(solution)
 ```<end_code>
 
-If an assert or an error occurs, nothing is submitted: the printed values \
-are what your code really returns, so compare them to the expected ones, \
-change your code (never resend it unchanged) and reply with one full block \
-again.
+If an assert or an error occurs, nothing is submitted. Your function is
+wrong, not the test: copy the given asserts exactly, never edit or drop one.
+Compare the printed values to the expected ones, try a different general
+rule and send one full block again.
 
-Copy the given asserts exactly: never edit, drop or replace one to make it \
-pass. If one fails, your function is wrong, not the test.
+A hidden test calls your function on other inputs: never write a condition
+on a test input. The given tests settle what the description leaves unclear,
+but handle every case it states (such as what to return when there is no
+result).
 
-A hidden test also checks your function. The given tests settle what the \
-description leaves unclear, but they never cancel a case it states (what to \
-return otherwise, or when there is no result): handle it. After a failed \
-assert, try a different general rule that gives the expected values.
-
-Never write a condition on a test input (such as if s == "abc"): your \
-function is also checked on hidden inputs.
-
-Keep the code short: no docstrings, no comments, no triple double quotes, \
+Keep the code short: no docstrings, no comments, no triple double quotes,
 no extra examples.'''
 
 MAX_OBSERVATION_CHARS = 1000
