@@ -38,9 +38,10 @@ are what your code really returns, so compare them to the expected ones, \
 change your code (never resend it unchanged) and reply with one full block \
 again.
 
-The tests are the specification, even if they contradict the description or \
-the usual meaning of its words. After a failed assert, try a different \
-general rule that gives the expected values.
+A hidden test also checks your function. The given tests settle what the \
+description leaves unclear, but they never cancel a case it states (what to \
+return otherwise, or when there is no result): handle it. After a failed \
+assert, try a different general rule that gives the expected values.
 
 Never write a condition on a test input (such as if s == "abc"): your \
 function is also checked on hidden inputs.

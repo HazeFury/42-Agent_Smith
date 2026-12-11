@@ -14,6 +14,7 @@ from src.llm.providers import (
 GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai"
 OPENROUTER = "https://openrouter.ai/api/v1"
 GROQ = "https://api.groq.com/openai/v1"
+NVIDIA = "https://integrate.api.nvidia.com/v1"
 MISTRAL = "https://api.mistral.ai/v1"
 COHERE = "https://api.cohere.ai/v1"
 
@@ -21,7 +22,9 @@ COHERE = "https://api.cohere.ai/v1"
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Start from an environment without any provider configured."""
-    for prefix in ("GEMINI", "OPENROUTER", "GROQ", "MISTRAL", "COHERE"):
+    prefixes = (
+        "GEMINI", "OPENROUTER", "NVIDIA", "GROQ", "MISTRAL", "COHERE")
+    for prefix in prefixes:
         for suffix in ("_API_KEYS", "_API_KEY"):
             monkeypatch.delenv(prefix + suffix, raising=False)
 
@@ -51,30 +54,34 @@ def test_the_fallback_provider_comes_after_every_primary_key(
 ) -> None:
     """The order of the list is the order the rotation walks."""
     monkeypatch.setenv("GEMINI_API_KEYS", "a,b")
-    monkeypatch.setenv("OPENROUTER_API_KEYS", "c")
+    monkeypatch.setenv("MISTRAL_API_KEYS", "e")
+    monkeypatch.setenv("GROQ_API_KEYS", "d")
+    monkeypatch.setenv("NVIDIA_API_KEYS", "c")
 
     clients = built()
 
     assert [client.base_url for client in clients] == [
         GEMINI,
         GEMINI,
-        OPENROUTER,
+        NVIDIA,
+        GROQ,
+        MISTRAL,
     ]
-    assert clients[2].model_name == "nvidia/nemotron-3-ultra-550b-a55b:free"
+    assert clients[2].model_name == "poolside/laguna-xs-2.1"
 
 
 def test_a_provider_without_a_model_is_skipped(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Better unused than failing when it is needed.
-
-    Mistral is the one entry of PROVIDERS_AND_MODELS_MBPP with no default
-    model, so it is what the skip can still be observed on.
-    """
+    """Better unused than failing when it is needed."""
     monkeypatch.setenv("GEMINI_API_KEYS", "a")
     monkeypatch.setenv("MISTRAL_API_KEYS", "c")
+    cascade = [
+        ProviderAndModel(GEMINI, "some-model"),
+        ProviderAndModel(MISTRAL),
+    ]
 
-    clients = built()
+    clients = build_clients(providers_and_models=cascade)
 
     assert [client.base_url for client in clients] == [GEMINI]
 
@@ -87,12 +94,13 @@ def test_keys_alone_are_enough_for_every_default(
     A provider silent for want of a model would take its quota out of
     the rotation on the day the quotas are under load.
     """
-    monkeypatch.setenv("OPENROUTER_API_KEY", "c")
+    monkeypatch.setenv("NVIDIA_API_KEY", "c")
     monkeypatch.setenv("GROQ_API_KEY", "d")
+    monkeypatch.setenv("MISTRAL_API_KEY", "e")
 
     clients = built()
 
-    assert [client.base_url for client in clients] == [OPENROUTER, GROQ]
+    assert [client.base_url for client in clients] == [NVIDIA, GROQ, MISTRAL]
     assert all(client.model_name for client in clients)
 
 
@@ -146,7 +154,7 @@ def test_naming_a_provider_disables_the_fallback(
     monkeypatch.setenv("GEMINI_API_KEYS", "a")
     monkeypatch.setenv("OPENROUTER_API_KEYS", "c")
 
-    clients = build_clients(provider_url=OPENROUTER)
+    clients = build_clients(provider_url=OPENROUTER, model_name="pinned")
     for client in clients:
         client.close()
 
@@ -251,10 +259,6 @@ def test_call_timeout_reaches_every_client(
         monkeypatch: pytest.MonkeyPatch) -> None:
     """The benchmark decides the ceiling; no client keeps the default."""
     monkeypatch.setenv("GEMINI_API_KEYS", "a,b")
-    monkeypatch.delenv("OPENROUTER_API_KEYS", raising=False)
-    monkeypatch.delenv("GROQ_API_KEYS", raising=False)
-    monkeypatch.delenv("MISTRAL_API_KEYS", raising=False)
-
     clients = build_clients(call_timeout_seconds=30.0)
 
     assert [client.call_timeout_seconds for client in clients] == [30.0, 30.0]

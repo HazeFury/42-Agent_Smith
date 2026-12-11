@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ABOUTME: Runs agent_mbpp on several MBPP tasks of the moulinette and prints a summary.
 # ABOUTME: Each task is dumped, solved under a hard timeout, then validated (correctness + metrics).
+# ABOUTME: Each run keeps its files in its own directory, with a summary.csv and a run_info.txt.
 set -uo pipefail
 
 AGENT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,9 +22,10 @@ Usage: scripts/eval_mbpp.sh [options]
 
   -n COUNT       number of tasks to run (default: 10)
   -i "ID ..."    explicit task ids, instead of a random draw
-  -s SEED        seed of the random draw (reproducible)
+  -s SEED        seed of the random draw (drawn and recorded if omitted)
   -t SECONDS     hard time limit per task (default: 120)
-  -o DIR         output directory (default: evaluations/)
+  -o DIR         base output directory (default: evaluations/); each run
+                 writes to its own DIR/<date>-<commit>/ subdirectory
   -m NAME        model name passed to agent_mbpp
   -u URL         provider url passed to agent_mbpp
   -h             this help
@@ -60,8 +62,22 @@ if [ ! -f "$MOULINETTE/pyproject.toml" ]; then
 	exit 1
 fi
 
-LOG_DIR="$OUT_DIR/logs"
-mkdir -p "$LOG_DIR"
+# A directory per run, named after the code it measured: two runs can then
+# be compared instead of overwriting each other. "-dirty" marks uncommitted
+# changes, so that a result is never credited to a commit that did not run.
+COMMIT="$(git -C "$AGENT_DIR" rev-parse --short HEAD 2>/dev/null || echo nogit)"
+[ -n "$(git -C "$AGENT_DIR" status --porcelain 2>/dev/null)" ] && COMMIT="$COMMIT-dirty"
+STARTED="$(date +%Y%m%d-%H%M%S)"
+
+# Absolute, because the moulinette runs from its own directory.
+mkdir -p "$OUT_DIR" || exit 1
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
+RUN_DIR="$OUT_DIR/$STARTED-$COMMIT"
+# No -p: an existing run directory must not be reused.
+mkdir "$RUN_DIR" || exit 1
+LOG_DIR="$RUN_DIR/logs"
+mkdir "$LOG_DIR"
+SUMMARY="$RUN_DIR/summary.csv"
 
 # The moulinette runs in its own project; VIRTUAL_ENV is unset so that uv
 # does not reuse the virtualenv of agent_smith.
@@ -75,6 +91,7 @@ if [ -n "$IDS" ]; then
 	TASK_IDS=($IDS)
 	COUNT="${#TASK_IDS[@]}"
 else
+	[ -z "$SEED" ] && SEED="$RANDOM"
 	echo "Drawing $COUNT task(s) from the MBPP test split..."
 	POOL_JSON="$(cd "$MOULINETTE" && env -u VIRTUAL_ENV uv run python -c '
 import json, random, sys
@@ -97,8 +114,18 @@ print(json.dumps(random.sample(pool, count)))
 	TASK_IDS=($(printf '%s' "$POOL_JSON" | tr -d '[]"' | tr ',' ' '))
 fi
 
+cat > "$RUN_DIR/run_info.txt" <<INFO
+date: $STARTED
+commit: $COMMIT
+seed: ${SEED:--}
+tasks: ${TASK_IDS[*]}
+time_limit: $TIME_LIMIT
+model_args: ${MODEL_ARGS[*]-}
+INFO
+
 echo "Tasks: ${TASK_IDS[*]}"
-echo "Time limit: ${TIME_LIMIT}s per task — logs in $LOG_DIR"
+echo "Commit: $COMMIT — seed: ${SEED:--} — time limit: ${TIME_LIMIT}s per task"
+echo "Results in $RUN_DIR"
 echo
 
 # Reads one field of a solution.json, "-" if missing.
@@ -115,13 +142,57 @@ print("-" if value is None else value)
 ' "$1" "$2" 2>/dev/null || echo "-"
 }
 
-declare -a ROWS=()
+# Appends one task to summary.csv, as soon as it is over, so that an
+# interrupted run keeps what it measured. The "cause" column separates an
+# agent that gave up from one that submitted a wrong solution.
+# Arguments: task id, overall, correctness, metrics, elapsed seconds.
+record() {
+	python3 -I - "$SUMMARY" "$RUN_DIR/solution_$1.json" "$@" <<'PY'
+import csv, json, re, sys
+
+summary, solution, task_id, overall, correctness, metrics, elapsed = sys.argv[1:]
+try:
+    with open(solution) as f:
+        data = json.load(f)
+except Exception:
+    data = {}
+
+error = " ".join(str(data.get("error") or "").split())
+if overall == "PASSED":
+    cause = ""
+elif not data:
+    cause = overall
+elif not data.get("success"):
+    tag = re.match(r"\[(\w+)\]", error)
+    cause = tag.group(1) if tag else error.split(":")[0] or "no final answer"
+elif correctness == "FAILED":
+    cause = "wrong solution"
+elif metrics != "VALID":
+    cause = "invalid metrics"
+else:
+    cause = "unknown"
+
+seconds = data.get("total_time_seconds", elapsed)
+models = sorted({step["model_name"] for step in data.get("steps", [])})
+with open(summary, "a", newline="") as f:
+    csv.writer(f).writerow([
+        task_id, overall, correctness, metrics,
+        data.get("iterations", "-"),
+        "-" if seconds == "-" else f"{float(seconds):.1f}",
+        data.get("total_input_tokens", "-"),
+        data.get("total_output_tokens", "-"),
+        " ".join(models), cause, error,
+    ])
+PY
+}
+
+echo "task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error" > "$SUMMARY"
 PASSED=0
 FAILED=0
 
 for id in "${TASK_IDS[@]}"; do
-	task_file="$OUT_DIR/task_${id}.json"
-	solution_file="$OUT_DIR/solution_${id}.json"
+	task_file="$RUN_DIR/task_${id}.json"
+	solution_file="$RUN_DIR/solution_${id}.json"
 	log_file="$LOG_DIR/task_${id}.log"
 	rm -f "$solution_file"
 	: > "$log_file"
@@ -130,7 +201,7 @@ for id in "${TASK_IDS[@]}"; do
 
 	if ! moulinette dump mbpp --task-id "$id" --output "$task_file" >> "$log_file" 2>&1; then
 		echo "DUMP ERROR"
-		ROWS+=("$id|DUMP ERROR|-|-|-|-|-")
+		record "$id" "DUMP ERROR" - - -
 		FAILED=$((FAILED + 1))
 		continue
 	fi
@@ -149,7 +220,7 @@ for id in "${TASK_IDS[@]}"; do
 			verdict="AGENT ERROR ($agent_status)"
 		fi
 		printf '%s\n' "$verdict"
-		ROWS+=("$id|$verdict|-|-|-|${elapsed}s|-")
+		record "$id" "$verdict" - - "$elapsed"
 		FAILED=$((FAILED + 1))
 		continue
 	fi
@@ -166,8 +237,6 @@ for id in "${TASK_IDS[@]}"; do
 	[ -z "$overall" ] && overall="?"
 
 	iterations=$(field "$solution_file" iterations)
-	in_tok=$(field "$solution_file" total_input_tokens)
-	out_tok=$(field "$solution_file" total_output_tokens)
 	sol_time=$(field "$solution_file" total_time_seconds)
 	[ "$sol_time" != "-" ] && sol_time=$(python3 -I -c "print(f'{float('$sol_time'):.1f}')")
 
@@ -179,22 +248,39 @@ for id in "${TASK_IDS[@]}"; do
 
 	printf '  -> correctness=%s metrics=%s overall=%s (%s iters, %ss)\n' \
 		"$correctness" "$metrics" "$overall" "$iterations" "$sol_time"
-	ROWS+=("$id|$overall|$correctness|$metrics|$iterations|${sol_time}s|${in_tok}/${out_tok}")
+	record "$id" "$overall" "$correctness" "$metrics" "$elapsed"
 done
 
 echo
-printf '%-8s %-18s %-12s %-9s %-6s %-8s %s\n' \
-	TASK OVERALL CORRECTNESS METRICS ITERS TIME "TOKENS IN/OUT"
-printf '%.0s-' {1..75}; echo
-for row in "${ROWS[@]}"; do
-	IFS='|' read -r c1 c2 c3 c4 c5 c6 c7 <<< "$row"
-	printf '%-8s %-18s %-12s %-9s %-6s %-8s %s\n' "$c1" "$c2" "$c3" "$c4" "$c5" "$c6" "$c7"
-done
-printf '%.0s-' {1..75}; echo
+python3 -I - "$SUMMARY" <<'PY'
+import collections, csv, sys
+
+with open(sys.argv[1], newline="") as f:
+    rows = list(csv.DictReader(f))
+
+line = "{:<8} {:<18} {:<12} {:<9} {:<6} {:<8} {:<14} {}"
+print(line.format("TASK", "OVERALL", "CORRECTNESS", "METRICS", "ITERS",
+                  "TIME", "TOKENS IN/OUT", "CAUSE"))
+print("-" * 100)
+for r in rows:
+    print(line.format(
+        r["task_id"], r["overall"], r["correctness"], r["metrics"],
+        r["iterations"], r["time_s"] + ("" if r["time_s"] == "-" else "s"),
+        f"{r['tokens_in']}/{r['tokens_out']}", r["cause"]))
+print("-" * 100)
+
+causes = collections.Counter(r["cause"] for r in rows if r["cause"])
+if causes:
+    print("Failures by cause:")
+    for cause, count in causes.most_common():
+        ids = " ".join(r["task_id"] for r in rows if r["cause"] == cause)
+        print(f"  {count:>3}  {cause}: {ids}")
+PY
 
 total=$((PASSED + FAILED))
 rate="0.0"
 [ "$total" -gt 0 ] && rate=$(python3 -I -c "print(f'{100 * $PASSED / $total:.1f}')")
 echo "Passed: $PASSED/$total (${rate}%)"
+echo "Summary: $SUMMARY"
 
 [ "$FAILED" -eq 0 ]

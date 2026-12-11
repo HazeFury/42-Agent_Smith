@@ -62,15 +62,14 @@ class ProviderAndModel:
 PROVIDERS_AND_MODELS_MBPP = [
     ProviderAndModel(PROVIDER_URL_DEFAULT, "gemini-3.5-flash-lite"),
     ProviderAndModel(
-        "https://openrouter.ai/api/v1",
-        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "https://integrate.api.nvidia.com/v1",
+        "poolside/laguna-xs-2.1",
     ),
     ProviderAndModel(
         "https://api.groq.com/openai/v1", "qwen/qwen3.8-27b"
     ),
-    # No default yet: no Mistral key has been available to measure one.
-    # scripts/check_keys.py, run once a key is set, names the candidates.
-    ProviderAndModel("https://api.mistral.ai/v1"),
+    # Last: frequent agent errors in the measured runs.
+    ProviderAndModel("https://api.mistral.ai/v1", "codestral-2508"),
 ]
 
 # The same cascade cannot serve SWE-bench: 300 000 input tokens and
