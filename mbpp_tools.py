@@ -3,6 +3,7 @@
 import json
 import time
 
+from src.core.prompt import keep_sandbox_frames
 from src.models.models_public import SandboxConfig
 from src.sandbox import SandboxRunner
 
@@ -56,4 +57,7 @@ def run_tests(
         result = sandbox.execute(program, remaining_task_seconds=remaining)
     # final_answer() stops the program: the tests after it never ran.
     success = result.success and not result.is_final_answer
-    return json.dumps({"success": success, "output": result.output})
+    # Done before json.dumps: once encoded, the traceback is a single line
+    # and its frames can no longer be told apart.
+    output = keep_sandbox_frames(result.output)
+    return json.dumps({"success": success, "output": output})

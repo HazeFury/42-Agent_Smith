@@ -36,3 +36,14 @@ def test_run_tests_respects_the_task_deadline() -> None:
     result = json.loads(run_tests("while True: pass", TESTS, deadline))
     assert result["success"] is False
     assert "ran out of time" in result["output"]
+
+
+def test_run_tests_hides_the_sandbox_internals() -> None:
+    code = "def add(a, b): return a - b"
+
+    output = json.loads(run_tests(code, TESTS))["output"]
+
+    assert "core.py" not in output
+    # What the LLM needs to correct its code is still there.
+    assert 'File "<sandbox>", line 2' in output
+    assert "AssertionError" in output
