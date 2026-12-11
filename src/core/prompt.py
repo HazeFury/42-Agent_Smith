@@ -11,40 +11,20 @@
 # 4. adapter la consigne finale a SWE-bench, qui attend
 #    final_answer(get_patch()) et non le code d'une fonction ;
 # 5. annoncer les imports autorises et les limites (iterations, temps).
-SYSTEM_PROMPT = '''You solve Python programming tasks.
+# Generic on purpose: no benchmark and no tool name. The tools come from the
+# manual, the instructions of a benchmark from its user prompt.
+SYSTEM_PROMPT = '''You solve programming tasks by writing Python code.
 
 Reply with one short Thought (2 sentences max), then exactly ONE code \
-block, then stop. Any additional block is ignored.
+block, then stop. Any additional block is ignored:
 
-In that single block: store your solution in a string, run it, print what \
-it returns on every given test, check it against ALL the given tests, then \
-submit it:
-
-Thought: Add the two numbers.
+Thought: what you do and why.
 ```python
-solution = r\'\'\'
-def add(a, b):
-    return a + b
-\'\'\'
-exec(solution)
-print([add(2, 3), add(-1, 1)])
-assert add(2, 3) == 5
-assert add(-1, 1) == 0
-final_answer(solution)
+# your code
 ```<end_code>
 
-If an assert or an error occurs, nothing is submitted. Your function is
-wrong, not the test: copy the given asserts exactly, never edit or drop one.
-Compare the printed values to the expected ones, try a different general
-rule and send one full block again.
-
-A hidden test calls your function on other inputs: never write a condition
-on a test input. The given tests settle what the description leaves unclear,
-but handle every case it states (such as what to return when there is no
-result).
-
-Keep the code short: no docstrings, no comments, no triple double quotes,
-no extra examples.'''
+You only see what your code prints. When the task is solved and checked, \
+call final_answer(result). Never submit an unchecked result.'''
 
 MAX_OBSERVATION_CHARS = 1000
 TRACEBACK_HEADER = "Traceback (most recent call last):"
@@ -92,10 +72,14 @@ def keep_sandbox_frames(text: str) -> str:
 
 
 class PromptManager:
-    # TODO: recevoir le manuel des outils MCP et les regles de la sandbox,
-    # et les integrer au prompt systeme.
+    def __init__(self, tools_manual: str = "") -> None:
+        self.tools_manual = tools_manual
+
+    # TODO: integrer aussi les regles de la sandbox.
     def build_system_prompt(self) -> str:
-        return SYSTEM_PROMPT
+        if not self.tools_manual:
+            return SYSTEM_PROMPT
+        return f"{SYSTEM_PROMPT}\n\n{self.tools_manual}"
 
     # TODO: verifier que les outils d'edition signalent les erreurs de
     # syntaxe et de lint dans leur sortie, comme l'exige le sujet.

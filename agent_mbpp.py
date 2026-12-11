@@ -13,15 +13,18 @@ import argparse
 import os
 import sys
 import time
+from functools import partial
 from pathlib import Path
 
 from dotenv import load_dotenv
 from pydantic import ValidationError
 
+from mbpp_tools import RUN_TESTS_SCHEMA, run_tests
 from src.core.exceptions import AgentSmithException, TaskValidationError
 from src.core.extraction import CodeExtractor
 from src.core.logger import get_logger
 from src.core.loop import AgentLoop
+from src.core.manual import format_manual
 from src.core.prompt import PromptManager
 from src.core.shutdown import (
     ShutdownRequested,
@@ -51,6 +54,39 @@ SAFETY_MARGIN_SECONDS = 10.0
 MAX_ITERATIONS = 10
 MAX_INPUT_TOKENS = 6000
 MAX_OUTPUT_TOKENS = 1500
+# Sent in the user prompt: everything here is specific to MBPP.
+MBPP_INSTRUCTIONS = '''Store your solution in a string, check it with \
+run_tests against ALL the given tests, print the result, and submit only on \
+success. Put the given test imports and asserts in test_list, each assert \
+after a print of the value it checks:
+
+Thought: Add the two numbers.
+```python
+solution = r\'\'\'
+def add(a, b):
+    return a + b
+\'\'\'
+result = run_tests(solution, [
+    "print(add(2, 3))", "assert add(2, 3) == 5",
+    "print(add(-1, 1))", "assert add(-1, 1) == 0",
+])
+print(result)
+if '"success": true' in result:
+    final_answer(solution)
+```<end_code>
+
+If success is false, nothing is submitted. Your function is wrong, not the \
+test: copy the given asserts exactly, never edit or drop one. Compare the \
+printed values to the expected ones, try a different general rule and send \
+one full block again.
+
+A hidden test calls your function on other inputs: never write a condition \
+on a test input. The given tests settle what the description leaves unclear, \
+but handle every case it states (such as what to return when there is no \
+result).
+
+Keep the code short: no docstrings, no comments, no triple double quotes, \
+no extra examples.'''
 
 
 def load_task(path: Path) -> MBPPTaskInput:
@@ -80,15 +116,15 @@ def build_task_prompt(task: MBPPTaskInput) -> str:
         task: The task to solve.
 
     Returns:
-        The description, the function signature, the public tests (preceded
-        by their imports) and the instruction to call final_answer.
+        The MBPP instructions, then the description, the function signature
+        and the public tests (preceded by their imports).
     """
     tests = "\n".join(task.test_imports + task.test_list)
     return (
-        f"{task.task_definition}\n\n"
+        f"{MBPP_INSTRUCTIONS}\n\n"
+        f"Task:\n{task.task_definition}\n\n"
         f"Function signature:\n{task.function_definition}\n\n"
-        f"Your function must pass these tests:\n{tests}\n\n"
-        "Submit it with final_answer."
+        f"Your function must pass these tests:\n{tests}"
     )
 
 
@@ -136,7 +172,12 @@ def solve(
     # max_execution_time_seconds keeps its prescribed default of 30 s: it
     # is a safety ceiling on one execution, not a share of the task budget.
     # The loop narrows each call with what the deadline really leaves.
-    sandbox = SandboxRunner(config=SandboxConfig())
+    sandbox = SandboxRunner(
+        config=SandboxConfig(),
+        tools_namespace={
+            "run_tests": partial(run_tests, deadline=deadline)
+        },
+    )
     # Outside the sandbox block: the clients are built before it, so a
     # sandbox that fails to start must not leak their connection pools.
     try:
@@ -149,7 +190,7 @@ def solve(
                     ),
                 RetryingClient(llm_clients), sandbox,
                 CodeExtractor(),
-                PromptManager(),
+                PromptManager(format_manual([RUN_TESTS_SCHEMA])),
                 )
 
             completed_task = agent_loop.run(
