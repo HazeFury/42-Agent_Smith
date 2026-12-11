@@ -223,3 +223,53 @@ Ce sont des **pires cas** : toutes les limites du sujet atteintes. Une tâche MB
 5. **Stop sequences :** spécifier systématiquement des séquences d'arrêt (ex. `<end_code>`, `\n```\n`, `</tool_call>`) pour couper la génération dès qu'un appel d'outil ou un bloc de code est émis.
 6. **Tokens de raisonnement :** certains modèles renvoient leur réponse dans `reasoning_content` plutôt que `content` (déjà géré dans `generate()`). Surveiller le cumul de tokens de sortie (limite stricte de 10 000).
 7. **Résilience :** prévoir des retries avec backoff pour les 503/429 observés (Gemini, OpenRouter) et un timeout par requête (60 s actuellement dans `generate()` : insuffisant pour Kimi/Muse, volontairement exclus).
+
+## résultats testés sur 10 tâches:
+    -- keys_str = os.getenv("GEMINI_API_KEYS", "")
+      `gemini-3-flash-preview` 9/10 -->
+
+    -- keys_str = os.getenv("GROCK_API_KEYS") -- !!1000 tokens de sortie/min
+
+    -- keys_str = os.getenv("COHERE_API_KEYS")
+    --  `command-a-03-2025` 9/10
+    --  north-mini-code-1.0` 6/10
+    -- `command-a-plus-05-2026` 6/10
+    -- `command-r7b-12-2024` 7/10
+    -- `command-a-reasoning-08-2025` 5/10
+
+    -- keys_str = os.getenv("OPENROUTER_API_KEYS")
+    --   nemotron-3-ultra-550b-a55b 8/10
+    --   nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` 5/10
+    --   `cohere/north-mini-code:free` failed
+    --   `nvidia/nemotron-3.5-lightning:free` failed
+    --   `recursive/flint-v1.0:free`
+    --   `inclusionai/ling-3.2-flash:free`
+
+    -- keys_str = os.getenv("CLOUDFLARE_API_KEY")
+    -- count_id = os.getenv("CLOUDFLARE_COUNT_ID")
+    --   `@cf/qwen/qwen2.5-coder-32b-instruct` 9/10
+    --   `@cf/nvidia/nemotron-3-120b-a12b` agent error
+    --   `@cf/meta/llama-3.3-70b-instruct-fp8-fast` 6/10
+    --   `@cf/qwen/qwen3.8-27b` 9/10
+    --   `@cf/openai/gpt-oss-20b` agent error sur tous les modèles...
+    --   `@cf/openai/gpt-oss-120b`
+    --   `@cf/google/gemma-4-26b-a4b-it`
+
+    -- keys_str = os.getenv("NVIDIA_API_KEYS")
+    --   nvidia/nemotron-3.5-bolt-e4b 8/10
+    --   nvidia/nemotron-3-ultra-550b-a55b 9/10
+    --   `poolside/laguna-xs-2.1` 9/10
+    --   `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` 6/10
+    --   `nvidia/nemotron-3.5-lightning-30b-a3b`metrics!
+    --   `google/gemma-4-31b-it` agenterror
+    --   `meta/muse-glimmer-30b` agenterror
+    --   `moonshotai/kimi-k3.1-pro` agenterror
+
+    -- keys_str = os.getenv("MISTRAL_API_KEY_3")
+    -- rotation rapide des clés nécéssaire
+    --   codestral-2508 4/4 puis agenterror
+    --   mistral-medium-3.5 agenterror
+    --   mistral-small-2603 agenterror
+    --   ministral-14b-2512 1/1 puis agenterror
+    --   ministral-8b-2512 4/10 agenterror
+    --   ministral-3b-2512 -->
