@@ -1,6 +1,0 @@
-task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
-306,FAILED,FAILED,VALID,1,5.2,468,389,gemini-3.5-flash-lite,wrong solution,
-311,FAILED,FAILED,VALID,6,22.8,4204,1500,gemini-3.5-flash-lite poolside/laguna-xs-2.1,TokenLimitExceededError,[TokenLimitExceededError] number of output tokens is below the threshold limit of 100
-438,FAILED,FAILED,VALID,5,30.5,4587,1500,gemini-3.5-flash-lite poolside/laguna-xs-2.1,TokenLimitExceededError,[TokenLimitExceededError] number of output tokens is below the threshold limit of 100
-448,FAILED,FAILED,VALID,3,10.9,1750,1467,gemini-3.5-flash-lite,wrong solution,
-468,FAILED,FAILED,VALID,5,11.0,4696,1496,gemini-3.5-flash-lite,TokenLimitExceededError,[TokenLimitExceededError] number of output tokens is below the threshold limit of 100

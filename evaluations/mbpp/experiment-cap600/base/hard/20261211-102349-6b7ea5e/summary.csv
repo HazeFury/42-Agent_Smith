@@ -1,6 +1,0 @@
-task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
-306,PASSED,PASSED,VALID,1,1.6,468,424,gemini-3.5-flash-lite,,
-311,PASSED,PASSED,VALID,7,20.5,5232,1445,gemini-3.5-flash-lite,,
-438,FAILED,FAILED,VALID,3,8.1,2296,988,gemini-3.5-flash-lite,wrong solution,
-448,PASSED,PASSED,VALID,3,16.1,1828,632,gemini-3.5-flash-lite poolside/laguna-xs-2.1,,
-468,FAILED,FAILED,VALID,4,6.5,3662,1421,gemini-3.5-flash-lite,wrong solution,

@@ -1,4 +1,0 @@
-task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
-137,FAILED,FAILED,VALID,1,1.7,623,326,gemini-3.5-flash-lite,wrong solution,
-229,FAILED,FAILED,VALID,1,2.7,631,313,gemini-3.5-flash-lite,wrong solution,
-306,FAILED,FAILED,VALID,1,2.1,631,396,gemini-3.5-flash-lite,wrong solution,

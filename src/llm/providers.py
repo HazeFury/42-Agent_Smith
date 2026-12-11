@@ -59,17 +59,19 @@ class ProviderAndModel:
 # clients of this provider and carries on with the next one. Check them
 # with scripts/check_keys.py before an evaluation, and use --model-name
 # to run against any other model.
+# TODO voir les solutions de repli après gemini et nvidia
 PROVIDERS_AND_MODELS_MBPP = [
     ProviderAndModel(PROVIDER_URL_DEFAULT, "gemini-3.5-flash-lite"),
     ProviderAndModel(
         "https://integrate.api.nvidia.com/v1",
         "poolside/laguna-xs-2.1",
     ),
+    ProviderAndModel("https://api.mistral.ai/v1", "codestral-2508"),
     ProviderAndModel(
         "https://api.groq.com/openai/v1", "qwen/qwen3.8-27b"
     ),
     # Last: frequent agent errors in the measured runs.
-    ProviderAndModel("https://api.mistral.ai/v1", "codestral-2508"),
+
 ]
 
 # The same cascade cannot serve SWE-bench: 300 000 input tokens and

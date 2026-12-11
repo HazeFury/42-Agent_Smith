@@ -1,6 +1,0 @@
-date: 20261211-092609
-commit: 0800a43-dirty
-seed: -
-tasks: 137 229 306 398 438 448 452 468
-time_limit: 120
-model_args: --provider-url https://integrate.api.nvidia.com/v1 --model-name poolside/laguna-xs-2.1

@@ -1,9 +1,0 @@
-task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
-137,FAILED,FAILED,VALID,1,2.5,459,281,poolside/laguna-xs-2.1,wrong solution,
-229,FAILED,FAILED,VALID,1,2.5,471,270,poolside/laguna-xs-2.1,wrong solution,
-306,FAILED,FAILED,VALID,4,12.9,4269,1500,poolside/laguna-xs-2.1,TokenLimitExceededError,[TokenLimitExceededError] number of output tokens is below the threshold limit of 100
-398,PASSED,PASSED,VALID,1,7.8,394,249,poolside/laguna-xs-2.1,,
-438,FAILED,FAILED,VALID,5,13.4,4816,1500,poolside/laguna-xs-2.1,TokenLimitExceededError,[TokenLimitExceededError] number of output tokens is below the threshold limit of 100
-448,FAILED,FAILED,VALID,3,15.6,1976,1500,poolside/laguna-xs-2.1,TokenLimitExceededError,[TokenLimitExceededError] number of output tokens is below the threshold limit of 100
-452,FAILED,FAILED,VALID,2,7.0,972,340,poolside/laguna-xs-2.1,wrong solution,
-468,FAILED,FAILED,VALID,4,16.2,3952,1447,poolside/laguna-xs-2.1,TokenLimitExceededError,[TokenLimitExceededError] number of output tokens is below the threshold limit of 100

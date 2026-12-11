@@ -1,6 +1,0 @@
-date: 20261211-092406
-commit: 0800a43-dirty
-seed: -
-tasks: 137 229 306 398 438 448 452 468
-time_limit: 120
-model_args: --provider-url https://api.mistral.ai/v1 --model-name codestral-2508

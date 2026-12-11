@@ -1,9 +1,0 @@
-task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
-137,FAILED,FAILED,VALID,1,1.5,439,290,codestral-2508,wrong solution,
-229,FAILED,FAILED,VALID,1,1.5,448,256,codestral-2508,wrong solution,
-306,FAILED,FAILED,VALID,4,8.3,3766,1478,codestral-2508,TokenLimitExceededError,[TokenLimitExceededError] number of output tokens is below the threshold limit of 100
-398,PASSED,PASSED,VALID,2,2.7,975,390,codestral-2508,,
-438,FAILED,FAILED,VALID,2,5.4,1139,554,codestral-2508,LLM call failed,"LLM call failed: [LLMQuotaExhaustedError] Quota exhausted on codestral-2508: {""object"":""error"",""message"":""Rate limit exceeded"",""type"":""rate_limited"",""param"":null,""code"":""1300"",""raw_status_code"":429}"
-448,FAILED,FAILED,VALID,0,2.5,0,0,,LLM call failed,"LLM call failed: [LLMQuotaExhaustedError] Quota exhausted on codestral-2508: {""object"":""error"",""message"":""Rate limit exceeded"",""type"":""rate_limited"",""param"":null,""code"":""1300"",""raw_status_code"":429}"
-452,FAILED,FAILED,VALID,0,2.2,0,0,,LLM call failed,"LLM call failed: [LLMQuotaExhaustedError] Quota exhausted on codestral-2508: {""object"":""error"",""message"":""Rate limit exceeded"",""type"":""rate_limited"",""param"":null,""code"":""1300"",""raw_status_code"":429}"
-468,FAILED,FAILED,VALID,0,2.1,0,0,,LLM call failed,"LLM call failed: [LLMQuotaExhaustedError] Quota exhausted on codestral-2508: {""object"":""error"",""message"":""Rate limit exceeded"",""type"":""rate_limited"",""param"":null,""code"":""1300"",""raw_status_code"":429}"

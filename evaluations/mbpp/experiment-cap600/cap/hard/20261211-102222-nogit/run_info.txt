@@ -1,6 +1,0 @@
-date: 20261211-102222
-commit: nogit
-seed: -
-tasks: 306 311 438 448 468
-time_limit: 120
-model_args: 
