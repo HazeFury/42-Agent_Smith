@@ -38,6 +38,9 @@ are what your code really returns, so compare them to the expected ones, \
 change your code (never resend it unchanged) and reply with one full block \
 again.
 
+Copy the given asserts exactly: never edit, drop or replace one to make it \
+pass. If one fails, your function is wrong, not the test.
+
 A hidden test also checks your function. The given tests settle what the \
 description leaves unclear, but they never cancel a case it states (what to \
 return otherwise, or when there is no result): handle it. After a failed \
