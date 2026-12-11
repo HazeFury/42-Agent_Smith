@@ -1,0 +1,41 @@
+Task 137 dumped to: /home/stmaire/Documents/agent_smith/evaluations/20261211-145830-81bf30a-dirty/task_137.json
+Task saved to: /home/stmaire/Documents/agent_smith/evaluations/20261211-145830-81bf30a-dirty/task_137.json
+warning: `VIRTUAL_ENV=/home/stmaire/Documents/moulinette/.venv` does not match the project environment path `.venv` and will be ignored; use `--active` to target the active environment instead
+14:58:31 | INFO    | agent_smith.llm.providers | 2 key(s) for https://generativelanguage.googleapis.com/v1beta/openai (gemini-3.5-flash-lite)
+14:58:31 | INFO    | agent_smith.llm.providers | 2 key(s) for https://integrate.api.nvidia.com/v1 (poolside/laguna-xs-2.1)
+14:58:31 | INFO    | agent_smith.llm.providers | 2 key(s) for https://api.groq.com/openai/v1 (qwen/qwen3.8-27b)
+14:58:31 | INFO    | agent_smith.llm.providers | 5 key(s) for https://api.mistral.ai/v1 (codestral-2508)
+14:58:32 | WARNING | agent_smith.llm.retry | Key 1/11 is rate limited; next key 2
+14:58:35 | INFO    | agent_smith.__main__ | success=True, iterations number=1, time remaining=106.62312837199715
+Agent finished in 3.5s
+
+============================================================
+VALIDATING SOLUTION
+============================================================
+Task ID: 137
+Benchmark: mbpp
+Success claimed: True
+
+============================================================
+STEP 1: CORRECTNESS VALIDATION
+============================================================
+Correctness check detail: Traceback (most recent call last):
+  File "<string>", line 9, in <module>
+AssertionError
+Correctness: FAILED
+
+============================================================
+STEP 2: METRICS VALIDATION
+============================================================
+Iterations: 1 / 10 OK
+Input tokens: 623 / 6000 OK
+Output tokens: 318 / 1500 OK
+Time: 3.0s / 120.0s OK
+Metrics: VALID
+
+============================================================
+FINAL RESULT
+============================================================
+Correctness: FAILED
+Metrics: VALID
+Overall: FAILED

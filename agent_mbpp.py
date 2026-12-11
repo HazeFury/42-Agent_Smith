@@ -57,8 +57,8 @@ MAX_OUTPUT_TOKENS = 1500
 # Sent in the user prompt: everything here is specific to MBPP.
 MBPP_INSTRUCTIONS = '''Store your solution in a string, check it with \
 run_tests against ALL the given tests, print the result, and submit only on \
-success. Put the given test imports and asserts in test_list, each assert \
-after a print of the value it checks:
+success. In test_list, put the given test imports, then a print of every \
+tested call, then all the given asserts:
 
 Thought: Add the two numbers.
 ```python
@@ -67,8 +67,8 @@ def add(a, b):
     return a + b
 \'\'\'
 result = run_tests(solution, [
-    "print(add(2, 3))", "assert add(2, 3) == 5",
-    "print(add(-1, 1))", "assert add(-1, 1) == 0",
+    "print(add(2, 3))", "print(add(-1, 1))",
+    "assert add(2, 3) == 5", "assert add(-1, 1) == 0",
 ])
 print(result)
 if '"success": true' in result:

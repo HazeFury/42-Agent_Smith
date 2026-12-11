@@ -1,0 +1,6 @@
+date: 20261211-145517
+commit: 81bf30a
+seed: -
+tasks: 137 229 306 398 438 448 452 468
+time_limit: 120
+model_args: 
