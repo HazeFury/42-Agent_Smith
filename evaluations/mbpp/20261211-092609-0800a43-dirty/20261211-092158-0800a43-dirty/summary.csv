@@ -1,0 +1,9 @@
+task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
+137,FAILED,FAILED,VALID,1,1.5,463,283,gemini-3.5-flash-lite,wrong solution,
+229,FAILED,FAILED,VALID,1,1.2,471,269,gemini-3.5-flash-lite,wrong solution,
+306,PASSED,PASSED,VALID,1,1.2,471,360,gemini-3.5-flash-lite,,
+398,PASSED,PASSED,VALID,1,0.9,397,257,gemini-3.5-flash-lite,,
+438,FAILED,FAILED,VALID,5,8.5,4704,1496,gemini-3.5-flash-lite,TokenLimitExceededError,[TokenLimitExceededError] number of output tokens is below the threshold limit of 100
+448,FAILED,FAILED,VALID,8,7.0,5698,1344,gemini-3.5-flash-lite,TokenLimitExceededError,"[TokenLimitExceededError] Not enough input tokens left: 5698 used, about 801 needed, limit 6000."
+452,FAILED,FAILED,VALID,1,0.7,386,146,gemini-3.5-flash-lite,wrong solution,
+468,FAILED,FAILED,VALID,4,12.8,3799,1325,gemini-3.5-flash-lite,wrong solution,

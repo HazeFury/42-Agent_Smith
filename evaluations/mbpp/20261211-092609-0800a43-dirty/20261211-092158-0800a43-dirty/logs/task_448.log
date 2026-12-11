@@ -1,0 +1,40 @@
+Task 448 dumped to: /home/stmaire/Documents/agent_smith/evaluations/20261211-092158-0800a43-dirty/task_448.json
+Task saved to: /home/stmaire/Documents/agent_smith/evaluations/20261211-092158-0800a43-dirty/task_448.json
+warning: `VIRTUAL_ENV=/home/stmaire/Documents/moulinette/.venv` does not match the project environment path `.venv` and will be ignored; use `--active` to target the active environment instead
+09:22:29 | INFO    | agent_smith.llm.providers | 2 key(s) for https://generativelanguage.googleapis.com/v1beta/openai (gemini-3.5-flash-lite)
+09:22:29 | INFO    | agent_smith.llm.providers | 5 key(s) for https://api.mistral.ai/v1 (codestral-2508)
+09:22:29 | INFO    | agent_smith.llm.providers | 2 key(s) for https://integrate.api.nvidia.com/v1 (poolside/laguna-xs-2.1)
+09:22:29 | INFO    | agent_smith.llm.providers | 2 key(s) for https://api.groq.com/openai/v1 (qwen/qwen3.8-27b)
+09:22:36 | INFO    | agent_smith.__main__ | success=False, iterations number=8, time remaining=102.70189717299945
+Agent finished in 7.4s
+
+============================================================
+VALIDATING SOLUTION
+============================================================
+Task ID: 448
+Benchmark: mbpp
+Success claimed: False
+
+============================================================
+STEP 1: CORRECTNESS VALIDATION
+============================================================
+Correctness check detail: Traceback (most recent call last):
+  File "<string>", line 2, in <module>
+NameError: name 'cal_sum' is not defined
+Correctness: FAILED
+
+============================================================
+STEP 2: METRICS VALIDATION
+============================================================
+Iterations: 8 / 10 OK
+Input tokens: 5698 / 6000 OK
+Output tokens: 1344 / 1500 OK
+Time: 7.0s / 120.0s OK
+Metrics: VALID
+
+============================================================
+FINAL RESULT
+============================================================
+Correctness: FAILED
+Metrics: VALID
+Overall: FAILED

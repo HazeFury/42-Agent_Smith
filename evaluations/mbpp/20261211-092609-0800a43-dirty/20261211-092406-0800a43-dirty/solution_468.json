@@ -1,0 +1,15 @@
+{
+  "task_id": "468",
+  "benchmark": "mbpp",
+  "success": false,
+  "solution": "",
+  "iterations": 0,
+  "total_requests": 10,
+  "total_input_tokens": 0,
+  "total_output_tokens": 0,
+  "total_time_seconds": 2.064970721999998,
+  "steps": [],
+  "system_prompt": "You solve Python programming tasks.\n\nReply with one short Thought (2 sentences max), then exactly ONE code block, then stop. Any additional block is ignored.\n\nIn that single block: store your solution in a string, run it, print what it returns on every given test, check it against ALL the given tests, then submit it:\n\nThought: Add the two numbers.\n```python\nsolution = r'''\ndef add(a, b):\n    return a + b\n'''\nexec(solution)\nprint([add(2, 3), add(-1, 1)])\nassert add(2, 3) == 5\nassert add(-1, 1) == 0\nfinal_answer(solution)\n```<end_code>\n\nIf an assert or an error occurs, nothing is submitted: the printed values are what your code really returns, so compare them to the expected ones, change your code (never resend it unchanged) and reply with one full block again.\n\nThe tests are the specification, even if they contradict the description or the usual meaning of its words. After a failed assert, try a different general rule that gives the expected values.\n\nNever write a condition on a test input (such as if s == \"abc\"): your function is also checked on hidden inputs.\n\nKeep the code short: no docstrings, no comments, no triple double quotes, no extra examples.",
+  "error": "LLM call failed: [LLMQuotaExhaustedError] Quota exhausted on codestral-2508: {\"object\":\"error\",\"message\":\"Rate limit exceeded\",\"type\":\"rate_limited\",\"param\":null,\"code\":\"1300\",\"raw_status_code\":429}",
+  "timestamp": "2026-12-11T09:24:56.805392"
+}

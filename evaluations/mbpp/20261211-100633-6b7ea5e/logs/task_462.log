@@ -1,0 +1,40 @@
+Task 462 dumped to: /home/stmaire/Documents/agent_smith/evaluations/20261211-100633-6b7ea5e/task_462.json
+Task saved to: /home/stmaire/Documents/agent_smith/evaluations/20261211-100633-6b7ea5e/task_462.json
+warning: `VIRTUAL_ENV=/home/stmaire/Documents/moulinette/.venv` does not match the project environment path `.venv` and will be ignored; use `--active` to target the active environment instead
+10:17:10 | INFO    | agent_smith.llm.providers | 2 key(s) for https://generativelanguage.googleapis.com/v1beta/openai (gemini-3.5-flash-lite)
+10:17:10 | INFO    | agent_smith.llm.providers | 2 key(s) for https://integrate.api.nvidia.com/v1 (poolside/laguna-xs-2.1)
+10:17:10 | INFO    | agent_smith.llm.providers | 2 key(s) for https://api.groq.com/openai/v1 (qwen/qwen3.8-27b)
+10:17:10 | INFO    | agent_smith.llm.providers | 5 key(s) for https://api.mistral.ai/v1 (codestral-2508)
+10:17:16 | INFO    | agent_smith.__main__ | success=False, iterations number=2, time remaining=104.34131072399941
+Agent finished in 5.8s
+
+============================================================
+VALIDATING SOLUTION
+============================================================
+Task ID: 462
+Benchmark: mbpp
+Success claimed: False
+
+============================================================
+STEP 1: CORRECTNESS VALIDATION
+============================================================
+Correctness check detail: Traceback (most recent call last):
+  File "<string>", line 2, in <module>
+NameError: name 'combinations_list' is not defined
+Correctness: FAILED
+
+============================================================
+STEP 2: METRICS VALIDATION
+============================================================
+Iterations: 2 / 10 OK
+Input tokens: 3332 / 6000 OK
+Output tokens: 1496 / 1500 OK
+Time: 5.3s / 120.0s OK
+Metrics: VALID
+
+============================================================
+FINAL RESULT
+============================================================
+Correctness: FAILED
+Metrics: VALID
+Overall: FAILED

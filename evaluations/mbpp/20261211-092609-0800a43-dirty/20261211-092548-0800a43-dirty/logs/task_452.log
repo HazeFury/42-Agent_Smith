@@ -1,0 +1,38 @@
+Task 452 dumped to: /home/stmaire/Documents/agent_smith/evaluations/20261211-092548-0800a43-dirty/task_452.json
+Task saved to: /home/stmaire/Documents/agent_smith/evaluations/20261211-092548-0800a43-dirty/task_452.json
+warning: `VIRTUAL_ENV=/home/stmaire/Documents/moulinette/.venv` does not match the project environment path `.venv` and will be ignored; use `--active` to target the active environment instead
+09:27:04 | INFO    | agent_smith.llm.providers | No fallback possible: https://integrate.api.nvidia.com/v1 is the only provider (pinned or alone)
+09:27:04 | INFO    | agent_smith.llm.providers | 2 key(s) for https://integrate.api.nvidia.com/v1 (poolside/laguna-xs-2.1)
+09:27:11 | INFO    | agent_smith.__main__ | success=True, iterations number=2, time remaining=102.90498283099987
+Agent finished in 7.2s
+
+============================================================
+VALIDATING SOLUTION
+============================================================
+Task ID: 452
+Benchmark: mbpp
+Success claimed: True
+
+============================================================
+STEP 1: CORRECTNESS VALIDATION
+============================================================
+Correctness check detail: Traceback (most recent call last):
+  File "<string>", line 7, in <module>
+AssertionError
+Correctness: FAILED
+
+============================================================
+STEP 2: METRICS VALIDATION
+============================================================
+Iterations: 2 / 10 OK
+Input tokens: 972 / 6000 OK
+Output tokens: 340 / 1500 OK
+Time: 7.0s / 120.0s OK
+Metrics: VALID
+
+============================================================
+FINAL RESULT
+============================================================
+Correctness: FAILED
+Metrics: VALID
+Overall: FAILED

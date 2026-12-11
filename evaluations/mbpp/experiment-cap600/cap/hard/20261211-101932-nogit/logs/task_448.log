@@ -1,0 +1,41 @@
+Task 448 dumped to: /tmp/claude-104029/s/420448258733/scratchpad/results/cap/hard/20261211-101932-nogit/task_448.json
+Task saved to: /tmp/claude-104029/s/420448258733/scratchpad/results/cap/hard/20261211-101932-nogit/task_448.json
+warning: `VIRTUAL_ENV=/home/stmaire/Documents/moulinette/.venv` does not match the project environment path `.venv` and will be ignored; use `--active` to target the active environment instead
+10:20:04 | INFO    | agent_smith.llm.providers | 2 key(s) for https://generativelanguage.googleapis.com/v1beta/openai (gemini-3.5-flash-lite)
+10:20:04 | INFO    | agent_smith.llm.providers | 2 key(s) for https://integrate.api.nvidia.com/v1 (poolside/laguna-xs-2.1)
+10:20:05 | INFO    | agent_smith.llm.providers | 2 key(s) for https://api.groq.com/openai/v1 (qwen/qwen3.8-27b)
+10:20:05 | INFO    | agent_smith.llm.providers | 5 key(s) for https://api.mistral.ai/v1 (codestral-2508)
+10:20:05 | WARNING | agent_smith.llm.retry | Key 1/11 is rate limited; next key 2
+10:20:16 | INFO    | agent_smith.__main__ | success=True, iterations number=5, time remaining=98.12043604599967
+Agent finished in 12.0s
+
+============================================================
+VALIDATING SOLUTION
+============================================================
+Task ID: 448
+Benchmark: mbpp
+Success claimed: True
+
+============================================================
+STEP 1: CORRECTNESS VALIDATION
+============================================================
+Correctness check detail: Traceback (most recent call last):
+  File "<string>", line 22, in <module>
+AssertionError
+Correctness: FAILED
+
+============================================================
+STEP 2: METRICS VALIDATION
+============================================================
+Iterations: 5 / 10 OK
+Input tokens: 3496 / 6000 OK
+Output tokens: 1284 / 1500 OK
+Time: 11.6s / 120.0s OK
+Metrics: VALID
+
+============================================================
+FINAL RESULT
+============================================================
+Correctness: FAILED
+Metrics: VALID
+Overall: FAILED

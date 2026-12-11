@@ -1,0 +1,29 @@
+{
+  "task_id": "306",
+  "benchmark": "mbpp",
+  "success": true,
+  "solution": "\ndef max_sum_increasing_subseq(a, n, index, k):\n    val_k = a[k]\n    dp = [0] * (index + 1)\n    max_prefix = 0\n    for i in range(index + 1):\n        if a[i] < val_k:\n            dp[i] = a[i]\n            for j in range(i):\n                if a[j] < a[i] and dp[j] + a[i] > dp[i]:\n                    dp[i] = dp[j] + a[i]\n            if dp[i] > max_prefix:\n                max_prefix = dp[i]\n    return max_prefix + val_k\n",
+  "iterations": 1,
+  "total_requests": 1,
+  "total_input_tokens": 468,
+  "total_output_tokens": 424,
+  "total_time_seconds": 1.6225937850012997,
+  "steps": [
+    {
+      "step": 1,
+      "input_tokens": 468,
+      "output_tokens": 424,
+      "request_time_ms": 1621.2330389989802,
+      "timestamp": "2026-12-11T10:23:53.270302",
+      "api_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "model_name": "gemini-3.5-flash-lite",
+      "llm_output": "Thought: Find the maximum sum of an increasing subsequence ending at or before index `i` that includes elements up to `index` and also includes the element at index `k`.\n```python\nsolution = r'''\ndef max_sum_increasing_subseq(a, n, index, k):\n    val_k = a[k]\n    dp = [0] * (index + 1)\n    max_prefix = 0\n    for i in range(index + 1):\n        if a[i] < val_k:\n            dp[i] = a[i]\n            for j in range(i):\n                if a[j] < a[i] and dp[j] + a[i] > dp[i]:\n                    dp[i] = dp[j] + a[i]\n            if dp[i] > max_prefix:\n                max_prefix = dp[i]\n    return max_prefix + val_k\n'''\nexec(solution)\nprint([\n    max_sum_increasing_subseq([1, 101, 2, 3, 100, 4, 5 ], 7, 2, 5),\n    max_sum_increasing_subseq([11, 15, 19, 21, 26, 28, 31], 7, 2, 4)\n])\nassert max_sum_increasing_subseq([1, 101, 2, 3, 100, 4, 5 ], 7, 2, 5) == 7\nassert max_sum_increasing_subseq([11, 15, 19, 21, 26, 28, 31], 7, 2, 4) == 71\nfinal_answer(solution)\n```",
+      "sandbox_input": "solution = r'''\ndef max_sum_increasing_subseq(a, n, index, k):\n    val_k = a[k]\n    dp = [0] * (index + 1)\n    max_prefix = 0\n    for i in range(index + 1):\n        if a[i] < val_k:\n            dp[i] = a[i]\n            for j in range(i):\n                if a[j] < a[i] and dp[j] + a[i] > dp[i]:\n                    dp[i] = dp[j] + a[i]\n            if dp[i] > max_prefix:\n                max_prefix = dp[i]\n    return max_prefix + val_k\n'''\nexec(solution)\nprint([\n    max_sum_increasing_subseq([1, 101, 2, 3, 100, 4, 5 ], 7, 2, 5),\n    max_sum_increasing_subseq([11, 15, 19, 21, 26, 28, 31], 7, 2, 4)\n])\nassert max_sum_increasing_subseq([1, 101, 2, 3, 100, 4, 5 ], 7, 2, 5) == 7\nassert max_sum_increasing_subseq([11, 15, 19, 21, 26, 28, 31], 7, 2, 4) == 71\nfinal_answer(solution)\n",
+      "sandbox_output": "[7, 71]\n",
+      "retries": 0
+    }
+  ],
+  "system_prompt": "You solve Python programming tasks.\n\nReply with one short Thought (2 sentences max), then exactly ONE code block, then stop. Any additional block is ignored.\n\nIn that single block: store your solution in a string, run it, print what it returns on every given test, check it against ALL the given tests, then submit it:\n\nThought: Add the two numbers.\n```python\nsolution = r'''\ndef add(a, b):\n    return a + b\n'''\nexec(solution)\nprint([add(2, 3), add(-1, 1)])\nassert add(2, 3) == 5\nassert add(-1, 1) == 0\nfinal_answer(solution)\n```<end_code>\n\nIf an assert or an error occurs, nothing is submitted. Your function is\nwrong, not the test: copy the given asserts exactly, never edit or drop one.\nCompare the printed values to the expected ones, try a different general\nrule and send one full block again.\n\nA hidden test calls your function on other inputs: never write a condition\non a test input. The given tests settle what the description leaves unclear,\nbut handle every case it states (such as what to return when there is no\nresult).\n\nKeep the code short: no docstrings, no comments, no triple double quotes,\nno extra examples.",
+  "error": null,
+  "timestamp": "2026-12-11T10:23:53.270345"
+}
