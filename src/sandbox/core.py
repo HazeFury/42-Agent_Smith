@@ -1,0 +1,701 @@
+"""Core execution engine for the sandboxed execution environment.
+
+Provides SandboxRunner, which manages a persistent spawned worker process
+communicating exclusively via UTF-8 JSON over an IPC pipe (no pickle).
+The persistent worker preserves namespace variables across multiple execution
+cycles (for both the agent loop and the interactive REPL), isolates the worker
+in its own process group with a wiped environment, and relays tool calls back
+to the parent process without counting tool execution time against the sandbox
+timeout.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import multiprocessing
+import multiprocessing.connection
+import multiprocessing.process
+import os
+import signal
+import time
+import traceback
+from collections.abc import Callable
+from typing import Any
+
+from src.core.exceptions import FinalAnswerSignal
+from src.models.models_private import ExecutionResult
+from src.models.models_public import SandboxConfig
+
+MAX_IPC_BYTES = 5 * 1024 * 1024
+# A healthy spawn answers READY in well under a second. The ceiling only
+# ever bites on a pathological start, and it is paid out of the caller's
+# task budget, so it stays tight.
+WORKER_STARTUP_TIMEOUT_SECONDS = 5.0
+WORKER_TERMINATE_GRACE_SECONDS = 0.5
+
+
+def _send_json(
+    conn: multiprocessing.connection.Connection,
+    payload: dict[str, Any],
+) -> None:
+    """Serialize a dictionary as UTF-8 JSON and send it over the IPC pipe."""
+    encoded = json.dumps(payload).encode("utf-8")
+    conn.send_bytes(encoded)
+
+
+def _recv_json(
+    conn: multiprocessing.connection.Connection,
+    max_bytes: int | None = MAX_IPC_BYTES,
+) -> dict[str, Any]:
+    """Receive bytes from the IPC pipe and decode them as a JSON object."""
+    raw = conn.recv_bytes(maxlength=max_bytes)
+    decoded = json.loads(raw.decode("utf-8"))
+    if not isinstance(decoded, dict):
+        raise ValueError("IPC payload must be a JSON object.")
+    return decoded
+
+
+def _make_tool_proxy(
+    conn: multiprocessing.connection.Connection,
+    tool_name: str,
+) -> Callable[..., Any]:
+    """Create a sandbox proxy callable that forwards calls over JSON IPC."""
+
+    def _tool_proxy(*args: Any, **kwargs: Any) -> Any:
+        payload = {
+            "cmd": "TOOL_CALL",
+            "name": tool_name,
+            "args": list(args),
+            "kwargs": kwargs,
+        }
+        try:
+            encoded = json.dumps(payload).encode("utf-8")
+        except TypeError as exc:
+            raise TypeError(
+                f"Arguments for tool '{tool_name}' must be "
+                f"JSON-serializable: {exc}"
+            ) from exc
+
+        conn.send_bytes(encoded)
+        response = _recv_json(conn, max_bytes=None)
+        if response.get("status") == "OK":
+            return response.get("result")
+        error_msg = response.get(
+            "error", f"Tool '{tool_name}' execution failed."
+        )
+        raise RuntimeError(str(error_msg))
+
+    _tool_proxy.__name__ = tool_name
+    _tool_proxy.__doc__ = f"RPC proxy for parent tool '{tool_name}'."
+    return _tool_proxy
+
+
+def _build_worker_globals(
+    conn: multiprocessing.connection.Connection,
+    tool_names: list[str],
+) -> dict[str, Any]:
+    """Build a fresh execution namespace with final_answer and tool proxies."""
+
+    def final_answer(answer: Any) -> None:
+        """Native sandbox construct allowing agent to signal completion."""
+        raise FinalAnswerSignal(str(answer))
+
+    worker_globals: dict[str, Any] = {
+        "__name__": "__main__",
+        "__doc__": None,
+        "final_answer": final_answer,
+    }
+    for name in tool_names:
+        worker_globals[name] = _make_tool_proxy(conn, name)
+    return worker_globals
+
+
+def _execute_code_in_worker(
+    code: str,
+    worker_globals: dict[str, Any],
+) -> dict[str, Any]:
+    """Execute code snippet inside the worker process and return data.
+
+    Captures stdout and stderr via StringIO, intercepts FinalAnswerSignal to
+    detect task completion, and catches uncaught exceptions to format traces.
+    """
+    stdout_buf = io.StringIO()
+    stderr_buf = io.StringIO()
+    start_time = time.monotonic()
+
+    success = True
+    is_final_answer = False
+    final_answer_value: str | None = None
+    error_msg: str | None = None
+
+    try:
+        compiled_code = compile(code, "<sandbox>", "exec")
+        with contextlib.redirect_stdout(stdout_buf):
+            with contextlib.redirect_stderr(stderr_buf):
+                exec(compiled_code, worker_globals)
+    except FinalAnswerSignal as sig:
+        is_final_answer = True
+        final_answer_value = sig.answer
+        success = True
+    except SystemExit as exc:
+        success = False
+        error_msg = f"SystemExit: {exc.code}"
+    except KeyboardInterrupt:
+        # Re-raise KeyboardInterrupt to respect control-flow signals
+        raise
+    except BaseException:
+        success = False
+        error_msg = traceback.format_exc()
+
+    elapsed_ms = (time.monotonic() - start_time) * 1000.0
+    stdout_str = stdout_buf.getvalue()
+    stderr_str = stderr_buf.getvalue()
+
+    # Compose output text for the caller / agent
+    output_parts: list[str] = []
+    if stdout_str:
+        output_parts.append(stdout_str)
+    if stderr_str:
+        output_parts.append(f"[stderr]\n{stderr_str}")
+    if error_msg:
+        output_parts.append(f"[error]\n{error_msg}")
+
+    output_str = "\n".join(output_parts)
+
+    return {
+        "stdout": stdout_str,
+        "stderr": stderr_str,
+        "output": output_str,
+        "success": success,
+        "is_final_answer": is_final_answer,
+        "final_answer_value": final_answer_value,
+        "execution_time_ms": elapsed_ms,
+        "error": error_msg,
+    }
+
+
+def _worker_entrypoint(
+    conn: multiprocessing.connection.Connection,
+    config_json: str,
+    tool_names: list[str],
+) -> None:
+    """Entrypoint executed in the isolated spawned child worker process.
+
+    Immediately clears inherited environment variables, isolates the worker
+    into its own POSIX session/process group, initializes a persistent
+    namespace, signals readiness, and processes JSON IPC commands.
+    """
+    # Wipe inherited secrets/API keys before loading config or running code
+    os.environ.clear()
+
+    if hasattr(os, "setsid"):
+        try:
+            os.setsid()
+        except OSError:
+            pass
+
+    # Validate sandbox configuration received as raw JSON
+    SandboxConfig.model_validate_json(config_json)
+    worker_globals = _build_worker_globals(conn, tool_names)
+
+    try:
+        _send_json(conn, {"status": "READY"})
+
+        while True:
+            try:
+                if not conn.poll(None):
+                    break
+                message = _recv_json(conn, max_bytes=None)
+            except (
+                EOFError,
+                OSError,
+                json.JSONDecodeError,
+                ValueError,
+                KeyboardInterrupt,
+            ):
+                break
+
+            cmd = message.get("cmd")
+            if cmd == "EXECUTE":
+                code = str(message.get("code", ""))
+                try:
+                    res = _execute_code_in_worker(code, worker_globals)
+                    _send_json(
+                        conn,
+                        {
+                            "cmd": "EXECUTION_RESULT",
+                            "status": "OK",
+                            "data": res,
+                        },
+                    )
+                except KeyboardInterrupt:
+                    break
+                except Exception as exc:
+                    try:
+                        _send_json(
+                            conn,
+                            {
+                                "cmd": "EXECUTION_RESULT",
+                                "status": "ERROR",
+                                "error": str(exc),
+                            },
+                        )
+                    except (OSError, BrokenPipeError):
+                        break
+            elif cmd == "RESET":
+                worker_globals = _build_worker_globals(conn, tool_names)
+                _send_json(conn, {"status": "OK"})
+            elif cmd == "SHUTDOWN":
+                break
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+class SandboxRunner:
+    """Manages sandboxed code execution inside a persistent worker process.
+
+    Attributes:
+        config: SandboxConfig with resource constraints and allowlists.
+        tools_namespace: Dict of parent-side tools relayed via JSON RPC.
+    """
+
+    def __init__(
+        self,
+        config: SandboxConfig,
+        tools_namespace: dict[str, Any] | None = None,
+    ) -> None:
+        """Initialize SandboxRunner and start persistent worker process."""
+        self.config = config
+        self.tools_namespace = dict(tools_namespace) if tools_namespace else {}
+        self._mp_context = multiprocessing.get_context("spawn")
+        self._parent_conn: multiprocessing.connection.Connection | None = None
+        self._worker_process: multiprocessing.process.BaseProcess | None = None
+        self._worker_pgid: int | None = None
+        self._start_worker()
+
+    def _start_worker(self) -> None:
+        """Start or restart persistent spawned worker and wait for READY."""
+        self._terminate_worker()
+        parent_conn, child_conn = self._mp_context.Pipe(duplex=True)
+        self._parent_conn = parent_conn
+
+        config_json = self.config.model_dump_json()
+        tool_names = list(self.tools_namespace.keys())
+
+        process = self._mp_context.Process(
+            target=_worker_entrypoint,
+            args=(child_conn, config_json, tool_names),
+            daemon=True,
+        )
+        process.start()
+        # Close child copy in parent to allow proper EOF detection on crash
+        child_conn.close()
+        self._worker_process = process
+
+        try:
+            if not parent_conn.poll(WORKER_STARTUP_TIMEOUT_SECONDS):
+                raise RuntimeError("Sandbox worker timed out during startup.")
+            ready_msg = _recv_json(parent_conn, max_bytes=MAX_IPC_BYTES)
+            if ready_msg.get("status") != "READY":
+                raise RuntimeError(
+                    f"Unexpected sandbox startup message: {ready_msg!r}"
+                )
+        except Exception:
+            self._terminate_worker()
+            raise
+
+        if process.pid is not None:
+            try:
+                pgid = os.getpgid(process.pid)
+                if pgid != os.getpgrp():
+                    self._worker_pgid = pgid
+            except ProcessLookupError:
+                self._worker_pgid = None
+
+    def _terminate_worker(self) -> None:
+        """Terminate the active worker process group and release IPC pipe."""
+        if self._parent_conn is not None:
+            try:
+                self._parent_conn.close()
+            except Exception:
+                pass
+            self._parent_conn = None
+
+        process = self._worker_process
+        pgid = self._worker_pgid
+
+        if process is not None:
+            if pgid is None and process.pid is not None:
+                try:
+                    candidate_pgid = os.getpgid(process.pid)
+                    if candidate_pgid != os.getpgrp():
+                        pgid = candidate_pgid
+                except ProcessLookupError:
+                    pgid = None
+
+            if pgid is not None and pgid != os.getpgrp():
+                was_alive = process.is_alive()
+                if was_alive:
+                    try:
+                        os.killpg(pgid, signal.SIGTERM)
+                    except (ProcessLookupError, PermissionError):
+                        pass
+                    process.join(timeout=WORKER_TERMINATE_GRACE_SECONDS)
+                try:
+                    os.killpg(pgid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
+                process.join(timeout=WORKER_TERMINATE_GRACE_SECONDS)
+            else:
+                # Worker did not create its own process group: kill PID only
+                if process.is_alive():
+                    try:
+                        process.terminate()
+                        process.join(timeout=WORKER_TERMINATE_GRACE_SECONDS)
+                        if process.is_alive():
+                            process.kill()
+                            process.join(
+                                timeout=WORKER_TERMINATE_GRACE_SECONDS
+                            )
+                    except Exception:
+                        pass
+                else:
+                    try:
+                        process.join(timeout=0.1)
+                    except Exception:
+                        pass
+
+        self._worker_process = None
+        self._worker_pgid = None
+
+    def _truncate_output(
+        self,
+        text: str,
+        max_chars: int = 4000,
+    ) -> tuple[str, bool]:
+        """Truncate output if it exceeds max_chars and append an explicit note.
+
+        Args:
+            text: Raw output string to inspect and potentially truncate.
+            max_chars: Maximum allowed character length before truncation.
+
+        Returns:
+            tuple[str, bool]: (processed_text, was_truncated)
+        """
+        if len(text) <= max_chars:
+            return text, False
+
+        notice = (
+            f"\n... [Tool output was truncated due to size limits: "
+            f"showing first {max_chars} of {len(text)} characters] ..."
+        )
+        truncated_text = text[:max_chars] + notice
+        return truncated_text, True
+
+    def _failure_result(
+        self,
+        error_msg: str,
+        execution_time_ms: float = 0.0,
+    ) -> ExecutionResult:
+        """Build a standardized ExecutionResult for runner-level failures."""
+        return ExecutionResult(
+            stdout="",
+            stderr="",
+            output=f"[error]\n{error_msg}",
+            success=False,
+            is_final_answer=False,
+            final_answer_value=None,
+            truncated=False,
+            execution_time_ms=execution_time_ms,
+            error=error_msg,
+        )
+
+    def _handle_tool_call(self, message: dict[str, Any]) -> bool:
+        """Execute a parent-side tool call and reply to the worker in JSON.
+
+        Returns:
+            True if the reply was sent successfully, False on IPC failure.
+        """
+        assert self._parent_conn is not None
+        tool_name = message.get("name")
+        args = message.get("args", [])
+        kwargs = message.get("kwargs", {})
+
+        reply: dict[str, Any]
+        if (
+            not isinstance(tool_name, str)
+            or tool_name not in self.tools_namespace
+        ):
+            reply = {
+                "status": "ERROR",
+                "error": f"Unknown tool: {tool_name!r}",
+            }
+        elif not isinstance(args, list) or not isinstance(kwargs, dict):
+            reply = {
+                "status": "ERROR",
+                "error": "Malformed TOOL_CALL payload: invalid args/kwargs.",
+            }
+        else:
+            try:
+                result_val = self.tools_namespace[tool_name](*args, **kwargs)
+            except Exception as exc:
+                reply = {
+                    "status": "ERROR",
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+            else:
+                reply = {"status": "OK", "result": result_val}
+
+        try:
+            _send_json(self._parent_conn, reply)
+        except TypeError as exc:
+            try:
+                _send_json(
+                    self._parent_conn,
+                    {
+                        "status": "ERROR",
+                        "error": (
+                            f"Tool '{tool_name}' returned a "
+                            f"non-JSON-serializable value: {exc}"
+                        ),
+                    },
+                )
+            except (BrokenPipeError, OSError):
+                return False
+        except (BrokenPipeError, OSError):
+            return False
+
+        return True
+
+    def execute(
+        self, code: str, remaining_task_seconds: float | None = None
+    ) -> ExecutionResult:
+        """Execute a Python code string inside persistent sandbox worker.
+
+        Two clocks bound the call, and the tighter one wins at every turn
+        of the RPC dialogue.
+
+        ``execution_time_remaining`` is the config ceiling, and it is
+        charged only while the generated code runs: time spent in a
+        parent-side MCP tool is deliberately not subtracted from it, since
+        a tool action happens outside the sandbox and is not subject to
+        the sandbox timeout.
+
+        ``task_deadline`` is an instant, not a counter, so nothing can
+        suspend it. It is the caller's own deadline, and it is what keeps
+        a call bounded in wall-clock terms however long the tools take.
+
+        Args:
+            code: Python source code string to execute.
+            remaining_task_seconds: Wall-clock time the caller's task
+                still has. It narrows this call and never widens it: the
+                config ceiling always applies. ``None`` means the caller
+                imposes no deadline, and the ceiling alone bounds the call.
+
+        Returns:
+            ExecutionResult with stdout, stderr, execution time, and status.
+        """
+        if not self._worker_process or not self._worker_process.is_alive():
+            self._start_worker()
+
+        assert self._parent_conn is not None
+
+        exec_start = time.monotonic()
+        max_execution_time_seconds = float(
+            self.config.max_execution_time_seconds
+        )
+        execution_time_remaining = max_execution_time_seconds
+        task_deadline = (
+            time.monotonic() + remaining_task_seconds
+            if remaining_task_seconds is not None
+            else None
+        )
+
+        # Dispatch execution request to child process
+        try:
+            _send_json(self._parent_conn, {"cmd": "EXECUTE", "code": code})
+        except (BrokenPipeError, OSError):
+            self._start_worker()
+            return self._failure_result(
+                "Pipe broken when dispatching execution."
+            )
+
+        while True:
+            poll_seconds = execution_time_remaining
+            if task_deadline is not None:
+                poll_seconds = min(
+                    poll_seconds, task_deadline - time.monotonic()
+                )
+
+            wait_start = time.monotonic()
+            # 0.0 is not an error: it asks whether a result is already
+            # there before giving up on an exhausted budget.
+            has_data = self._parent_conn.poll(max(0.0, poll_seconds))
+            # Only the wait on the worker is charged. The time spent in a
+            # parent-side tool below is deliberately not subtracted, which
+            # is what keeps a tool action out of the sandbox timeout.
+            execution_time_remaining -= time.monotonic() - wait_start
+
+            if not has_data:
+                # Execution timed out: terminate the worker group.
+                self._terminate_worker()
+                # Measured before any respawn: the cost of spawning a fresh
+                # interpreter does not belong to the code's run time.
+                elapsed_ms = (time.monotonic() - exec_start) * 1000.0
+                # Which clock fired decides both what the caller, and
+                # the LLM reading this as an observation, should conclude,
+                # and whether a fresh worker is worth spawning now.
+                if execution_time_remaining <= 0.0:
+                    reason = (
+                        f"Execution hit the sandbox timeout "
+                        f"({max_execution_time_seconds}s) and was "
+                        "terminated."
+                    )
+                    # The task still has time, so another execute() is
+                    # likely: a warm worker spares it the spawn. A startup
+                    # failure must not mask the reason above, and the
+                    # guard at the top of execute() retries and surfaces
+                    # it.
+                    try:
+                        self._start_worker()
+                    except Exception:
+                        pass
+                else:
+                    reason = (
+                        "Execution was terminated because the task ran out "
+                        "of time, not because the code was too slow."
+                    )
+                    # No respawn: nothing more will run, and waiting for
+                    # READY here would overrun the deadline the caller is
+                    # about to check.
+                return self._failure_result(
+                    reason, execution_time_ms=elapsed_ms
+                )
+
+            try:
+                message = _recv_json(
+                    self._parent_conn, max_bytes=MAX_IPC_BYTES
+                )
+            except (EOFError, BrokenPipeError):
+                self._terminate_worker()
+                self._start_worker()
+                elapsed_ms = (time.monotonic() - exec_start) * 1000.0
+                return self._failure_result(
+                    "Sandbox worker process terminated unexpectedly during "
+                    "execution (e.g. fatal signal or memory exhaustion).",
+                    execution_time_ms=elapsed_ms,
+                )
+            except (OSError, json.JSONDecodeError, ValueError) as exc:
+                self._terminate_worker()
+                self._start_worker()
+                elapsed_ms = (time.monotonic() - exec_start) * 1000.0
+                return self._failure_result(
+                    f"Sandbox IPC error: {exc}",
+                    execution_time_ms=elapsed_ms,
+                )
+
+            cmd = message.get("cmd")
+            if cmd == "TOOL_CALL":
+                # Tool execution happens here, outside the sandbox
+                # timeout: execution_time_remaining is not charged for it,
+                # while task_deadline keeps running.
+                if not self._handle_tool_call(message):
+                    self._terminate_worker()
+                    self._start_worker()
+                    elapsed_ms = (time.monotonic() - exec_start) * 1000.0
+                    return self._failure_result(
+                        "IPC pipe broken while returning tool result.",
+                        execution_time_ms=elapsed_ms,
+                    )
+                continue
+
+            if cmd == "EXECUTION_RESULT":
+                if message.get("status") != "OK":
+                    err = str(message.get("error", "Unknown worker error"))
+                    elapsed_ms = (time.monotonic() - exec_start) * 1000.0
+                    return self._failure_result(
+                        err, execution_time_ms=elapsed_ms
+                    )
+
+                data = message.get("data")
+                if not isinstance(data, dict):
+                    self._terminate_worker()
+                    self._start_worker()
+                    elapsed_ms = (time.monotonic() - exec_start) * 1000.0
+                    return self._failure_result(
+                        "Malformed EXECUTION_RESULT data from worker.",
+                        execution_time_ms=elapsed_ms,
+                    )
+
+                raw_output = str(data.get("output", ""))
+                truncated_output, was_truncated = self._truncate_output(
+                    raw_output
+                )
+                return ExecutionResult(
+                    stdout=str(data.get("stdout", "")),
+                    stderr=str(data.get("stderr", "")),
+                    output=truncated_output,
+                    success=bool(data.get("success", True)),
+                    is_final_answer=bool(data.get("is_final_answer", False)),
+                    final_answer_value=data.get("final_answer_value"),
+                    truncated=was_truncated,
+                    execution_time_ms=float(
+                        data.get("execution_time_ms", 0.0)
+                    ),
+                    error=data.get("error"),
+                )
+
+            self._terminate_worker()
+            self._start_worker()
+            elapsed_ms = (time.monotonic() - exec_start) * 1000.0
+            return self._failure_result(
+                f"Unexpected IPC message from sandbox worker: {message!r}",
+                execution_time_ms=elapsed_ms,
+            )
+
+    def reset(self) -> None:
+        """Reset the worker execution namespace to a clean state."""
+        if (
+            self._worker_process is not None
+            and self._worker_process.is_alive()
+            and self._parent_conn is not None
+        ):
+            try:
+                _send_json(self._parent_conn, {"cmd": "RESET"})
+                if self._parent_conn.poll(2.0):
+                    resp = _recv_json(
+                        self._parent_conn, max_bytes=MAX_IPC_BYTES
+                    )
+                    if resp.get("status") == "OK":
+                        return
+            except Exception:
+                pass
+        self._start_worker()
+
+    def close(self) -> None:
+        """Cleanly shutdown worker process group and release IPC resources."""
+        if (
+            self._worker_process is not None
+            and self._worker_process.is_alive()
+            and self._parent_conn is not None
+        ):
+            try:
+                _send_json(self._parent_conn, {"cmd": "SHUTDOWN"})
+                # Wait briefly for worker to close pipe on clean exit
+                self._parent_conn.poll(0.5)
+            except Exception:
+                pass
+        self._terminate_worker()
+
+    def __enter__(self) -> SandboxRunner:
+        """Enable context manager usage."""
+        return self
+
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+        """Ensure worker teardown on context exit."""
+        self.close()
