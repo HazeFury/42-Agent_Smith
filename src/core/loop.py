@@ -8,7 +8,13 @@ prompt manager. It never creates them, so tests can replace them with fakes.
 import time
 from typing import Any, Protocol
 
-from src.core.exceptions import AgentSmithException, CodeExtractionError
+from src.core.exceptions import (
+    AgentSmithException,
+    CodeExtractionError,
+    MaxIterationsReachedError,
+    TaskDeadlineExceededError,
+    TokenLimitExceededError,
+)
 from src.core.extraction import CodeExtractor
 from src.core.logger import get_logger
 from src.core.prompt import PromptManager
@@ -19,21 +25,32 @@ logger = get_logger(__name__)
 
 STOP_SEQUENCES = ["<end_code>", "\nObservation:"]
 MIN_REMAINING_OUTPUT_TOKENS = 100
+# Floors, not allocations: below them an iteration cannot produce
+# anything, so it is not started. They are the only thing the deadline
+# gate needs, because the sandbox is handed the time that is actually
+# left when its turn comes, rather than a share reserved in advance.
+MIN_REMAINING_LLM_SECONDS = 5.0
+MIN_REMAINING_SANDBOX_SECONDS = 3.0
 # Deliberately low, so that the estimate of the input tokens is rather high.
 CHARS_PER_TOKEN = 3
 
 
 class LLMClient(Protocol):
+    current_request_attempts: int
+
     def generate(
         self,
         messages: list[dict[str, Any]],
         stop_sequences: list[str] | None = None,
-        max_tokens: int | None = None
+        max_tokens: int | None = None,
+        task_timeout: float | None = None
     ) -> LLMResponse: ...
 
 
 class Sandbox(Protocol):
-    def execute(self, code: str) -> ExecutionResult: ...
+    def execute(
+        self, code: str, remaining_task_seconds: float | None = None
+    ) -> ExecutionResult: ...
 
 
 def estimate_input_tokens(messages: list[dict[str, Any]]) -> int:
@@ -65,7 +82,10 @@ class AgentLoop:
         self.prompt_manager: PromptManager = prompt_manager
 
     def run(
-        self, task_id: str, benchmark: str, user_prompt: str
+        self, task_id: str,
+        benchmark: str,
+        user_prompt: str,
+        deadline: float | None = None
     ) -> SolutionOutput:
         """Iterate until final_answer() is called or a limit is reached.
 
@@ -77,6 +97,7 @@ class AgentLoop:
             task_id: MBPP task_id or SWE-bench instance_id.
             benchmark: "mbpp" or "swebench".
             user_prompt: Task statement.
+            deadline: deadline for the end of the task
 
         Returns:
             The solution and the metrics of every step. A handled failure
@@ -94,41 +115,63 @@ class AgentLoop:
         solution = ""
         success = False
         error: str | None = None
+        remaining_time: float | None = None
+        llm_timeout: float | None = None
+        min_remaining = (
+            MIN_REMAINING_LLM_SECONDS + MIN_REMAINING_SANDBOX_SECONDS)
 
         for iteration in range(1, self.agent_limits.max_iterations + 1):
+            if deadline is not None:
+                remaining_time = deadline - time.monotonic()
+                if remaining_time < min_remaining:
+                    error = str(TaskDeadlineExceededError(
+                        f"Time remaining is below the threshold limit "
+                        f"of {min_remaining} seconds."
+                    ))
+                    break
+                # Only the sandbox floor is withheld, so that the call
+                # cannot eat the whole budget and leave the execution
+                # that follows it with nothing.
+                llm_timeout = remaining_time - MIN_REMAINING_SANDBOX_SECONDS
             output_tokens_used = sum(step.output_tokens for step in steps)
             output_tokens_remaining = (
                 self.agent_limits.max_output_tokens - output_tokens_used)
             if output_tokens_remaining < MIN_REMAINING_OUTPUT_TOKENS:
-                error = (
+                error = str(TokenLimitExceededError(
                     f"number of output tokens is below the threshold limit "
                     f"of {MIN_REMAINING_OUTPUT_TOKENS}"
-                    )
+                    ))
                 break
 
             input_tokens_used = sum(step.input_tokens for step in steps)
             input_tokens_estimate = estimate_input_tokens(messages)
             if (input_tokens_used + input_tokens_estimate
                     > self.agent_limits.max_input_tokens):
-                error = (
+                error = str(TokenLimitExceededError(
                     f"Not enough input tokens left: {input_tokens_used} used, "
                     f"about {input_tokens_estimate} needed, limit "
                     f"{self.agent_limits.max_input_tokens}."
-                )
+                ))
                 break
-
-            total_requests += 1
 
             try:
                 response = self.llm.generate(
-                    messages, STOP_SEQUENCES, output_tokens_remaining
+                    messages,
+                    STOP_SEQUENCES,
+                    output_tokens_remaining,
+                    task_timeout=llm_timeout
                     )
             except AgentSmithException as err:
                 logger.error(f"LLM call failed at step {iteration}: {err}")
                 error = f"LLM call failed: {err}"
                 break
+            finally:
+                request_attempts = self.llm.current_request_attempts
+                total_requests += request_attempts
 
-            step, exec_result = self._run_step(iteration, response)
+            step, exec_result = self._run_step(
+                iteration, response, request_attempts, deadline
+            )
             steps.append(step)
 
             if exec_result is not None and exec_result.is_final_answer:
@@ -142,10 +185,10 @@ class AgentLoop:
                 {"role": "user", "content": step.sandbox_output}
             )
         else:
-            error = (
+            error = str(MaxIterationsReachedError(
                 f"Reached the maximum of {self.agent_limits.max_iterations} "
                 "iterations without a final answer."
-            )
+            ))
 
         return SolutionOutput(
             task_id=task_id,
@@ -163,9 +206,22 @@ class AgentLoop:
         )
 
     def _run_step(
-        self, iteration: int, llm_response: LLMResponse
+        self,
+        iteration: int,
+        llm_response: LLMResponse,
+        request_attempts: int,
+        deadline: float | None = None,
     ) -> tuple[StepMetrics, ExecutionResult | None]:
         """Extract the code of an LLM response and execute it.
+
+        Args:
+            iteration: 1-indexed step number.
+            llm_response: The response to extract the code from.
+            request_attempts: Attempts it took to obtain this response.
+            deadline: Deadline for the end of the task, narrowing this
+                execution. The time left is read here rather than passed
+                in by the caller, because only this point, once the LLM
+                has answered, knows how much of it is really left.
 
         Returns:
             The step metrics, whose ``sandbox_output`` is the observation
@@ -182,7 +238,12 @@ class AgentLoop:
             )
         else:
             code = extraction.code
-            exec_result = self.sandbox.execute(code)
+            remaining_task_seconds = (
+                deadline - time.monotonic() if deadline is not None else None
+            )
+            exec_result = self.sandbox.execute(
+                code, remaining_task_seconds=remaining_task_seconds
+            )
             if exec_result.is_final_answer:
                 # Nothing is sent back to the LLM: record the raw output.
                 observation = exec_result.output
@@ -201,5 +262,8 @@ class AgentLoop:
             llm_output=llm_response.text,
             sandbox_input=code,
             sandbox_output=observation,
+            # The public contract counts the retries, not the calls:
+            # 0 means the first attempt answered.
+            retries=max(request_attempts - 1, 0),
         )
         return step, exec_result

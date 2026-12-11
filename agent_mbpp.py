@@ -10,6 +10,7 @@ file. Logs are written to stderr.
 """
 
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
@@ -27,8 +28,8 @@ from src.core.shutdown import (
     exit_code_for,
     install_signal_handlers,
 )
-from src.llm.api_keys import load_api_keys
-from src.llm.openai_compatible import OpenAICompatibleClient
+from src.llm.providers import PROVIDERS_AND_MODELS_MBPP, build_clients
+from src.llm.retry import RetryingClient
 from src.models.models_public import (
     MBPPTaskInput,
     SandboxConfig,
@@ -38,15 +39,18 @@ from src.models.models_private import AgentLimits
 from src.sandbox import SandboxRunner
 
 TIME_LIMIT_SECONDS = 120
+# Ceiling on ONE LLM call, out of the 120 s of the task. Measured on
+# evaluations/: 87 calls, median 3.2 s, p99 19.9 s, slowest 20.7 s, so
+# 30 s is still ample for a healthy call. It only ever bites on a
+# silent provider, and it is what leaves room for three rotations
+# instead of one before the task deadline.
+LLM_CALL_TIMEOUT_SECONDS = 30.0
 # Covers startup (uv, imports) before T0 and the final write of the
 # solution: the grader kills the agent at TIME_LIMIT_SECONDS.
 SAFETY_MARGIN_SECONDS = 10.0
 MAX_ITERATIONS = 10
 MAX_INPUT_TOKENS = 6000
 MAX_OUTPUT_TOKENS = 1500
-MODEL_NAME_DEFAULT = "gemini-3.5-flash-lite"
-PROVIDER_URL_DEFAULT = "https://generativelanguage.googleapis.com/" \
-                       "v1beta/openai"
 
 
 def load_task(path: Path) -> MBPPTaskInput:
@@ -89,44 +93,61 @@ def build_task_prompt(task: MBPPTaskInput) -> str:
 
 
 def solve(
-    task: MBPPTaskInput, model_name: str, provider_url: str
+    task: MBPPTaskInput,
+    model_name: str | None,
+    provider_url: str | None,
+    deadline: float,
 ) -> SolutionOutput:
     """Run the agent loop on one task.
 
     A sandbox and an LLM client are created for this run and closed before
-    returning, even if the run fails. Only the first API key is used.
+    returning, even if the run fails.
+    One client per API key of every configured provider; failed calls
+    are retried, and the rotation falls back from one provider to the
+    next in the order of PROVIDERS_AND_MODELS_MBPP.
 
     Args:
         task: The task to solve.
         model_name: Model identifier, as expected by the provider.
-        provider_url: Base URL of an OpenAI-compatible API.
+            None keeps the model configured for each provider.
+        provider_url: Base URL of an OpenAI-compatible API. None uses
+            every configured provider, with fallback.
+        deadline: deadline for the end of a task.
 
     Returns:
         The solution and the metrics of every step. LLM failures and a
         missing final answer are reported in its ``error`` field.
 
     Raises:
-        AgentSmithException: If the provider is unknown or has no API key.
+        SystemExit: If no provider is usable, or if one is named that is
+            not a known host. Both are known before the sandbox starts
+            and before any call, so the run ends here rather than
+            spending its budget to report them later.
     """
     try:
-        api_key = load_api_keys(provider_url)[0]
+        llm_clients = build_clients(
+            provider_url,
+            model_name,
+            LLM_CALL_TIMEOUT_SECONDS,
+            PROVIDERS_AND_MODELS_MBPP,
+        )
     except AgentSmithException as err:
         sys.exit(str(err))
+    # max_execution_time_seconds keeps its prescribed default of 30 s: it
+    # is a safety ceiling on one execution, not a share of the task budget.
+    # The loop narrows each call with what the deadline really leaves.
     sandbox = SandboxRunner(config=SandboxConfig())
-    with sandbox:
-        llm_client = OpenAICompatibleClient(
-            model_name=model_name,
-            base_url=provider_url,
-            api_key=api_key)
-
-        try:
+    # Outside the sandbox block: the clients are built before it, so a
+    # sandbox that fails to start must not leak their connection pools.
+    try:
+        with sandbox:
             agent_loop = AgentLoop(
                 AgentLimits(
                     max_iterations=MAX_ITERATIONS,
                     max_input_tokens=MAX_INPUT_TOKENS,
-                    max_output_tokens=MAX_OUTPUT_TOKENS
+                    max_output_tokens=MAX_OUTPUT_TOKENS,
                     ),
-                llm_client, sandbox,
+                RetryingClient(llm_clients), sandbox,
                 CodeExtractor(),
                 PromptManager(),
                 )
@@ -134,13 +155,47 @@ def solve(
             completed_task = agent_loop.run(
                 task_id=str(task.task_id),
                 benchmark="mbpp",
-                user_prompt=build_task_prompt(task)
+                user_prompt=build_task_prompt(task),
+                deadline=deadline
                 )
 
             return completed_task
 
-        finally:
+    finally:
+        for llm_client in llm_clients:
             llm_client.close()
+
+
+def check_output_path(path: Path) -> None:
+    """Fail now if the solution could not be written later.
+
+    Called before the agent runs, because the solution is written only
+    once the task is over: an unusable path discovered at that point
+    costs the whole run and loses its result.
+
+    ``--output`` is a file named by the caller, as the moulinette reads
+    back the very path it passed, so a directory is refused instead of
+    being filled with a name of our own.
+
+    Args:
+        path: The ``--output`` path, a file to create or overwrite.
+
+    Raises:
+        SystemExit: If the path is a directory, or if its parent is
+            missing and cannot be created, or is not writable.
+    """
+    if path.is_dir():
+        sys.exit(
+            f"--output must be a file, not a directory: {path}\n"
+            f"Name the file, for instance "
+            f"{path / 'mbpp_solution.json'}."
+        )
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as err:
+        sys.exit(f"--output directory cannot be created: {err}")
+    if not os.access(path.parent, os.W_OK):
+        sys.exit(f"--output directory is not writable: {path.parent}")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -159,17 +214,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="agent_mbpp")
     parser.add_argument("--task-file", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    # Left out, every configured provider is used, each with its own
+    # model, and the fallback between them stays available. Either
+    # option pins the run to a single provider, for debugging and for
+    # measuring one model.
     parser.add_argument(
         "--model-name",
         type=str,
         required=False,
-        default=MODEL_NAME_DEFAULT
+        default=None,
+        help="use only this model, disabling the provider fallback"
         )
     parser.add_argument(
         "--provider-url",
         type=str,
         required=False,
-        default=PROVIDER_URL_DEFAULT
+        default=None,
+        help="use only this provider, disabling the provider fallback"
         )
     return parser.parse_args(argv)
 
@@ -185,8 +246,6 @@ def main() -> int:
     Raises:
         SystemExit: Raised by argparse on ``--help`` or invalid arguments.
     """
-    # TODO: le transmettre a AgentLoop.run() quand la boucle gerera le
-    # budget temps.
     time_start = time.monotonic()
     time_deadline = time_start + TIME_LIMIT_SECONDS - SAFETY_MARGIN_SECONDS
 
@@ -200,10 +259,12 @@ def main() -> int:
         args = parse_args()
         load_dotenv()
         task = load_task(args.task_file)
+        check_output_path(args.output)
         solution = solve(
             task=task,
             model_name=args.model_name,
-            provider_url=args.provider_url
+            provider_url=args.provider_url,
+            deadline=time_deadline
             )
         solution.to_file(args.output)
         time_remaining = time_deadline - time.monotonic()
