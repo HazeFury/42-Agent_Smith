@@ -90,13 +90,57 @@ def test_execution_timeout_and_worker_recovery() -> None:
         elapsed = time.perf_counter() - start
 
         assert result.success is False
-        assert "Execution hit the timeout" in (result.error or "")
+        assert "Execution hit the sandbox timeout" in (result.error or "")
         assert elapsed >= 1.0
 
-        # Verify that runner recovered and executes subsequent code cleanly
+        # Verify that runner recovered and executes subsequent code cleanly.
+        # The worker is respawned lazily, by this very call.
         recovery_result = runner.execute("print('Alive again!')")
         assert recovery_result.success is True
         assert "Alive again!" in recovery_result.stdout
+
+
+def test_task_deadline_cuts_an_execution_short() -> None:
+    """A caller deadline tighter than the ceiling bounds the call."""
+    config = SandboxConfig(max_execution_time_seconds=30)
+    with SandboxRunner(config) as runner:
+        start = time.perf_counter()
+        result = runner.execute(
+            "while True:\n    pass", remaining_task_seconds=1.0
+        )
+        elapsed = time.perf_counter() - start
+
+        assert result.success is False
+        assert 1.0 <= elapsed < 5.0
+        # The ceiling never fired, so the code is not what is blamed.
+        assert "task ran out of time" in (result.error or "")
+        assert "sandbox timeout" not in (result.error or "")
+
+
+def test_task_deadline_never_widens_the_ceiling() -> None:
+    """A generous caller deadline leaves the config ceiling in charge."""
+    config = SandboxConfig(max_execution_time_seconds=1)
+    with SandboxRunner(config) as runner:
+        start = time.perf_counter()
+        result = runner.execute(
+            "while True:\n    pass", remaining_task_seconds=60.0
+        )
+        elapsed = time.perf_counter() - start
+
+        assert result.success is False
+        assert 1.0 <= elapsed < 5.0
+        assert "Execution hit the sandbox timeout" in (result.error or "")
+
+
+def test_spent_task_deadline_still_returns_a_result() -> None:
+    """An exhausted budget yields a failure, never a negative poll."""
+    config = SandboxConfig(max_execution_time_seconds=30)
+    with SandboxRunner(config) as runner:
+        result = runner.execute(
+            "while True:\n    pass", remaining_task_seconds=0.0
+        )
+        assert result.success is False
+        assert "task ran out of time" in (result.error or "")
 
 
 def test_error_traceback_capture() -> None:

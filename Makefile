@@ -7,7 +7,10 @@ OUTPUT ?= solution.json
 ID ?= 2
 N ?= 10
 ARGS ?=
-MOULINETTE ?= ../moulinette/moulinette
+# The project root holding pyproject.toml, not the inner package: the
+# grader cd's here and `python -m` puts the current directory first on
+# sys.path, where moulinette/swebench/ shadows the installed swebench.
+MOULINETTE ?= ../moulinette
 EVAL_DIR = $(CURDIR)/evaluations
 TASK_FILE = $(EVAL_DIR)/task_$(ID).json
 SOLUTION_FILE = $(EVAL_DIR)/solution_$(ID).json

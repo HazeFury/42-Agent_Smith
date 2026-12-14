@@ -29,7 +29,10 @@ from src.models.models_private import ExecutionResult
 from src.models.models_public import SandboxConfig
 
 MAX_IPC_BYTES = 5 * 1024 * 1024
-WORKER_STARTUP_TIMEOUT_SECONDS = 10.0
+# A healthy spawn answers READY in well under a second. The ceiling only
+# ever bites on a pathological start, and it is paid out of the caller's
+# task budget, so it stays tight.
+WORKER_STARTUP_TIMEOUT_SECONDS = 5.0
 WORKER_TERMINATE_GRACE_SECONDS = 0.5
 
 
@@ -469,14 +472,30 @@ class SandboxRunner:
 
         return True
 
-    def execute(self, code: str) -> ExecutionResult:
+    def execute(
+        self, code: str, remaining_task_seconds: float | None = None
+    ) -> ExecutionResult:
         """Execute a Python code string inside persistent sandbox worker.
 
-        Tracks remaining sandbox timeout across RPC tool calls so that time
-        spent inside parent-side tools does not consume the sandbox budget.
+        Two clocks bound the call, and the tighter one wins at every turn
+        of the RPC dialogue.
+
+        ``execution_time_remaining`` is the config ceiling, and it is
+        charged only while the generated code runs: time spent in a
+        parent-side MCP tool is deliberately not subtracted from it, since
+        a tool action happens outside the sandbox and is not subject to
+        the sandbox timeout.
+
+        ``task_deadline`` is an instant, not a counter, so nothing can
+        suspend it. It is the caller's own deadline, and it is what keeps
+        a call bounded in wall-clock terms however long the tools take.
 
         Args:
             code: Python source code string to execute.
+            remaining_task_seconds: Wall-clock time the caller's task
+                still has. It narrows this call and never widens it: the
+                config ceiling always applies. ``None`` means the caller
+                imposes no deadline, and the ceiling alone bounds the call.
 
         Returns:
             ExecutionResult with stdout, stderr, execution time, and status.
@@ -487,8 +506,15 @@ class SandboxRunner:
         assert self._parent_conn is not None
 
         exec_start = time.monotonic()
-        timeout = float(self.config.max_execution_time_seconds)
-        remaining_timeout = timeout
+        max_execution_time_seconds = float(
+            self.config.max_execution_time_seconds
+        )
+        execution_time_remaining = max_execution_time_seconds
+        task_deadline = (
+            time.monotonic() + remaining_task_seconds
+            if remaining_task_seconds is not None
+            else None
+        )
 
         # Dispatch execution request to child process
         try:
@@ -500,19 +526,55 @@ class SandboxRunner:
             )
 
         while True:
+            poll_seconds = execution_time_remaining
+            if task_deadline is not None:
+                poll_seconds = min(
+                    poll_seconds, task_deadline - time.monotonic()
+                )
+
             wait_start = time.monotonic()
-            has_data = self._parent_conn.poll(max(0.0, remaining_timeout))
-            remaining_timeout -= time.monotonic() - wait_start
+            # 0.0 is not an error: it asks whether a result is already
+            # there before giving up on an exhausted budget.
+            has_data = self._parent_conn.poll(max(0.0, poll_seconds))
+            # Only the wait on the worker is charged. The time spent in a
+            # parent-side tool below is deliberately not subtracted, which
+            # is what keeps a tool action out of the sandbox timeout.
+            execution_time_remaining -= time.monotonic() - wait_start
 
             if not has_data:
-                # Execution timed out: terminate worker group and respawn
+                # Execution timed out: terminate the worker group.
                 self._terminate_worker()
-                self._start_worker()
+                # Measured before any respawn: the cost of spawning a fresh
+                # interpreter does not belong to the code's run time.
                 elapsed_ms = (time.monotonic() - exec_start) * 1000.0
+                # Which clock fired decides both what the caller, and
+                # the LLM reading this as an observation, should conclude,
+                # and whether a fresh worker is worth spawning now.
+                if execution_time_remaining <= 0.0:
+                    reason = (
+                        f"Execution hit the sandbox timeout "
+                        f"({max_execution_time_seconds}s) and was "
+                        "terminated."
+                    )
+                    # The task still has time, so another execute() is
+                    # likely: a warm worker spares it the spawn. A startup
+                    # failure must not mask the reason above, and the
+                    # guard at the top of execute() retries and surfaces
+                    # it.
+                    try:
+                        self._start_worker()
+                    except Exception:
+                        pass
+                else:
+                    reason = (
+                        "Execution was terminated because the task ran out "
+                        "of time, not because the code was too slow."
+                    )
+                    # No respawn: nothing more will run, and waiting for
+                    # READY here would overrun the deadline the caller is
+                    # about to check.
                 return self._failure_result(
-                    f"Execution hit the timeout ({timeout}s) "
-                    "and was terminated.",
-                    execution_time_ms=elapsed_ms,
+                    reason, execution_time_ms=elapsed_ms
                 )
 
             try:
@@ -539,7 +601,9 @@ class SandboxRunner:
 
             cmd = message.get("cmd")
             if cmd == "TOOL_CALL":
-                # Tool execution happens here while remaining_timeout is paused
+                # Tool execution happens here, outside the sandbox
+                # timeout: execution_time_remaining is not charged for it,
+                # while task_deadline keeps running.
                 if not self._handle_tool_call(message):
                     self._terminate_worker()
                     self._start_worker()
