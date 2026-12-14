@@ -22,13 +22,20 @@ import signal
 import time
 import traceback
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.core.exceptions import FinalAnswerSignal
-from src.models.models_private import ExecutionResult
+from src.core.logger import get_logger
+from src.models.models_private import ExecutionResult, MCPServerSpec
 from src.models.models_public import SandboxConfig
 
+if TYPE_CHECKING:
+    from src.mcp.client import MCPClient
+
+logger = get_logger(__name__)
+
 MAX_IPC_BYTES = 5 * 1024 * 1024
+DEFAULT_MCP_TIMEOUT_SECONDS = 30.0
 # A healthy spawn answers READY in well under a second. The ceiling only
 # ever bites on a pathological start, and it is paid out of the caller's
 # task budget, so it stays tight.
@@ -268,15 +275,69 @@ class SandboxRunner:
         self,
         config: SandboxConfig,
         tools_namespace: dict[str, Any] | None = None,
+        mcp_spec: MCPServerSpec | None = None,
+        mcp_timeout_seconds: float = DEFAULT_MCP_TIMEOUT_SECONDS,
     ) -> None:
-        """Initialize SandboxRunner and start persistent worker process."""
+        """Initialize SandboxRunner and start persistent worker process.
+
+        Args:
+            config: Sandbox limits.
+            tools_namespace: Parent-side tools callable from the sandbox.
+            mcp_spec: Optional MCP server whose tools, resources and
+                prompts are added to the sandbox.
+            mcp_timeout_seconds: Limit for connecting and for each MCP
+                request.
+
+        Raises:
+            MCPCommunicationError: If the MCP server cannot be reached.
+        """
         self.config = config
         self.tools_namespace = dict(tools_namespace) if tools_namespace else {}
         self._mp_context = multiprocessing.get_context("spawn")
         self._parent_conn: multiprocessing.connection.Connection | None = None
         self._worker_process: multiprocessing.process.BaseProcess | None = None
         self._worker_pgid: int | None = None
-        self._start_worker()
+        self._mcp_client: MCPClient | None = None
+        if mcp_spec is not None:
+            self._connect_mcp(mcp_spec, mcp_timeout_seconds)
+        try:
+            self._start_worker()
+        except BaseException:
+            self._close_mcp()
+            raise
+
+    def _connect_mcp(
+        self, spec: MCPServerSpec, timeout_seconds: float
+    ) -> None:
+        """Connect to the MCP server and add its functions to the namespace.
+
+        An MCP function never replaces final_answer nor a tool already given
+        in tools_namespace.
+        """
+        # Imported here: fastmcp is slow to import, and every spawned worker
+        # re-imports this module without needing it.
+        from src.mcp.bridge import build_tools_namespace
+        from src.mcp.client import MCPClient
+
+        client = MCPClient(spec, timeout_seconds)
+        client.connect()
+        try:
+            mcp_namespace = build_tools_namespace(client)
+        except BaseException:
+            client.close()
+            raise
+        self._mcp_client = client
+        for name, function in mcp_namespace.items():
+            if name == "final_answer" or name in self.tools_namespace:
+                logger.warning("MCP function %r ignored: name taken", name)
+                continue
+            self.tools_namespace[name] = function
+
+    def _close_mcp(self) -> None:
+        """Close the MCP client, if any. Never raises."""
+        if self._mcp_client is not None:
+            self._mcp_client.close()
+            self._mcp_client = None
 
     def _start_worker(self) -> None:
         """Start or restart persistent spawned worker and wait for READY."""
@@ -678,19 +739,22 @@ class SandboxRunner:
         self._start_worker()
 
     def close(self) -> None:
-        """Cleanly shutdown worker process group and release IPC resources."""
-        if (
-            self._worker_process is not None
-            and self._worker_process.is_alive()
-            and self._parent_conn is not None
-        ):
-            try:
-                _send_json(self._parent_conn, {"cmd": "SHUTDOWN"})
-                # Wait briefly for worker to close pipe on clean exit
-                self._parent_conn.poll(0.5)
-            except Exception:
-                pass
-        self._terminate_worker()
+        """Shut down the worker, then the MCP client (even after a crash)."""
+        try:
+            if (
+                self._worker_process is not None
+                and self._worker_process.is_alive()
+                and self._parent_conn is not None
+            ):
+                try:
+                    _send_json(self._parent_conn, {"cmd": "SHUTDOWN"})
+                    # Wait briefly for worker to close pipe on clean exit
+                    self._parent_conn.poll(0.5)
+                except Exception:
+                    pass
+            self._terminate_worker()
+        finally:
+            self._close_mcp()
 
     def __enter__(self) -> SandboxRunner:
         """Enable context manager usage."""
