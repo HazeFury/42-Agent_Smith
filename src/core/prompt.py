@@ -47,12 +47,31 @@ no extra examples.'''
 
 MAX_OBSERVATION_CHARS = 1000
 
+MANUAL_START = "=== FUNCTIONS MANUAL ==="
+MANUAL_END = "=== END OF FUNCTIONS MANUAL ==="
+
 
 class PromptManager:
-    # TODO: recevoir le manuel des outils MCP et les regles de la sandbox,
-    # et les integrer au prompt systeme.
+    """Build the messages sent to the LLM."""
+
+    # TODO: recevoir les regles de la sandbox et les integrer au prompt
+    # systeme.
+    def __init__(self, manual: str = "") -> None:
+        """Store the manual of the sandbox functions.
+
+        Args:
+            manual: Text from SandboxRunner.manual; empty for no manual.
+        """
+        self.manual = manual
+
     def build_system_prompt(self) -> str:
-        return SYSTEM_PROMPT
+        """Return the system prompt, followed by the manual if any."""
+        if not self.manual:
+            return SYSTEM_PROMPT
+        return (
+            f"{SYSTEM_PROMPT}\n\n{MANUAL_START}\n"
+            f"{self.manual}\n{MANUAL_END}"
+        )
 
     # TODO: verifier que les outils d'edition signalent les erreurs de
     # syntaxe et de lint dans leur sortie, comme l'exige le sujet.

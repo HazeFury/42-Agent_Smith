@@ -30,6 +30,8 @@ from src.models.models_private import ExecutionResult, MCPServerSpec
 from src.models.models_public import SandboxConfig
 
 if TYPE_CHECKING:
+    import mcp.types as mcp_types
+
     from src.mcp.client import MCPClient
 
 logger = get_logger(__name__)
@@ -298,6 +300,7 @@ class SandboxRunner:
         self._worker_process: multiprocessing.process.BaseProcess | None = None
         self._worker_pgid: int | None = None
         self._mcp_client: MCPClient | None = None
+        self._mcp_tools: list[mcp_types.Tool] | None = None
         if mcp_spec is not None:
             self._connect_mcp(mcp_spec, mcp_timeout_seconds)
         try:
@@ -323,6 +326,7 @@ class SandboxRunner:
         client.connect()
         try:
             mcp_namespace = build_tools_namespace(client)
+            self._mcp_tools = client.list_tools()
         except BaseException:
             client.close()
             raise
@@ -332,6 +336,18 @@ class SandboxRunner:
                 logger.warning("MCP function %r ignored: name taken", name)
                 continue
             self.tools_namespace[name] = function
+
+    @property
+    def manual(self) -> str:
+        """Text manual of the functions the LLM can call in the sandbox.
+
+        Generated from the tools of the connected MCP server; without a
+        server it only describes final_answer.
+        """
+        # Imported here for the same reason as in _connect_mcp.
+        from src.mcp.dynamic_manual import build_manual
+
+        return build_manual(self._mcp_tools)
 
     def _close_mcp(self) -> None:
         """Close the MCP client, if any. Never raises."""
