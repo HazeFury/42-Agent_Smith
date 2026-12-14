@@ -312,3 +312,26 @@ pytest tests/test_sandbox_core.py
 ```
 *(39 tests passés au total avec 100% de succès et conformité mypy / flake8)*.
 
+---
+
+```
+uv run python -c "
+from src.models.models_private import MCPServerSpec
+from src.models.models_public import SandboxConfig
+from src.sandbox.core import SandboxRunner
+if __name__ == '__main__':
+    spec = MCPServerSpec.from_stdio_command('python mcp_tools_mbpp.py')
+    with SandboxRunner(SandboxConfig(), mcp_spec=spec) as sb:
+        print(sb.execute(\"print(run_tests('def add(a, b):\\\\n    return a + b', ['assert add(1, 2) == 3']))\").stdout)
+"
+```
+
+
+uv run python -c "
+from src.mcp.client import MCPClient
+from src.models.models_private import MCPServerSpec
+from src.mcp.dynamic_manual import build_manual, estimate_tokens
+with MCPClient(MCPServerSpec.from_stdio_command('python tests/fixtures/fake_mcp_server.py'), 10) as c:
+    m = build_manual(c.list_tools())
+print(m); print('tokens:', estimate_tokens(m))
+"
