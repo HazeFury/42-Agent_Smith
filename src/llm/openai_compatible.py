@@ -76,6 +76,7 @@ class OpenAICompatibleClient:
         base_url: str,
         api_key: str,
         call_timeout_seconds: float = DEFAULT_CALL_TIMEOUT_SECONDS,
+        temperature: float | None = None,
     ) -> None:
         """Initialize the client with model identifier and credentials.
 
@@ -85,11 +86,14 @@ class OpenAICompatibleClient:
             api_key: Secret API token for authentication.
             call_timeout_seconds: call_timeout_seconds: Ceiling on one call,
             given to every client. It belongs to the benchmark.
+            temperature: Sampling temperature sent with every request.
+                None sends nothing, and the provider applies its own.
         """
         self.model_name = model_name
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.call_timeout_seconds = call_timeout_seconds
+        self.temperature = temperature
         # One request per ``generate``, no retry: the count never moves.
         # The attribute is there so that the agent loop can count the
         # requests of any client without knowing whether it retries.
@@ -147,6 +151,8 @@ class OpenAICompatibleClient:
             payload["stop"] = stop_sequences
         if max_tokens is not None and max_tokens > 0:
             payload["max_tokens"] = max_tokens
+        if self.temperature is not None:
+            payload["temperature"] = self.temperature
 
         start_time: float = time.monotonic()
         if task_timeout is None:

@@ -299,3 +299,15 @@ def test_cascade_is_walked_in_its_own_order(
     clients = build_clients(providers_and_models=cascade)
 
     assert [client.base_url for client in clients] == [GROQ, GEMINI]
+
+
+def test_temperature_reaches_every_client(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """The benchmark decides the temperature; the default leaves it out."""
+    monkeypatch.setenv("GEMINI_API_KEYS", "a,b")
+
+    with_zero = build_clients(temperature=0.0)
+    without = build_clients()
+
+    assert [client.temperature for client in with_zero] == [0.0, 0.0]
+    assert [client.temperature for client in without] == [None, None]

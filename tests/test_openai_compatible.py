@@ -1,5 +1,6 @@
 """Tests for the LLM client, without any network access."""
 
+import json
 from typing import Any, Callable
 
 import httpx
@@ -42,6 +43,31 @@ def test_call_waits_for_the_shortest_delay(
     assert seen[0] == dict.fromkeys(
         ("connect", "read", "write", "pool"), expected
     )
+
+
+@pytest.mark.parametrize(
+    "temperature, expected",
+    [(None, None), (0.0, 0.0), (0.7, 0.7)],
+)
+def test_temperature_is_sent_only_when_given(
+    temperature: float | None, expected: float | None
+) -> None:
+    sent: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json=REPLY)
+
+    client = OpenAICompatibleClient(
+        "model", "https://example.test", "key", temperature=temperature
+    )
+    client.close()
+    client._client = httpx.Client(transport=httpx.MockTransport(handler))
+    client.generate([{"role": "user", "content": "hi"}])
+    client.close()
+
+    assert sent[0].get("temperature") == expected
+    assert ("temperature" in sent[0]) is (temperature is not None)
 
 
 def generate_with(

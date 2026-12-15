@@ -141,6 +141,7 @@ def build_clients(
     providers_and_models: Sequence[ProviderAndModel] = (
         PROVIDERS_AND_MODELS_MBPP
     ),
+    temperature: float | None = None,
 ) -> list[OpenAICompatibleClient]:
     """Build one client per usable API key, in fallback order.
 
@@ -155,6 +156,8 @@ def build_clients(
             try another key, so the ceiling has to be small enough for
             several attempts to fit in the time the benchmark grants.
         providers_and_models: The cascade to walk, in fallback order.
+        temperature: Sampling temperature of every client. None leaves
+            the choice to each provider.
 
     Returns:
         One client per configured key. The keys of a provider stay
@@ -201,6 +204,7 @@ def build_clients(
                 base_url=provider.url,
                 api_key=key,
                 call_timeout_seconds=call_timeout_seconds,
+                temperature=temperature,
             )
             for key in keys
         ]
