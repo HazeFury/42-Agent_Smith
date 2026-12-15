@@ -5,21 +5,45 @@ Usage:
     uv run sandbox --mcp-stdio "python mcp_tools_mbpp.py" [config.json]
     uv run sandbox --mcp-server http://127.0.0.1:8000/mcp [config.json]
 
-For now main() only validates its inputs and reports what it understood
-on stderr; the interactive REPL comes in a later step. stdout is left
-untouched so that it stays clean.
+Without a task argument this is a REPL: each entry runs in the sandbox
+namespace, under the same limits as the agent, with final_answer and the
+MCP functions available. Like the Python REPL, the banner, the manual and
+the prompts go to stderr; stdout only carries the results (output of the
+code, repr of an expression, errors, submitted final answer).
 """
 
 import argparse
+import ast
+import codeop
 import json
+import signal
 import sys
+import traceback
 from pathlib import Path
 from typing import List, Optional
 
 from pydantic import ValidationError
 
+from src.core.exceptions import MCPCommunicationError
+from src.core.shutdown import install_signal_handlers
 from src.models.models_private import MCPServerSpec
 from src.models.models_public import SandboxConfig
+from src.sandbox.core import SandboxRunner
+
+PS1 = ">>> "
+PS2 = "... "
+EXIT_COMMANDS = frozenset({"exit", "exit()"})
+EXIT_CODE_INTERRUPTED = 130
+
+# Wraps the last expression of an entry: prints its repr unless it is
+# None, like the Python REPL. A lambda keeps it a single expression, so it
+# can replace the original in place (after a ';', across several lines)
+# without shifting the line numbers of a traceback.
+_DISPLAY_OPEN = (
+    "(lambda _repl_value: None if _repl_value is None "
+    "else print(repr(_repl_value)))("
+)
+_DISPLAY_CLOSE = ")"
 
 
 class CLIError(Exception):
@@ -157,16 +181,206 @@ def _describe_mcp(spec: Optional[MCPServerSpec]) -> str:
     return f"stdio command={spec.command!r} args={spec.args!r}"
 
 
+def _char_offset(source: str, lineno: int, byte_col: int) -> int:
+    """Convert an AST position into an index in the source string.
+
+    Args:
+        source: The parsed source.
+        lineno: 1-indexed line, as in ast nodes.
+        byte_col: UTF-8 byte offset in that line, as in ast nodes.
+
+    Returns:
+        The matching character index in source.
+    """
+    lines = source.split("\n")
+    start_of_line = sum(len(line) + 1 for line in lines[: lineno - 1])
+    prefix = lines[lineno - 1].encode("utf-8")[:byte_col]
+    return start_of_line + len(prefix.decode("utf-8"))
+
+
+def add_expression_display(source: str) -> str:
+    """Make the last statement print its value if it is an expression.
+
+    Only the text of that expression is wrapped; everything else, comments
+    included, is left as typed.
+
+    Args:
+        source: A complete REPL entry.
+
+    Returns:
+        The rewritten source, or source unchanged when it does not end
+        with an expression (or does not parse).
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return source
+    if not tree.body or not isinstance(tree.body[-1], ast.Expr):
+        return source
+    stmt = tree.body[-1]
+    if stmt.end_lineno is None or stmt.end_col_offset is None:
+        return source
+    start = _char_offset(source, stmt.lineno, stmt.col_offset)
+    end = _char_offset(source, stmt.end_lineno, stmt.end_col_offset)
+    return (
+        source[:start]
+        + _DISPLAY_OPEN
+        + source[start:end]
+        + _DISPLAY_CLOSE
+        + source[end:]
+    )
+
+
+def _read_line(prompt: str) -> str:
+    """Read one line of user input, showing prompt.
+
+    On a terminal input() gives line editing. Otherwise (piped input,
+    tests) the prompt goes to stderr so that stdout only holds results.
+
+    Args:
+        prompt: The prompt to show.
+
+    Returns:
+        The line, without its newline.
+
+    Raises:
+        EOFError: At the end of the input.
+        KeyboardInterrupt: On Ctrl+C.
+    """
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        return input(prompt)
+    sys.stderr.write(prompt)
+    sys.stderr.flush()
+    line = sys.stdin.readline()
+    if not line:
+        raise EOFError
+    return line.rstrip("\n")
+
+
+def _print_syntax_error(error: BaseException) -> None:
+    """Show a compile error of an entry, without any traceback."""
+    text = "".join(traceback.format_exception_only(type(error), error))
+    print(text, end="", flush=True)
+
+
+def run_entry(runner: SandboxRunner, source: str) -> None:
+    """Execute one complete entry and show its results on stdout.
+
+    Order: what the code printed, then the error if any, then the value
+    submitted to final_answer. What the code wrote to stderr goes to
+    stderr.
+
+    Args:
+        runner: The sandbox to run the entry in.
+        source: The entry, as typed.
+    """
+    result = runner.execute(add_expression_display(source))
+    if result.stdout:
+        sys.stdout.write(result.stdout)
+        sys.stdout.flush()
+    if result.stderr:
+        sys.stderr.write(result.stderr)
+        sys.stderr.flush()
+    if result.error:
+        print(result.error.rstrip("\n"), flush=True)
+    if result.is_final_answer:
+        print(f"final_answer: {result.final_answer_value}", flush=True)
+
+
+def run_repl(runner: SandboxRunner) -> int:
+    """Read, execute and show entries until exit or EOF.
+
+    An entry continues over several lines while codeop says it is
+    incomplete, as in the Python REPL (a block ends on an empty line).
+    Ctrl+C while typing drops the current entry and keeps the session.
+
+    Args:
+        runner: The sandbox to run the entries in.
+
+    Returns:
+        The exit code: 0.
+    """
+    buffer: List[str] = []
+    while True:
+        try:
+            line = _read_line(PS2 if buffer else PS1)
+        except EOFError:
+            print(file=sys.stderr)
+            if buffer:
+                _run_pending(runner, "\n".join(buffer))
+            return 0
+        except KeyboardInterrupt:
+            print("\nKeyboardInterrupt", file=sys.stderr)
+            buffer.clear()
+            continue
+
+        if not buffer:
+            if line.strip() in EXIT_COMMANDS:
+                return 0
+            if not line.strip():
+                continue
+        buffer.append(line)
+        source = "\n".join(buffer)
+        try:
+            code = codeop.compile_command(source, "<stdin>", "single")
+        except (SyntaxError, OverflowError, ValueError) as exc:
+            _print_syntax_error(exc)
+            buffer.clear()
+            continue
+        if code is None:
+            continue
+        buffer.clear()
+        run_entry(runner, source)
+
+
+def _run_pending(runner: SandboxRunner, source: str) -> None:
+    """Run an entry left open at EOF, if it is complete.
+
+    Piped input often ends a block without the closing empty line.
+
+    Args:
+        runner: The sandbox to run the entry in.
+        source: The pending lines.
+    """
+    try:
+        compile(source + "\n", "<stdin>", "single")
+    except (SyntaxError, OverflowError, ValueError) as exc:
+        _print_syntax_error(exc)
+        return
+    run_entry(runner, source)
+
+
+def _print_banner(
+    runner: SandboxRunner, spec: Optional[MCPServerSpec]
+) -> None:
+    """Show the banner and the manual of the available functions."""
+    version = sys.version.split()[0]
+    print(
+        f"Agent Smith sandbox (Python {version}), "
+        f"MCP server: {_describe_mcp(spec)}\n"
+        "Type 'exit' or press Ctrl+D to quit.\n",
+        file=sys.stderr,
+    )
+    print(runner.manual, file=sys.stderr)
+    print(file=sys.stderr, flush=True)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     """Run the sandbox CLI.
+
+    Only SIGTERM is turned into a clean shutdown: SIGINT must stay a
+    KeyboardInterrupt so that Ctrl+C can drop the line being typed.
 
     Args:
         argv: Arguments without the program name (default: sys.argv[1:]).
 
     Returns:
-        The process exit code: 0 on success, 1 on invalid input.
-        argparse itself exits with 2 on a usage error.
+        The process exit code: 0 on a normal exit, 1 on invalid input or
+        when the sandbox or the MCP server cannot be started, 130 on
+        Ctrl+C during an execution. argparse itself exits with 2 on a
+        usage error.
     """
+    install_signal_handlers((signal.SIGTERM,))
     args = build_parser().parse_args(argv)
     try:
         config = load_config(args.config)
@@ -175,11 +389,28 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"sandbox: error: {exc}", file=sys.stderr)
         return 1
 
-    source = args.config if args.config is not None else "<defaults>"
-    print(f"sandbox: config ({source}):", file=sys.stderr)
-    print(config.model_dump_json(indent=2), file=sys.stderr)
-    print(f"sandbox: MCP server: {_describe_mcp(mcp_spec)}", file=sys.stderr)
-    return 0
+    try:
+        runner = SandboxRunner(config, mcp_spec=mcp_spec)
+    except MCPCommunicationError as exc:
+        print(
+            f"sandbox: error: {exc.message} ({_describe_mcp(mcp_spec)})",
+            file=sys.stderr,
+        )
+        return 1
+    except (OSError, RuntimeError) as exc:
+        print(f"sandbox: error: cannot start the sandbox: {exc}",
+              file=sys.stderr)
+        return 1
+
+    with runner:
+        _print_banner(runner, mcp_spec)
+        try:
+            return run_repl(runner)
+        except KeyboardInterrupt:
+            # Ctrl+C during an execution: the worker is in the middle of
+            # a request, so the session cannot go on safely.
+            print("\nKeyboardInterrupt: sandbox stopped", file=sys.stderr)
+            return EXIT_CODE_INTERRUPTED
 
 
 if __name__ == "__main__":
