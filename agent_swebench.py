@@ -19,8 +19,12 @@ def main() -> int:
     # doivent avoir lieu APRES T0, sinon leurs ~100 ms echappent a la
     # mesure. Les remonter en tete de fichier faussera le budget et
     # declenchera un E402. Ne pas les deplacer.
+    from dotenv import load_dotenv
+
+    from src.core.agent_cli import check_output_path, load_task, parse_args
     from src.core.exceptions import AgentSmithException
     from src.core.logger import get_logger
+    from src.models.models_public import SWEBenchTaskInput
     from src.core.shutdown import (
         ShutdownRequested,
         exit_code_for,
@@ -35,18 +39,19 @@ def main() -> int:
     logger = get_logger(__name__)
 
     try:
-        #         Parser les arguments CLI (via argparse) :
-        # --task-file <chemin>
-        # --output <chemin> (destination de solution.json)
-        # --model-name <nom>
-        # --provider-url <url>
-        # Charger la tâche SWEBenchTaskInput
-        # Appeler l'agent correspondant SWEBenchAgent en lui transmettant T0
-        #  et sauvegarder le SolutionOutput dans le fichier demandé.
-        # TODO: demarrer le conteneur dans un `with` (ou try/finally)
-        # pour qu'il soit arrete dans tous les cas.
+        args = parse_args("agent_swebench")
+        load_dotenv()
+        task = load_task(args.task_file, SWEBenchTaskInput)
+        check_output_path(args.output)
+        logger.info(f"Task loaded: {task.instance_id} ({task.docker_image})")
 
-        logger.info("agent_swebench launched!")
+        # A ecrire : solve() n'existe pas encore.
+        # solution = solve(
+        #     task=task,
+        #     model_name=args.model_name,
+        #     provider_url=args.provider_url,
+        #     deadline=time_deadline,
+        # )
         return 0
 
     except ShutdownRequested as stop:
