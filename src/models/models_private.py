@@ -50,6 +50,8 @@ class LLMResponse(BaseModel):
 
 
 class CodeExtractionResult(BaseModel):
+    """Pydantic model representing the code extracted from the LLM response."""
+
     code: str = Field(..., description="Code to execute")
     source_format: Literal["markdown", "xml", "json", "react"] = Field(
         ..., description="Detected format of the LLM response"
@@ -96,6 +98,35 @@ class CodeExtractionResult(BaseModel):
                 "the observation."
             )
         return "\n".join(messages)
+
+
+class CommandResult(BaseModel):
+    """Result of one external command run on the host via subprocess.
+
+    Used by the SWE-bench tools for bash, docker and git commands.
+    """
+
+    stdout: str = Field(
+        default="",
+        description="Standard output of the command",
+    )
+    stderr: str = Field(
+        default="",
+        description="Standard error of the command",
+    )
+    exit_code: int = Field(
+        default=0,
+        description="Exit status; 0 means success",
+    )
+    timed_out: bool = Field(
+        default=False,
+        description="Whether the command was killed for exceeding its time",
+    )
+
+    @property
+    def success(self) -> bool:
+        """True when the command finished successfully."""
+        return self.exit_code == 0 and not self.timed_out
 
 
 class ExecutionResult(BaseModel):
