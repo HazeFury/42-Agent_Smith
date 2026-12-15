@@ -16,6 +16,9 @@ dependencies = [
     "python-dotenv>=1.2.4",
 ]
 
+[project.scripts]
+sandbox = "src.sandbox.cli:main"
+
 [dependency-groups]
 dev = [
     "flake8>=7.3.0",
