@@ -70,6 +70,7 @@ def keep_sandbox_frames(text: str) -> str:
                 break
     return "".join(kept)
 
+
 MANUAL_START = "=== FUNCTIONS MANUAL ==="
 MANUAL_END = "=== END OF FUNCTIONS MANUAL ==="
 
