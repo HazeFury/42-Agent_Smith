@@ -70,16 +70,31 @@ def keep_sandbox_frames(text: str) -> str:
                 break
     return "".join(kept)
 
+MANUAL_START = "=== FUNCTIONS MANUAL ==="
+MANUAL_END = "=== END OF FUNCTIONS MANUAL ==="
+
 
 class PromptManager:
-    def __init__(self, tools_manual: str = "") -> None:
-        self.tools_manual = tools_manual
+    """Build the messages sent to the LLM."""
 
-    # TODO: integrer aussi les regles de la sandbox.
+    # TODO: recevoir les regles de la sandbox et les integrer au prompt
+    # systeme.
+    def __init__(self, manual: str = "") -> None:
+        """Store the manual of the sandbox functions.
+
+        Args:
+            manual: Text from SandboxRunner.manual; empty for no manual.
+        """
+        self.manual = manual
+
     def build_system_prompt(self) -> str:
-        if not self.tools_manual:
+        """Return the system prompt, followed by the manual if any."""
+        if not self.manual:
             return SYSTEM_PROMPT
-        return f"{SYSTEM_PROMPT}\n\n{self.tools_manual}"
+        return (
+            f"{SYSTEM_PROMPT}\n\n{MANUAL_START}\n"
+            f"{self.manual}\n{MANUAL_END}"
+        )
 
     # TODO: verifier que les outils d'edition signalent les erreurs de
     # syntaxe et de lint dans leur sortie, comme l'exige le sujet.
