@@ -13,18 +13,15 @@ import argparse
 import os
 import sys
 import time
-from functools import partial
 from pathlib import Path
 
 from dotenv import load_dotenv
 from pydantic import ValidationError
 
-from mbpp_tools import RUN_TESTS_SCHEMA, run_tests
 from src.core.exceptions import AgentSmithException, TaskValidationError
 from src.core.extraction import CodeExtractor
 from src.core.logger import get_logger
 from src.core.loop import AgentLoop
-from src.core.manual import format_manual
 from src.core.prompt import PromptManager
 from src.core.shutdown import (
     ShutdownRequested,
@@ -38,7 +35,7 @@ from src.models.models_public import (
     SandboxConfig,
     SolutionOutput,
 )
-from src.models.models_private import AgentLimits
+from src.models.models_private import AgentLimits, MCPServerSpec
 from src.sandbox import SandboxRunner
 
 TIME_LIMIT_SECONDS = 120
@@ -54,6 +51,10 @@ SAFETY_MARGIN_SECONDS = 10.0
 MAX_ITERATIONS = 10
 MAX_INPUT_TOKENS = 6000
 MAX_OUTPUT_TOKENS = 1500
+MCP_SERVER_SCRIPT = Path(__file__).parent / "mcp_tools_mbpp.py"
+# One run_tests is at worst a code run and a test, 10 s each: past 20 s
+# the request is cut, instead of waiting for the 30 s default.
+MCP_TIMEOUT_SECONDS = 20.0
 # Sent in the user prompt: everything here is specific to MBPP.
 MBPP_INSTRUCTIONS = '''Store your solution in a string, check it with \
 run_tests against ALL the given tests, print the result, and submit only on \
@@ -169,14 +170,14 @@ def solve(
         )
     except AgentSmithException as err:
         sys.exit(str(err))
-    # max_execution_time_seconds keeps its prescribed default of 30 s: it
-    # is a safety ceiling on one execution, not a share of the task budget.
-    # The loop narrows each call with what the deadline really leaves.
     sandbox = SandboxRunner(
         config=SandboxConfig(),
-        tools_namespace={
-            "run_tests": partial(run_tests, deadline=deadline)
-        },
+        mcp_spec=MCPServerSpec(
+            command=sys.executable,
+            args=[str(MCP_SERVER_SCRIPT)],
+            cwd=str(MCP_SERVER_SCRIPT.parent),
+        ),
+        mcp_timeout_seconds=MCP_TIMEOUT_SECONDS,
     )
     # Outside the sandbox block: the clients are built before it, so a
     # sandbox that fails to start must not leak their connection pools.
@@ -190,7 +191,7 @@ def solve(
                     ),
                 RetryingClient(llm_clients), sandbox,
                 CodeExtractor(),
-                PromptManager(format_manual([RUN_TESTS_SCHEMA])),
+                PromptManager(sandbox.manual),
                 )
 
             completed_task = agent_loop.run(
