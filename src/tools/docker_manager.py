@@ -142,6 +142,33 @@ class DockerManager:
         self.image = image
         self.container_name = f"agent_smith_{instance_id}_{os.getpid()}"
         self._started = False
+        # False for a manager that only uses a container it did not create:
+        # stop() must then leave that container alone.
+        self._owns_container = True
+
+    @classmethod
+    def use_existing_container(cls, container_name: str) -> DockerManager:
+        """Use a container that another process started, without owning it.
+
+        The MCP server is a separate process: it did not create the
+        container, but its tools must run commands in it. The returned
+        manager can exec(), and its stop() does nothing, so that only the
+        process that started the container removes it.
+
+        No check is made that the container exists: a missing or stopped
+        container shows up as the error of the first exec().
+
+        Args:
+            container_name: Name of a running container.
+
+        Returns:
+            A started manager that does not own the container.
+        """
+        manager = cls(image="")
+        manager.container_name = container_name
+        manager._started = True
+        manager._owns_container = False
+        return manager
 
     def ensure_image(self) -> None:
         """Pull the image unless it is already on this machine.
@@ -180,22 +207,32 @@ class DockerManager:
         if self._started:
             return
         self.ensure_image()
-        result = run_docker_command(
-            [
-                "run",
-                "--detach",
-                "--name", self.container_name,
-                self.image,
-                "tail", "-f", "/dev/null",
-            ],
-            timeout=DEFAULT_DOCKER_TIMEOUT_SECONDS,
-        )
+        # From here the daemon may create the container at any moment, so
+        # stop() must be allowed to remove it. A ``with`` statement never
+        # calls __exit__ when __enter__ fails: if a signal interrupts
+        # ``docker run``, only this method can clean up.
+        self._started = True
+        try:
+            result = run_docker_command(
+                [
+                    "run",
+                    "--detach",
+                    "--name", self.container_name,
+                    self.image,
+                    "tail", "-f", "/dev/null",
+                ],
+                timeout=DEFAULT_DOCKER_TIMEOUT_SECONDS,
+            )
+        except BaseException:
+            self.stop()
+            raise
         if not result.success:
+            # A failed `docker run` can leave a created, unstarted container.
+            self.stop()
             raise DockerError(
                 f"Container {self.container_name} could not be started: "
                 f"{result.stderr.strip()}"
             )
-        self._started = True
         logger.info(f"Container started: {self.container_name}")
 
     def stop(self) -> None:
@@ -205,11 +242,14 @@ class DockerManager:
         error that brought us here by one about the cleanup itself. A
         failure is logged, with the command to run by hand.
         """
-        if not self._started:
+        if not self._started or not self._owns_container:
             return
         result = run_docker_command(["rm", "--force", self.container_name])
         if result.success:
             logger.info(f"Container removed: {self.container_name}")
+        elif "No such container" in result.stderr:
+            # Interrupted before the daemon created it: nothing to remove.
+            logger.info(f"No container to remove: {self.container_name}")
         else:
             logger.error(
                 f"Could not remove container {self.container_name}: "

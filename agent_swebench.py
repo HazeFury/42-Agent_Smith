@@ -30,6 +30,7 @@ def main() -> int:
         exit_code_for,
         install_signal_handlers,
     )
+    from src.tools.docker_manager import DockerManager
 
     # Arret propre, AVANT de demarrer le conteneur : le killpg de la
     # moulinette n'atteint pas un conteneur Docker, gere par le demon.
@@ -45,14 +46,18 @@ def main() -> int:
         check_output_path(args.output)
         logger.info(f"Task loaded: {task.instance_id} ({task.docker_image})")
 
-        # A ecrire : solve() n'existe pas encore.
-        # solution = solve(
-        #     task=task,
-        #     model_name=args.model_name,
-        #     provider_url=args.provider_url,
-        #     deadline=time_deadline,
-        # )
-        return 0
+        # Le conteneur est supprime a la sortie du with, quelle qu'en soit
+        # la raison (fin normale, erreur, SIGTERM converti en exception).
+        with DockerManager(task.docker_image, task.instance_id) as docker:
+            logger.info(f"Container ready: {docker.container_name}")
+
+            # solution = solve(
+            #     task=task,
+            #     model_name=args.model_name,
+            #     provider_url=args.provider_url,
+            #     deadline=time_deadline,
+            # )
+            return 0
 
     except ShutdownRequested as stop:
         logger.warning(f"Shutting down: {stop}")
