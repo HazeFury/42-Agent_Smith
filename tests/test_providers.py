@@ -64,8 +64,8 @@ def test_the_fallback_provider_comes_after_every_primary_key(
         GEMINI,
         GEMINI,
         NVIDIA,
-        GROQ,
         MISTRAL,
+        GROQ,
     ]
     assert clients[2].model_name == "poolside/laguna-xs-2.1"
 
@@ -100,7 +100,7 @@ def test_keys_alone_are_enough_for_every_default(
 
     clients = built()
 
-    assert [client.base_url for client in clients] == [NVIDIA, GROQ, MISTRAL]
+    assert [client.base_url for client in clients] == [NVIDIA, MISTRAL, GROQ]
     assert all(client.model_name for client in clients)
 
 
