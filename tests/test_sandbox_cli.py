@@ -1,0 +1,209 @@
+"""Tests of the interactive sandbox CLI ('uv run sandbox').
+
+main() is driven with a simulated stdin; stdout must only hold results.
+"""
+
+import io
+from typing import List
+
+import pytest
+
+from src.sandbox import cli
+
+
+@pytest.fixture(autouse=True)
+def _no_signal_handlers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep main() from changing the SIGTERM handler of the test run."""
+    monkeypatch.setattr(cli, "install_signal_handlers", lambda *_: None)
+
+
+def run_cli(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    stdin_text: str,
+    argv: List[str] | None = None,
+) -> tuple[int, str, str]:
+    """Run main() on stdin_text and return (exit code, stdout, stderr)."""
+    monkeypatch.setattr("sys.stdin", io.StringIO(stdin_text))
+    code = cli.main(argv if argv is not None else [])
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+# --- REPL sessions ----------------------------------------------------------
+
+
+def test_expression_value_is_displayed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, err = run_cli(monkeypatch, capsys, "1 + 2\n'a'\nNone\n")
+    assert code == 0
+    assert out == "3\n'a'\n"
+    assert ">>> " in err
+
+
+def test_state_persists_between_entries(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, _ = run_cli(monkeypatch, capsys, "x = 21\nx * 2\n")
+    assert code == 0
+    assert out == "42\n"
+
+
+def test_multiline_block_runs_after_empty_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    session = "def f(n):\n    return n + 1\n\nf(1)\n"
+    code, out, err = run_cli(monkeypatch, capsys, session)
+    assert code == 0
+    assert out == "2\n"
+    assert "... " in err
+
+
+def test_exit_command_stops_the_session(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, _ = run_cli(monkeypatch, capsys, "exit\nprint('after')\n")
+    assert code == 0
+    assert out == ""
+
+
+def test_eof_stops_the_session(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, _ = run_cli(monkeypatch, capsys, "")
+    assert code == 0
+    assert out == ""
+
+
+def test_block_left_open_at_eof_still_runs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, _ = run_cli(monkeypatch, capsys, "if True:\n    print(5)")
+    assert code == 0
+    assert out == "5\n"
+
+
+def test_syntax_error_is_shown_and_not_executed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    session = "x = 1\nx = = 2\nx\n"
+    code, out, _ = run_cli(monkeypatch, capsys, session)
+    assert code == 0
+    assert "SyntaxError" in out
+    assert "Traceback" not in out
+    assert out.endswith("1\n")
+
+
+def test_stdout_then_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, _ = run_cli(monkeypatch, capsys, "print('before'); 1 / 0\n")
+    assert code == 0
+    assert out.startswith("before\n")
+    assert "ZeroDivisionError" in out
+
+
+def test_final_answer_value_is_displayed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, _ = run_cli(monkeypatch, capsys, "final_answer('done')\n")
+    assert code == 0
+    assert out == "final_answer: done\n"
+
+
+def test_banner_and_manual_go_to_stderr(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, out, err = run_cli(monkeypatch, capsys, "")
+    assert "final_answer" in err
+    assert "exit" in err
+    assert out == ""
+
+
+class _InterruptedStdin:
+    """Stdin whose first readline() behaves like a Ctrl+C."""
+
+    def __init__(self, text: str) -> None:
+        self._lines = io.StringIO(text)
+        self._interrupted = False
+
+    def isatty(self) -> bool:
+        return False
+
+    def readline(self) -> str:
+        if not self._interrupted:
+            self._interrupted = True
+            raise KeyboardInterrupt
+        return self._lines.readline()
+
+
+def test_ctrl_c_while_typing_drops_the_entry(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("sys.stdin", _InterruptedStdin("40 + 2\n"))
+    code = cli.main([])
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.out == "42\n"
+    assert "KeyboardInterrupt" in captured.err
+
+
+def test_unreachable_mcp_server_fails_cleanly(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, err = run_cli(
+        monkeypatch,
+        capsys,
+        "",
+        ["--mcp-stdio", "no_such_command_for_sandbox_cli_test"],
+    )
+    assert code == 1
+    assert out == ""
+    assert "sandbox: error:" in err
+    assert "no_such_command_for_sandbox_cli_test" in err
+    assert "Traceback" not in err
+
+
+# --- add_expression_display ------------------------------------------------
+
+
+def _wrapped(expression: str) -> str:
+    return cli._DISPLAY_OPEN + expression + cli._DISPLAY_CLOSE
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        ("x = 1", "x = 1"),
+        ("", ""),
+        ("1 + 2", _wrapped("1 + 2")),
+        ("(1)", _wrapped("(1)")),
+        ("a = 1; a", "a = 1; " + _wrapped("a")),
+        ("x  # comment", _wrapped("x") + "  # comment"),
+        ("'é' + 'à'", _wrapped("'é' + 'à'")),
+        ("f(\n    1,\n)", _wrapped("f(\n    1,\n)")),
+        ("def f():\n    return 1", "def f():\n    return 1"),
+    ],
+)
+def test_add_expression_display(source: str, expected: str) -> None:
+    assert cli.add_expression_display(source) == expected
+
+
+def test_add_expression_display_keeps_line_numbers() -> None:
+    source = "x = 1\ny = 2\nx +\\\n  y"
+    rewritten = cli.add_expression_display(source)
+    assert rewritten.count("\n") == source.count("\n")
+    assert rewritten.splitlines()[:2] == ["x = 1", "y = 2"]
+
+
+def test_display_prints_repr_only_when_not_none() -> None:
+    printed: List[str] = []
+
+    def fake_print(*values: object) -> None:
+        printed.append(" ".join(str(v) for v in values))
+
+    namespace = {"print": fake_print}
+    for source in ("None", "'s'", "[1]"):
+        exec(cli.add_expression_display(source), namespace)
+    assert printed == ["'s'", "[1]"]

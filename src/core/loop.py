@@ -25,6 +25,10 @@ logger = get_logger(__name__)
 
 STOP_SEQUENCES = ["<end_code>", "\nObservation:"]
 MIN_REMAINING_OUTPUT_TOKENS = 100
+# A provider may bill more than the max_tokens it was given: 8 to 75 more
+# were measured on Gemini, and the benchmark fails any task above its
+# limit. This much of the output budget is never asked for.
+OUTPUT_TOKENS_SAFETY_MARGIN = 100
 # Floors, not allocations: below them an iteration cannot produce
 # anything, so it is not started. They are the only thing the deadline
 # gate needs, because the sandbox is handed the time that is actually
@@ -135,11 +139,13 @@ class AgentLoop:
                 llm_timeout = remaining_time - MIN_REMAINING_SANDBOX_SECONDS
             output_tokens_used = sum(step.output_tokens for step in steps)
             output_tokens_remaining = (
-                self.agent_limits.max_output_tokens - output_tokens_used)
+                self.agent_limits.max_output_tokens - output_tokens_used
+                - OUTPUT_TOKENS_SAFETY_MARGIN)
             if output_tokens_remaining < MIN_REMAINING_OUTPUT_TOKENS:
                 error = str(TokenLimitExceededError(
                     f"number of output tokens is below the threshold limit "
-                    f"of {MIN_REMAINING_OUTPUT_TOKENS}"
+                    f"of {MIN_REMAINING_OUTPUT_TOKENS}, after keeping "
+                    f"{OUTPUT_TOKENS_SAFETY_MARGIN} in reserve"
                     ))
                 break
 
