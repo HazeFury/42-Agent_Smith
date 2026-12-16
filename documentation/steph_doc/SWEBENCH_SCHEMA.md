@@ -43,53 +43,10 @@ limitée), que le sujet impose de toute façon dans les deux cas.
 
 ## Schéma
 
-Les flèches numérotées suivent le trajet d'un appel d'outil.
+![Architecture SWE-bench : les trois zones et le trajet d'un appel d'outil](swebench_architecture.svg)
 
-```
-                         ┌──────────────────────────┐
-                         │ API DU LLM (Internet)    │
-                         └─────────────▲────────────┘
-                                       │ ① prompt  ⇄  code Python
- ══ ZONE 1 : TON PROGRAMME  (tout ce bloc meurt si la moulinette le tue) ══════
-                                       │
-   PROGRAMME PRINCIPAL                 │
-   ┌────────────────────┐              │
-   │ Boucle de l'agent  │◄─────────────┘
-   └─────────┬──────────┘                  ┌──────────────────────┐
-             │ ② code à exécuter           │ DockerManager        │
-             ▼                             │ (la télécommande)    │
-   ┌────────────────────┐                  │ • début : run        │
-   │ SANDBOX (worker)   │                  │ • fin   : rm         │
-   │ code du LLM,       │                  └──────────┬───────────┘
-   │ restreint          │                             │
-   └─────────┬──────────┘                             │
-             │ ③ read_file(...), run_command(...)     │
-             │    via le client MCP                   │
-             ▼                                        │
-   ┌────────────────────┐                             │
-   │ SERVEUR MCP        │  (processus séparé)         │
-   │ les outils         │                             │
-   └─────────┬──────────┘                             │
-             │ ④ docker exec                          │ docker run / rm
-             ▼                                        ▼
- ══ ZONE 2 : CLIENT DOCKER = le programme `docker`  → il TRANSMET seulement ══
-                                       │
-                                       │ ⑤ l'ordre est envoyé au démon
-                                       ▼
- ══ ZONE 3 : DÉMON DOCKER (service système)  → il EXÉCUTE ; survit à ton programme
-                                       │
-                                       ▼
-                         ┌──────────────────────────┐
-                         │ CONTENEUR  (affecté)     │
-                         │ repo + environnement     │
-                         │ run  → créé              │
-                         │ exec → travaille dedans  │
-                         │ rm   → supprimé          │
-                         └──────────────────────────┘
-
- Le résultat remonte par le même chemin : conteneur → démon → client Docker
- → serveur MCP → sandbox → boucle de l'agent → LLM.
-```
+Les flèches numérotées suivent le trajet d'un appel d'outil, de la boucle de
+l'agent jusqu'au dépôt, puis le retour en pointillés.
 
 ## Qui possède quoi
 
@@ -109,3 +66,197 @@ Les flèches numérotées suivent le trajet d'un appel d'outil.
 3. **Le conteneur est hors de la zone 1** : si le programme est tué, il
    survit. C'est pourquoi `DockerManager.stop()` doit s'exécuter dans un
    `finally` avant la fin (le sujet exige ce nettoyage, section V.4 et VI.1).
+
+
+## Le trajet complet, raconté
+
+Le récit suit une tâche réelle, `sympy__sympy-13480`, de bout en bout. Les
+chiffres cités sont ceux mesurés sur cette tâche.
+
+### Avant le premier mot : la mise en place
+
+La moulinette lance le programme et déclenche son chronomètre : **900
+secondes**, pas une de plus. Tout ce qui suit est prélevé sur ce budget, y
+compris le démarrage de l'interpréteur Python — c'est pourquoi
+`agent_swebench.py` relève `T0` avant même d'importer le projet.
+
+Le programme lit `task.json` et y trouve l'issue GitHub, le nom d'une image
+Docker et un script d'évaluation. Il installe ses gestionnaires de signaux :
+à partir de maintenant, un `SIGTERM` de la moulinette deviendra une exception
+Python, et non une mort sèche — c'est la seule façon de garantir que le
+conteneur sera supprimé.
+
+Puis `DockerManager.start()` entre en scène. Il vérifie que l'image est sur
+le disque, et démarre un conteneur nommé `agent_smith_sympy__sympy-13480_<pid>`
+avec `tail -f /dev/null`, une commande qui ne fait rien mais ne se termine
+jamais : c'est elle qui maintient le conteneur allumé. Opération mesurée à
+**0,2 seconde** quand l'image est déjà là — et à plusieurs minutes si elle
+manque, ce qui condamnerait presque sûrement la tâche.
+
+Le serveur MCP démarre à son tour dans son propre processus, la sandbox lance
+son worker, et le manuel des outils est généré à partir des schémas que le
+serveur MCP déclare. L'agent est prêt. Il n'a encore rien dit au modèle.
+
+### Le premier envoi
+
+La boucle construit deux messages. Le premier est le prompt système : les
+règles du jeu, le manuel des outils, le format de réponse attendu
+(`Thought`, puis un unique bloc de code). Le second est l'énoncé — ici, une
+issue de 430 caractères qui rapporte un `NameError: name 'cotm' is not
+defined` à la ligne 590 d'un fichier de sympy.
+
+Environ mille jetons partent vers l'API. Le compteur d'itérations passe à 1 ;
+il en reste 29.
+
+### Tour 1 — chercher
+
+Le modèle répond deux phrases de réflexion, puis du code Python :
+
+```python
+print(search_code("cotm", "*.py"))
+```
+
+Ce code n'est pas exécuté là où il a été écrit. L'extracteur le sort de la
+réponse, la boucle le remet à la sandbox, qui le fait tourner dans son worker
+isolé. Quand le worker rencontre `search_code`, il n'exécute rien lui-même :
+il envoie un message JSON au processus parent, qui le relaie au serveur MCP,
+qui lance `docker exec`. Le client Docker transmet au démon, le démon exécute
+le `grep` dans le conteneur, et la réponse refait le chemin en sens inverse —
+quatre frontières de processus à l'aller, quatre au retour, pour une seule
+ligne de code.
+
+L'observation qui revient est courte et décisive :
+
+```
+/testbed/sympy/functions/elementary/hyperbolic.py:590:     if cotm is S.ComplexInfinity:
+/testbed/sympy/functions/elementary/trigonometric.py:1307:    cotm = cot(m)
+```
+
+Un fichier *lit* `cotm`, un autre l'*assigne*. Le symbole n'existe donc pas
+là où il est utilisé.
+
+### Tour 2 — lire
+
+Le modèle demande le contexte :
+
+```python
+print(read_file("/testbed/sympy/functions/elementary/hyperbolic.py", 585, 595))
+```
+
+L'outil répond au format `cat -n`, indentation préservée au caractère près —
+détail qui n'en est pas un : si les espaces étaient abîmés, l'édition du tour
+suivant produirait un fichier Python invalide.
+
+```
+   589	                    cothm = coth(m)
+   590	                    if cotm is S.ComplexInfinity:
+```
+
+La ligne 589 crée `cothm`, la ligne 590 lit `cotm`. Un `h` manquant.
+
+### Tour 3 — corriger
+
+```python
+print(edit_file(
+    "/testbed/sympy/functions/elementary/hyperbolic.py",
+    "if cotm is S.ComplexInfinity:",
+    "if cothm is S.ComplexInfinity:",
+))
+```
+
+L'outil compte d'abord les occurrences de la chaîne recherchée. Il en trouve
+exactement une, et remplace. S'il en avait trouvé zéro ou trois, il aurait
+refusé et expliqué pourquoi — mieux vaut un refus clair qu'une modification
+à trois endroits dont le modèle n'aurait pas conscience.
+
+Le fichier est modifié **dans le conteneur**. Sur l'hôte, rien n'a bougé.
+
+### Tour 4 — vérifier
+
+```python
+print(run_tests())
+```
+
+C'est le tour le plus coûteux, et celui où une erreur de conception se paie
+cher. L'outil écrit le `eval_script` de `task.json` dans un fichier, le copie
+dans le conteneur avec `docker cp`, et le lance.
+
+Le script active conda, applique les tests de référence — en restaurant
+d'abord le fichier de tests, ce qui rend toute tentative de tricher sur les
+tests sans effet — puis exécute la suite. Il crache **9 007 lignes**, soit
+environ **119 000 jetons** : 40 % du budget total de la tâche, en un seul
+appel.
+
+L'outil n'en renvoie que la portion encadrée par `>>>>> Start Test Output` et
+`>>>>> End Test Output` : **74 lignes, environ 1 000 jetons**. Un facteur 117.
+C'est cette troncature, et elle seule, qui rend la tâche faisable.
+
+Ce qui remonte au modèle tient en une ligne :
+
+```
+================== tests finished: 45 passed, in 3.31 seconds ==================
+```
+
+### Tour 5 — livrer
+
+```python
+final_answer(get_patch())
+```
+
+`get_patch()` fait un `git add -A` — sans quoi un fichier nouvellement créé
+resterait invisible — puis `git -c core.fileMode=false diff HEAD`. Il renvoie
+un diff unifié de sept lignes.
+
+`final_answer`, lui, n'est pas un outil MCP. C'est une fonction que la
+sandbox injecte elle-même dans l'espace de noms, et elle ne retourne jamais :
+elle lève un `FinalAnswerSignal`, qui hérite de `BaseException` précisément
+pour qu'un `except Exception` écrit par le modèle ne puisse pas l'avaler.
+
+Le signal remonte du worker vers la sandbox, qui le traduit en un
+`ExecutionResult` portant `is_final_answer=True` et le patch. La boucle voit
+le drapeau et s'arrête. Cinq itérations sur trente ; le reste du budget n'est
+pas dépensé.
+
+### La sortie
+
+Un `SolutionOutput` est écrit en JSON : le patch, le nombre d'itérations, les
+jetons consommés à l'entrée et à la sortie, la durée totale, et surtout le
+journal complet — pour chaque tour, le prompt envoyé, la réponse brute du
+modèle, le code remis à la sandbox et l'observation obtenue. Le sujet exige
+cette traçabilité (section VI.4.1) : elle permet de vérifier que la tâche a
+été résolue par exploration réelle, et non par un correctif mémorisé.
+
+### Le nettoyage, qui n'est pas optionnel
+
+En quittant le bloc `with`, `DockerManager.stop()` exécute
+`docker rm --force`. Le conteneur disparaît, et avec lui tout processus qui
+aurait survécu à l'intérieur.
+
+Cette ligne compte plus qu'il n'y paraît. Le conteneur appartient au démon
+Docker, pas au programme : si l'agent meurt sans la jouer, le conteneur
+continue de tourner, consomme plusieurs gigaoctets, et peut faire échouer les
+tâches suivantes. C'est la raison d'être du `SIGTERM` converti en exception
+au tout début : il ouvre la dernière fenêtre où ce nettoyage est encore
+possible.
+
+### L'épilogue
+
+La moulinette relit le `solution.json`, applique le patch dans un conteneur
+neuf, relance les tests de référence, et vérifie que les compteurs tiennent
+dans les limites : 30 itérations, 300 000 jetons d'entrée, 10 000 de sortie,
+900 secondes.
+
+Cinq itérations, un diff d'une ligne utile, et une tâche résolue.
+
+> **État actuel du code.** La couche MCP est écrite et testée :
+> `src/mcp/client.py` (transports stdio et HTTP, interface synchrone
+> au-dessus de `fastmcp`), `src/mcp/bridge.py` (`build_tools_namespace`,
+> qui transforme les outils distants en fonctions Python appelables dans la
+> sandbox) et `src/mcp/dynamic_manual.py` (`build_manual`, qui génère le
+> manuel injecté dans le prompt à partir des schémas déclarés par le
+> serveur). Le serveur MBPP, `mcp_tools_mbpp.py`, fonctionne sur cette base.
+>
+> Ce qui reste à écrire est **`mcp_tools_swebench.py`** : le serveur qui
+> expose les outils de la section V.5 et s'appuie sur `DockerManager` pour
+> atteindre le conteneur. Le schéma ci-dessus décrit donc l'architecture
+> telle qu'elle est câblée, avec une seule case encore vide.
