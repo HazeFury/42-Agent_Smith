@@ -17,7 +17,7 @@ from src.sandbox.core import SandboxRunner
 logger = get_logger(__name__)
 
 MAX_OUTPUT_CHARS = 2000
-"""Cap on ``output`` (~500 tokens) to protect MBPP's 6000-token budget."""
+"""Cap on ``output``: bounds what crosses JSON-RPC and the IPC pipe."""
 
 MAX_LINE_CHARS = 200
 """Cap on one error message or value shown in the report."""
@@ -27,8 +27,16 @@ SANDBOX_TIMEOUT_TEXT = "hit the timeout"
 
 
 def _result(success: bool, output: str) -> str:
-    """Build the JSON string returned by run_tests."""
-    output = output[:MAX_OUTPUT_CHARS]
+    """Build the JSON string returned by run_tests.
+
+    A cut output says so: the LLM must never have to guess that a tool
+    output was shortened to fit a size limit.
+    """
+    if len(output) > MAX_OUTPUT_CHARS:
+        output = output[:MAX_OUTPUT_CHARS] + (
+            f"\n... [output truncated: showing first {MAX_OUTPUT_CHARS} "
+            f"of {len(output)} characters] ..."
+        )
     return json.dumps({"success": success, "output": output})
 
 
@@ -100,7 +108,13 @@ def run_tests(
                 res = sandbox.execute(test)
                 if res.success:
                     passed += 1
-                    lines.append(f"PASS: {test}")
+                    # The prompt asks the LLM to put prints in test_list:
+                    # dropping what they printed would answer nothing.
+                    shown = " ".join(res.stdout.split())[:MAX_LINE_CHARS]
+                    lines.append(
+                        f"PASS: {test} -> {shown}" if shown
+                        else f"PASS: {test}"
+                    )
                 elif SANDBOX_TIMEOUT_TEXT in (res.error or ""):
                     lines.append(f"TIMEOUT ({seconds}s): {test}")
                     break

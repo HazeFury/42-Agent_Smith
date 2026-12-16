@@ -46,15 +46,18 @@ LLM_CALL_TIMEOUT_SECONDS = 30.0
 # Covers startup (uv, imports) before T0 and the final write of the
 # solution: the grader kills the agent at TIME_LIMIT_SECONDS.
 SAFETY_MARGIN_SECONDS = 10.0
-# Same answer for the same prompt, as far as a provider allows it: the
-# runs of two versions of the agent can then be compared.
+# Asked for, but not obtained. Measured on gemini-3.5-flash-lite: three
+# consecutive calls with the very same prompt gave three different
+# answers (283, 291, 294 output tokens).
 TEMPERATURE = 0.0
 MAX_ITERATIONS = 10
 MAX_INPUT_TOKENS = 6000
 MAX_OUTPUT_TOKENS = 1500
 MCP_SERVER_SCRIPT = Path(__file__).parent / "mcp_tools_mbpp.py"
-# One run_tests is at worst a code run and a test, 10 s each: past 20 s
-# the request is cut, instead of waiting for the 30 s default.
+# Under the sandbox ceiling (30 s) on purpose: a tool that hangs must
+# fail here first, so the code gets a tool error and the worker lives on.
+# The sandbox timeout would kill the worker instead.
+# This is not a bound on run_tests: it has its own limit per test.
 MCP_TIMEOUT_SECONDS = 20.0
 # Sent in the user prompt: everything here is specific to MBPP.
 MBPP_INSTRUCTIONS = '''Store your solution in a string, check it with \
