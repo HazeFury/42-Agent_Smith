@@ -1,16 +1,16 @@
-# TODO: ajouter les docstrings du module, de PromptManager et de
-# build_system_prompt.
+"""Messages sent to the LLM: system prompt, manual and observations."""
 
-# TODO: completer le prompt systeme (section V.1 du sujet). Chaque ligne
-# est renvoyee a chaque tour : surveiller le budget de 6 000 tokens (MBPP).
-# 1. documenter les outils disponibles ; ajouter dans le prompt:
-# Tool calls return a value but display nothing. You only see what you \
-# print: use print(read_file(filepath="main.py")).
-# 2. donner un exemple complet Thought, Code, Observation ;
-# 3. donner des exemples de raisonnement sur plusieurs tours ;
-# 4. adapter la consigne finale a SWE-bench, qui attend
-#    final_answer(get_patch()) et non le code d'une fonction ;
-# 5. annoncer les imports autorises et les limites (iterations, temps).
+# Ce qui reste a faire sur le prompt systeme (section V.1 du sujet) :
+# - des exemples de raisonnement sur plusieurs tours ;
+# - la consigne finale de SWE-bench, qui attend final_answer(get_patch())
+#   et non le code d'une fonction ;
+# - l'annonce des imports autorises et des limites, le jour ou la sandbox
+#   les appliquera : SandboxConfig n'est pas encore honore, donc il n'y a
+#   rien a annoncer.
+# Faits ailleurs, volontairement : les outils sont documentes par le
+# manuel genere depuis le serveur MCP (src/mcp/dynamic_manual.py), et
+# l'exemple complet Thought/Code/Observation vit dans MBPP_INSTRUCTIONS,
+# du cote du benchmark.
 # Generic on purpose: no benchmark and no tool name. The tools come from the
 # manual, the instructions of a benchmark from its user prompt.
 SYSTEM_PROMPT = '''You solve programming tasks by writing Python code.

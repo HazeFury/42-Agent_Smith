@@ -17,7 +17,7 @@ from src.sandbox.core import SandboxRunner
 logger = get_logger(__name__)
 
 MAX_OUTPUT_CHARS = 2000
-"""Cap on ``output`` (~500 tokens) to protect MBPP's 6000-token budget."""
+"""Cap on ``output``: bounds what crosses JSON-RPC and the IPC pipe."""
 
 MAX_LINE_CHARS = 200
 """Cap on one error message or value shown in the report."""
