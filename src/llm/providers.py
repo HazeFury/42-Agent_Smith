@@ -59,18 +59,19 @@ class ProviderAndModel:
 # clients of this provider and carries on with the next one. Check them
 # with scripts/check_keys.py before an evaluation, and use --model-name
 # to run against any other model.
+# TODO voir les solutions de repli après gemini et nvidia
 PROVIDERS_AND_MODELS_MBPP = [
     ProviderAndModel(PROVIDER_URL_DEFAULT, "gemini-3.5-flash-lite"),
     ProviderAndModel(
-        "https://openrouter.ai/api/v1",
-        "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "https://integrate.api.nvidia.com/v1",
+        "poolside/laguna-xs-2.1",
     ),
+    ProviderAndModel("https://api.mistral.ai/v1", "codestral-2508"),
     ProviderAndModel(
         "https://api.groq.com/openai/v1", "qwen/qwen3.8-27b"
     ),
-    # No default yet: no Mistral key has been available to measure one.
-    # scripts/check_keys.py, run once a key is set, names the candidates.
-    ProviderAndModel("https://api.mistral.ai/v1"),
+    # Last: frequent agent errors in the measured runs.
+
 ]
 
 # The same cascade cannot serve SWE-bench: 300 000 input tokens and
@@ -140,6 +141,7 @@ def build_clients(
     providers_and_models: Sequence[ProviderAndModel] = (
         PROVIDERS_AND_MODELS_MBPP
     ),
+    temperature: float | None = None,
 ) -> list[OpenAICompatibleClient]:
     """Build one client per usable API key, in fallback order.
 
@@ -154,6 +156,8 @@ def build_clients(
             try another key, so the ceiling has to be small enough for
             several attempts to fit in the time the benchmark grants.
         providers_and_models: The cascade to walk, in fallback order.
+        temperature: Sampling temperature of every client. None leaves
+            the choice to each provider.
 
     Returns:
         One client per configured key. The keys of a provider stay
@@ -200,6 +204,7 @@ def build_clients(
                 base_url=provider.url,
                 api_key=key,
                 call_timeout_seconds=call_timeout_seconds,
+                temperature=temperature,
             )
             for key in keys
         ]

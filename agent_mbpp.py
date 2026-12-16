@@ -35,7 +35,7 @@ from src.models.models_public import (
     SandboxConfig,
     SolutionOutput,
 )
-from src.models.models_private import AgentLimits
+from src.models.models_private import AgentLimits, MCPServerSpec
 from src.sandbox import SandboxRunner
 
 TIME_LIMIT_SECONDS = 120
@@ -48,9 +48,52 @@ LLM_CALL_TIMEOUT_SECONDS = 30.0
 # Covers startup (uv, imports) before T0 and the final write of the
 # solution: the grader kills the agent at TIME_LIMIT_SECONDS.
 SAFETY_MARGIN_SECONDS = 10.0
+# Asked for, but not obtained. Measured on gemini-3.5-flash-lite: three
+# consecutive calls with the very same prompt gave three different
+# answers (283, 291, 294 output tokens).
+TEMPERATURE = 0.0
 MAX_ITERATIONS = 10
 MAX_INPUT_TOKENS = 6000
 MAX_OUTPUT_TOKENS = 1500
+MCP_SERVER_SCRIPT = Path(__file__).parent / "mcp_tools_mbpp.py"
+# Under the sandbox ceiling (30 s) on purpose: a tool that hangs must
+# fail here first, so the code gets a tool error and the worker lives on.
+# The sandbox timeout would kill the worker instead.
+# This is not a bound on run_tests: it has its own limit per test.
+MCP_TIMEOUT_SECONDS = 20.0
+# Sent in the user prompt: everything here is specific to MBPP.
+MBPP_INSTRUCTIONS = '''Store your solution in a string, check it with \
+run_tests against ALL the given tests, print the result, and submit only on \
+success. In test_list, put the given test imports, then a print of every \
+tested call, then all the given asserts:
+
+Thought: Add the two numbers.
+```python
+solution = r\'\'\'
+def add(a, b):
+    return a + b
+\'\'\'
+result = run_tests(solution, [
+    "print(add(2, 3))", "print(add(-1, 1))",
+    "assert add(2, 3) == 5", "assert add(-1, 1) == 0",
+])
+print(result)
+if '"success": true' in result:
+    final_answer(solution)
+```<end_code>
+
+If success is false, nothing is submitted. Your function is wrong, not the \
+test: copy the given asserts exactly, never edit or drop one. Compare the \
+printed values to the expected ones, try a different general rule and send \
+one full block again.
+
+A hidden test calls your function on other inputs: never write a condition \
+on a test input. The given tests settle what the description leaves unclear, \
+but handle every case it states (such as what to return when there is no \
+result).
+
+Keep the code short: no docstrings, no comments, no triple double quotes, \
+no extra examples.'''
 
 
 def load_task(path: Path) -> MBPPTaskInput:
@@ -80,15 +123,15 @@ def build_task_prompt(task: MBPPTaskInput) -> str:
         task: The task to solve.
 
     Returns:
-        The description, the function signature, the public tests (preceded
-        by their imports) and the instruction to call final_answer.
+        The MBPP instructions, then the description, the function signature
+        and the public tests (preceded by their imports).
     """
     tests = "\n".join(task.test_imports + task.test_list)
     return (
-        f"{task.task_definition}\n\n"
+        f"{MBPP_INSTRUCTIONS}\n\n"
+        f"Task:\n{task.task_definition}\n\n"
         f"Function signature:\n{task.function_definition}\n\n"
-        f"Your function must pass these tests:\n{tests}\n\n"
-        "Submit it with final_answer."
+        f"Your function must pass these tests:\n{tests}"
     )
 
 
@@ -130,13 +173,19 @@ def solve(
             model_name,
             LLM_CALL_TIMEOUT_SECONDS,
             PROVIDERS_AND_MODELS_MBPP,
+            TEMPERATURE,
         )
     except AgentSmithException as err:
         sys.exit(str(err))
-    # max_execution_time_seconds keeps its prescribed default of 30 s: it
-    # is a safety ceiling on one execution, not a share of the task budget.
-    # The loop narrows each call with what the deadline really leaves.
-    sandbox = SandboxRunner(config=SandboxConfig())
+    sandbox = SandboxRunner(
+        config=SandboxConfig(),
+        mcp_spec=MCPServerSpec(
+            command=sys.executable,
+            args=[str(MCP_SERVER_SCRIPT)],
+            cwd=str(MCP_SERVER_SCRIPT.parent),
+        ),
+        mcp_timeout_seconds=MCP_TIMEOUT_SECONDS,
+    )
     # Outside the sandbox block: the clients are built before it, so a
     # sandbox that fails to start must not leak their connection pools.
     try:
@@ -149,7 +198,7 @@ def solve(
                     ),
                 RetryingClient(llm_clients), sandbox,
                 CodeExtractor(),
-                PromptManager(),
+                PromptManager(sandbox.manual),
                 )
 
             completed_task = agent_loop.run(

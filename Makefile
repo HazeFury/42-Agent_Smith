@@ -7,6 +7,8 @@ OUTPUT ?= solution.json
 ID ?= 2
 N ?= 10
 ARGS ?=
+# Tasks that already failed once: run them first after changing the agent.
+REGRESSION_IDS ?= 137 229 306 398 438 448 452 468
 # The project root holding pyproject.toml, not the inner package: the
 # grader cd's here and `python -m` puts the current directory first on
 # sys.path, where moulinette/swebench/ shadows the installed swebench.
@@ -49,6 +51,9 @@ run:
 eval:
 	@MOULINETTE=$(MOULINETTE) ./scripts/eval_mbpp.sh -n $(N) $(ARGS)
 
+eval-regression:
+	@MOULINETTE=$(MOULINETTE) ./scripts/eval_mbpp.sh -i "$(REGRESSION_IDS)" $(ARGS)
+
 run-agent:
 	@uv run python -m agent_mbpp --task-file $(TASK) --output $(OUTPUT)
 
@@ -88,4 +93,4 @@ test-file:
 	@uv run pytest $(ARGS) -v
 
 
-.PHONY: all install setup run eval run-agent build debug clean fclean re lint lint-strict test test-file
+.PHONY: all install setup run eval eval-regression run-agent build debug clean fclean re lint lint-strict test test-file

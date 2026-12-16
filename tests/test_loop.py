@@ -197,15 +197,54 @@ def test_output_budget_caps_max_tokens() -> None:
     llm = FakeLLM([CODE] * 5)
     sandbox = FakeSandbox([ExecutionResult()] * 5)
 
-    output = run(llm, sandbox, max_output_tokens=108)
+    output = run(llm, sandbox, max_output_tokens=208)
 
-    # 108 then 103 tokens remain; 98 is below the minimum of 100.
+    # 100 tokens are kept in reserve: 108 then 103 may be asked, and 98 is
+    # below the minimum of 100.
     assert llm.max_tokens == [108, 103]
     assert output.success is False
     assert output.iterations == output.total_requests == 2
     assert output.total_output_tokens == 10
     assert output.error is not None and "output tokens" in output.error
     assert output.error.startswith(f"[{TokenLimitExceededError.__name__}]")
+
+
+def test_the_reserve_is_never_asked_for() -> None:
+    """150 left, 100 of them in reserve: the 50 usable are below the floor."""
+    llm = FakeLLM([CODE])
+    sandbox = FakeSandbox([])
+
+    output = run(llm, sandbox, max_output_tokens=150)
+
+    assert llm.max_tokens == []
+    assert output.error is not None and "output tokens" in output.error
+
+
+class OvershootingLLM(FakeLLM):
+    """Bill 75 tokens more than the max_tokens it was given."""
+
+    def generate(
+        self,
+        messages: list[dict[str, Any]],
+        stop_sequences: list[str] | None = None,
+        max_tokens: int | None = None,
+        task_timeout: float | None = None,
+    ) -> LLMResponse:
+        super().generate(messages, stop_sequences, max_tokens, task_timeout)
+        assert max_tokens is not None
+        return LLMResponse(
+            text=CODE, input_tokens=10, output_tokens=max_tokens + 75,
+            request_time_ms=1.0,
+        )
+
+
+def test_a_provider_billing_over_max_tokens_stays_within_the_limit() -> None:
+    llm = OvershootingLLM([CODE] * 5)
+    sandbox = FakeSandbox([ExecutionResult()] * 5)
+
+    output = run(llm, sandbox, max_output_tokens=1500)
+
+    assert output.total_output_tokens <= 1500
 
 
 def test_exhausted_output_budget_makes_no_llm_call() -> None:

@@ -23,3 +23,6 @@ moulinette/
 
 evaluations/*
 !evaluations/.gitkeep
+
+# Local exploration scripts
+scratch/
