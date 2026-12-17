@@ -203,6 +203,13 @@ class DockerManager:
                 f"{result.stderr.strip()}"
             )
 
+    def _required_started(self) -> None:
+        if not self._started:
+            raise DockerError(
+                f"Container {self.container_name} is not started: call "
+                f"start(), or use the DockerManager as a context manager."
+            )
+
     def start(self) -> None:
         """Start the container and leave it idling, ready for commands.
 
@@ -323,11 +330,7 @@ class DockerManager:
         Raises:
             DockerError: If the container was never started.
         """
-        if not self._started:
-            raise DockerError(
-                f"Container {self.container_name} is not started: call "
-                f"start(), or use the DockerManager as a context manager."
-            )
+        self._required_started()
         shell_script = (
             f"{CONDA_ACTIVATE} && {command}" if use_conda else command
         )
@@ -410,11 +413,7 @@ class DockerManager:
         Raises:
             DockerError: If the container was never started.
         """
-        if not self._started:
-            raise DockerError(
-                f"Container {self.container_name} is not started: call "
-                f"start(), or use the DockerManager as a context manager."
-            )
+        self._required_started()
 
         if container_timeout is None:
             command_argv = [*argv]
@@ -446,4 +445,29 @@ class DockerManager:
         return result
 
     def copy_in(self, host_path: Path, container_path: str) -> None:
+        """Copy a file from this machine into the container.
 
+        It uses `docker cp`. The container only needs to exist, not to
+        be running a command. The typical use is the SWE-bench
+        ``eval_script``: it arrives as text, so it is first written to a
+        file on the host, then copied here so that bash can run it.
+
+        Args:
+            host_path: File on this machine to copy.
+            container_path: Where to put it inside the container,
+                e.g. "/tmp/eval.sh".
+
+        Raises:
+            DockerError: If the container was never started, or if the
+                copy fails (for example, the host file does not exist).
+        """
+        self._required_started()
+        result = run_docker_command(
+            ["cp", str(host_path), f"{self.container_name}:{container_path}"]
+        )
+        if not result.success:
+            raise DockerError(
+                f"Could not copy {host_path} to "
+                f"{self.container_name}:{container_path}: "
+                f"{result.stderr.strip()}"
+            )
