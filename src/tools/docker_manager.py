@@ -50,6 +50,11 @@ SIGKILL_GRACE_SECONDS = 5
 DOCKER_CLIENT_GRACE_SECONDS = 15.0
 
 
+#: Time given to `docker rm` on cleanup. After SIGTERM the agent has 10 s
+#: before SIGKILL: a removal still running then would leave the container.
+CLEANUP_TIMEOUT_SECONDS = 8.0
+
+
 def run_docker_command(
         args: list[str],
         timeout: float = DEFAULT_DOCKER_TIMEOUT_SECONDS
@@ -244,7 +249,10 @@ class DockerManager:
         """
         if not self._started or not self._owns_container:
             return
-        result = run_docker_command(["rm", "--force", self.container_name])
+        result = run_docker_command(
+            ["rm", "--force", self.container_name],
+            timeout=CLEANUP_TIMEOUT_SECONDS,
+        )
         if result.success:
             logger.info(f"Container removed: {self.container_name}")
         elif "No such container" in result.stderr:

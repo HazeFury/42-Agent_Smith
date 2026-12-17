@@ -37,7 +37,7 @@ def _tool(
 @pytest.fixture(scope="module")
 def fake_tools() -> List[mcp_types.Tool]:
     """The tools of the fake server, as discovered over stdio."""
-    with MCPClient(STDIO_SPEC, timeout_seconds=10) as client:
+    with MCPClient(STDIO_SPEC, request_timeout_seconds=10) as client:
         return client.list_tools()
 
 

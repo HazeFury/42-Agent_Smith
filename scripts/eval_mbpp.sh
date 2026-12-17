@@ -12,6 +12,7 @@ MOULINETTE="${MOULINETTE:-$AGENT_DIR/../moulinette}"
 COUNT=10
 SEED=""
 IDS=""
+# Doit rester egal a TIME_LIMIT_SECONDS de agent_mbpp.py.
 TIME_LIMIT=120
 OUT_DIR="$AGENT_DIR/evaluations"
 MODEL_ARGS=()

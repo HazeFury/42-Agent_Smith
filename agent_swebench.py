@@ -3,22 +3,19 @@
 import sys
 import time
 
-# T0 : instant de demarrage du processus. La moulinette demarre son
-# chronometre juste avant son Popen (moulinette/moulinette/__main__.py,
-# run_agent), donc le budget de 900 s couvre aussi le demarrage de
-# l'interpreteur, les imports du projet, le worker du bac a sable et le
-# demarrage du conteneur Docker, qui n'est pas negligeable ici.
-# TODO: le transmettre a AgentLoop.run() quand la boucle gerera le
-# budget temps.
-T0 = time.monotonic()
+TIME_LIMIT_SECONDS = 900
+# Couvre le demarrage avant T0, la fermeture (suppression du conteneur)
+# et l'ecriture du patch : la moulinette tue l'agent a TIME_LIMIT_SECONDS.
+SAFETY_MARGIN_SECONDS = 60.0
 
 
 def main() -> int:
     """Execute agent_swebench entry point and return process exit code."""
-    # Imports du projet volontairement differes dans la fonction : ils
-    # doivent avoir lieu APRES T0, sinon leurs ~100 ms echappent a la
-    # mesure. Les remonter en tete de fichier faussera le budget et
-    # declenchera un E402. Ne pas les deplacer.
+    # Meme convention que agent_mbpp : T0 est pris au debut de main(), le
+    # demarrage avant T0 est couvert par la marge.
+    time_start = time.monotonic()
+    time_deadline = time_start + TIME_LIMIT_SECONDS - SAFETY_MARGIN_SECONDS
+
     from dotenv import load_dotenv
 
     from src.core.agent_cli import check_output_path, load_task, parse_args

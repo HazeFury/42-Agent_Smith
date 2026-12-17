@@ -35,6 +35,7 @@ from src.models.models_public import (
 )
 from src.models.models_private import AgentLimits, MCPServerSpec
 from src.sandbox import SandboxRunner
+from src.tools.mbpp_tools import RUN_TESTS_TIMEOUT_SECONDS
 
 TIME_LIMIT_SECONDS = 120
 # Ceiling on ONE LLM call, out of the 120 s of the task. Measured on
@@ -54,11 +55,11 @@ MAX_ITERATIONS = 10
 MAX_INPUT_TOKENS = 6000
 MAX_OUTPUT_TOKENS = 1500
 MCP_SERVER_SCRIPT = Path(__file__).parent / "mcp_tools_mbpp.py"
-# Under the sandbox ceiling (30 s) on purpose: a tool that hangs must
-# fail here first, so the code gets a tool error and the worker lives on.
-# The sandbox timeout would kill the worker instead.
-# This is not a bound on run_tests: it has its own limit per test.
-MCP_TIMEOUT_SECONDS = 20.0
+# Limit for each MCP request. It must stay above the total budget of
+# run_tests (RUN_TESTS_TIMEOUT_SECONDS), so that run_tests ends by itself and
+# the server is not left running it after the client has given up.
+# A request is also cut at the task deadline (MCPClient.task_deadline).
+MCP_REQUEST_TIMEOUT_SECONDS = RUN_TESTS_TIMEOUT_SECONDS + 5.0
 # Sent in the user prompt: everything here is specific to MBPP.
 MBPP_INSTRUCTIONS = '''Store your solution in a string, check it with \
 run_tests against ALL the given tests, print the result, and submit only on \
@@ -162,7 +163,7 @@ def solve(
             args=[str(MCP_SERVER_SCRIPT)],
             cwd=str(MCP_SERVER_SCRIPT.parent),
         ),
-        mcp_timeout_seconds=MCP_TIMEOUT_SECONDS,
+        mcp_request_timeout_seconds=MCP_REQUEST_TIMEOUT_SECONDS,
     )
     # Outside the sandbox block: the clients are built before it, so a
     # sandbox that fails to start must not leak their connection pools.
