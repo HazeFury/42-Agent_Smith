@@ -114,9 +114,90 @@ def test_existing_container_can_be_used_but_never_removed(
     fake = FakeDocker()
     monkeypatch.setattr(docker_manager, "run_docker_command", fake)
     manager = DockerManager.use_existing_container("agent_smith_task_42")
-    manager.exec("echo hi", use_conda=False)
+    manager.exec_shell("echo hi", use_conda=False)
     manager.stop()
     with manager:
         pass
     assert fake.verbs == ["exec"]
     assert manager.container_name == "agent_smith_task_42"
+
+
+class RecordingDocker:
+    """Stand-in for run_docker_command: keeps the last call it received."""
+
+    def __init__(self, exit_code: int = 0) -> None:
+        self.exit_code = exit_code
+        self.args: List[str] = []
+        self.timeout = 0.0
+
+    def __call__(self, args: List[str], timeout: float = 0.0) -> CommandResult:
+        self.args = args
+        self.timeout = timeout
+        return CommandResult(exit_code=self.exit_code)
+
+
+def _running_manager(
+    monkeypatch: pytest.MonkeyPatch, fake: RecordingDocker
+) -> DockerManager:
+    monkeypatch.setattr(docker_manager, "run_docker_command", fake)
+    return DockerManager.use_existing_container("c1")
+
+
+def test_exec_argv_passes_the_arguments_without_any_shell(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = RecordingDocker()
+    manager = _running_manager(monkeypatch, fake)
+    manager.exec_argv(["grep", "-rn", "a; rm -rf /", "/testbed"])
+    assert fake.args == [
+        "exec", "--workdir", "/testbed", "c1",
+        "grep", "-rn", "a; rm -rf /", "/testbed",
+    ]
+    assert "bash" not in fake.args
+    assert "-c" not in fake.args
+
+
+def test_exec_argv_without_timeout_uses_the_host_backstop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = RecordingDocker()
+    manager = _running_manager(monkeypatch, fake)
+    manager.exec_argv(["ls"])
+    assert "timeout" not in fake.args
+    assert fake.timeout == docker_manager.DEFAULT_HOST_TIMEOUT_SECONDS
+
+
+def test_exec_argv_timeout_wraps_the_list_and_widens_the_host_delay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = RecordingDocker()
+    manager = _running_manager(monkeypatch, fake)
+    manager.exec_argv(["sleep", "60"], container_timeout=30)
+    assert fake.args == [
+        "exec", "--workdir", "/testbed", "c1",
+        "timeout", "-k", "5s", "30s", "sleep", "60",
+    ]
+    # The host gives up last: 30 + 5 (SIGKILL grace) + 15 (client grace).
+    assert fake.timeout == 50.0
+    assert "bash" not in fake.args
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "timed_out"),
+    [(0, False), (1, False), (124, True), (137, True)],
+)
+def test_exec_argv_flags_the_exit_codes_of_timeout(
+    monkeypatch: pytest.MonkeyPatch, exit_code: int, timed_out: bool
+) -> None:
+    manager = _running_manager(monkeypatch, RecordingDocker(exit_code))
+    result = manager.exec_argv(["sleep", "60"], container_timeout=1)
+    assert result.timed_out is timed_out
+
+
+def test_exec_argv_before_start_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = RecordingDocker()
+    monkeypatch.setattr(docker_manager, "run_docker_command", fake)
+    with pytest.raises(DockerError):
+        DockerManager("img:latest", "task-1").exec_argv(["ls"])

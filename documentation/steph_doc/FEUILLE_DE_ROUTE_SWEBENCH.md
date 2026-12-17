@@ -185,13 +185,6 @@ Dans l'environnement de base de sympy (3.11.5) : 9 s, ~60 paquets,
 donc praticable mais fragile, et la version de Python y est imposée par
 l'image.
 
-**Relevé sur 11 dépôts publics d'étudiants de 42** (à titre indicatif,
-ce ne sont pas des références) : sandbox sur l'hôte dans 8 cas,
-serveur MCP sur l'hôte dans 6 cas et dans le conteneur dans **aucun**.
-L'implémentation la plus aboutie de l'échantillon (13 tâches sur 15)
-décrit exactement l'option ① avec une paire `DockerWorkspace` /
-`LocalWorkspace`.
-
 ### B.2 Qui démarre le serveur MCP, et quand
 
 Confusion fréquente. Il y a **deux situations distinctes** :
@@ -232,6 +225,93 @@ shell du tout** : une liste d'arguments n'est jamais réinterprétée.
 Seuls les deux derniers lancent du Python et ont donc besoin de conda,
 qui exige un shell.
 
+#### Pour comprendre depuis la base (note pédagogique)
+
+**1. Un shell, c'est quoi ?** Un traducteur de texte en commandes
+(bash, zsh). Il ne fait pas que découper la ligne : il **interprète**
+des caractères spéciaux.
+
+| Caractère | Ce que le shell en fait |
+|---|---|
+| `;` | fin de commande, j'en lance une autre derrière |
+| `>` | écris le résultat dans un fichier |
+| `$(...)` | exécute l'intérieur et colle le résultat ici |
+| `&&`, `\|` | enchaîner, rediriger |
+
+**2. Le problème.** Le texte vient du LLM, que l'on ne contrôle pas
+(erreur, ou prompt injection via du texte piégé dans le dépôt). Si on
+construit la commande en texte :
+
+```python
+subprocess.run(f"grep -rn {motif} /repo", shell=True)
+```
+
+- `motif = "def foo"` : tout va bien.
+- `motif = "x; rm -rf /repo"` : le shell voit le `;` et lance **deux**
+  commandes, la deuxième supprime tout.
+- Même sans malveillance : chercher `x > 5` redirigerait la sortie
+  vers un fichier nommé `5`.
+
+**3. La fausse solution : bien citer** (`shlex.quote`, guillemets).
+Fragile : un seul cas oublié laisse une faille.
+
+**4. La vraie solution : ne pas appeler de shell**, donner une liste.
+
+```python
+subprocess.run(["grep", "-rn", motif, "/repo"])   # pas de shell
+```
+
+`motif` arrive à `grep` comme **un seul argument, tel quel**. Si
+`motif = "x; rm -rf /repo"`, `grep` cherche littéralement cette chaîne.
+
+**5. Comment lancer un programme sans shell ?** Le shell n'est **pas
+obligatoire** : c'est un programme parmi d'autres. Linux sait lancer un
+programme seul, via l'appel système **`execve`**, qui reçoit :
+
+1. le chemin de l'exécutable (`/usr/bin/grep`) ;
+2. **un tableau d'arguments déjà découpé** (`["grep", "-rn", "x", "/repo"]`).
+
+`subprocess.run([...])` transmet la liste presque telle quelle à
+`execve`. Personne ne relit le texte : `;`, `>` et `$(...)` deviennent
+des caractères ordinaires. Le **découpage est fait par le code Python**,
+avant le lancement, pas par un shell.
+
+```python
+subprocess.run(["echo", "bonjour; echo piege"])
+# -> bonjour; echo piege        (un seul echo)
+subprocess.run("echo bonjour; echo piege", shell=True)
+# -> bonjour / piege            (deux echo : le shell a coupé au ;)
+```
+
+Image : avec shell, on donne **une phrase à un secrétaire** qui
+l'interprète et peut en tirer plusieurs ordres ; sans shell, on donne
+**une liste découpée à l'avance** que le programme reçoit telle quelle.
+
+**6. Ce qu'on perd sans shell** : `&&`, `;`, `|`, `>`, les jokers
+(`*.py` serait cherché littéralement) et `conda activate` (fonction du
+shell, pas un programme). C'est exactement pourquoi `run_tests` et
+`run_command` gardent un shell : ils ont besoin de
+`conda activate testbed && pytest ...`. Pour `run_command`, le shell est
+même le but ; le risque est **assumé** et borné par le conteneur Docker
+jetable.
+
+**7. `grep` n'est pas magique.** C'est un fichier exécutable ordinaire
+(`which grep` donne en général `/usr/bin/grep`), installé avec la
+distribution (GNU grep), pas dans le noyau. `bash` est dans la même
+situation (`/usr/bin/bash`). Conséquence : `grep` n'existe que **là où il
+est installé**. Dans le conteneur SWE-bench, s'il manque, on obtient
+`No such file or directory: 'grep'`, sans rapport avec le shell. À
+vérifier : `docker exec <conteneur> which grep`.
+
+**Résumé en 3 lignes**
+
+1. Un shell réinterprète le texte (`;`, `>`, `$(...)`), et ce texte vient
+   du LLM : risqué.
+2. Lire, chercher, éditer n'ont pas besoin de shell : liste d'arguments
+   (`execve`), jamais réinterprétée.
+3. Seuls `run_tests` et `run_command` gardent un shell (conda l'exige),
+   risque assumé et limité par Docker.
+
 ### B.4 `stdin` ne doit jamais être hérité
 
 En transport **stdio**, l'entrée standard du serveur MCP *est* le tuyau
@@ -250,6 +330,52 @@ avec input=b""
 ```
 
 **Règle : tout `subprocess.run` du projet passe `input=b""`.**
+
+#### Pour comprendre depuis la base (note pédagogique)
+
+**1. Les trois canaux de tout programme.** `stdin` (ce qu'il **lit**,
+par défaut le clavier), `stdout` (ce qu'il écrit), `stderr` (ses
+erreurs). Ils peuvent être branchés ailleurs : dans `echo salut | grep s`,
+la sortie de `echo` devient le `stdin` de `grep`, qui ne voit pas la
+différence.
+
+**2. Un programme sans fichier lit `stdin`.** `grep SECRET` sans fichier
+ne sait pas où chercher : il lit son `stdin`.
+
+**3. Le `stdin` du serveur MCP n'est pas un clavier.** En transport
+stdio, c'est le **tuyau par lequel arrivent les requêtes** de l'agent :
+
+```
+Agent ──(JSON-RPC)──▶ stdin du serveur MCP
+Agent ◀──(réponses)── stdout du serveur MCP
+```
+
+**4. L'héritage, c'est le piège.** Un processus enfant (le `grep` lancé
+par `subprocess.run`) hérite **par défaut** des canaux de son parent. Il
+reçoit donc le tuyau du protocole. S'il lit `stdin`, il **avale une
+requête** destinée au serveur.
+
+**5. Conséquence : un blocage silencieux.** Le serveur ne reçoit jamais
+la requête et ne répond pas. Le client attend indéfiniment. **Aucune
+erreur, aucune trace** : le pire type de bug.
+
+**6. La solution : `input=b""`.** On donne à l'enfant un `stdin` **à
+lui, vide** (zéro octet). Quand `grep` lit, il tombe aussitôt sur une
+fin de fichier (EOF), s'arrête proprement et ne touche plus au tuyau.
+`grep` sans fichier rend alors simplement un résultat vide.
+
+**7. Pourquoi partout.** On ne peut pas prédire quelle commande lira un
+jour `stdin` (`grep`, `cat`, `sed`, `git` sur argument erroné, un test
+lancé par `run_tests`). Une règle simple appliquée partout vaut mieux
+qu'une analyse au cas par cas où un oubli passe inaperçu.
+
+**Résumé en 3 lignes**
+
+1. `stdin` du serveur MCP = tuyau du protocole, pas un clavier.
+2. Un enfant en hérite par défaut et peut avaler un message : blocage
+   silencieux.
+3. `input=b""` lui donne un `stdin` vide à lui : règle valable pour
+   tout `subprocess.run`.
 
 ### B.5 Traduction du préfixe `/testbed`
 
@@ -429,7 +555,7 @@ exception, sur `return`, et sur le `SystemExit` que lève
 pourquoi `shutdown.py` attrape le `SIGTERM` tôt : c'est la seule
 fenêtre.
 
-### ✅ 1.6 et 1.7 — `exec()` et son délai
+### ✅ 1.6 et 1.7 — `exec_shell()` et son délai
 
 **Problème.** Lancer une commande *dans* le conteneur, avec conda actif,
 et pouvoir la tuer.
@@ -468,7 +594,7 @@ SIGKILL_GRACE_SECONDS = 5        # le "-k 5s"
 DOCKER_CLIENT_GRACE_SECONDS = 15.0
 ```
 
-**La chronologie, pour `timeout=30` :**
+**La chronologie, pour `container_timeout=30` :**
 
 ```
 t=0s   ──▶ la commande demarre
@@ -477,7 +603,7 @@ t=35s  ──▶ `timeout` envoie SIGKILL        (le "-k 5s")
 t=50s  ──▶ l'hote abandonne                (le filet, +15s)
 ```
 
-`client_timeout = 30 + 5 + 15 = 50`. L'hôte doit se réveiller **en
+`host_timeout = 30 + 5 + 15 = 50`. L'hôte doit se réveiller **en
 dernier**, sinon il coupe la ligne pendant que le conteneur fait le
 ménage, et on retombe sur le processus orphelin.
 
@@ -487,9 +613,95 @@ neutralise : `stop()` fait `docker rm --force`, et tout ce qui vit dans
 le conteneur disparaît avec lui. Les survivants sont bornés à la durée
 d'une tâche.
 
-**Vérifié :** `sleep 60` avec `timeout=3` → 3,1 s, code 124,
+**Vérifié :** `sleep 60` avec `container_timeout=3` → 3,1 s, code 124,
 `timed_out=True`, sortie partielle `'debut'` conservée, et le `sleep`
 disparu du conteneur.
+
+#### Synthèse : quelle méthode, et quel délai ?
+
+**Les noms.** `exec_shell()` passe par `bash -c` dans le conteneur ;
+`exec_argv()` (étape 1.9) n'utilise aucun shell. Le nom dit lequel des
+deux est appelé.
+
+| Avant | Après | Pourquoi |
+|---|---|---|
+| `exec()` | `exec_shell()` | distinguer de `exec_argv()` |
+| paramètre `timeout` | `container_timeout` | dit que le délai s'applique **dans** le conteneur |
+| `inner` (deux sens) | `shell_script`, puis `timed_script` | un nom par étape : la commande, puis la commande enveloppée par `timeout` |
+| `client_timeout` | `host_timeout` | le délai de l'hôte, par opposition à celui du conteneur |
+| `DEFAULT_DOCKER_TIMEOUT_SECONDS` | `DEFAULT_HOST_TIMEOUT_SECONDS` | il sert aussi à `run_docker_command`, pas seulement à `exec` |
+
+**Choisir la méthode : deux questions.**
+1. La commande a-t-elle besoin de **conda** (elle lance du Python ou
+   le code du dépôt) ? Conda s'active avec `source … && conda activate`,
+   ce que seul un shell sait lire.
+2. Contient-elle du vocabulaire de **shell** (`&&`, `|`, `>`) ?
+
+Oui à l'une des deux : `exec_shell()`. Sinon : `exec_argv()`.
+
+| Commande | Conda ? | `&&` ? | Méthode |
+|---|---|---|---|
+| `run_tests` (`bash /tmp/eval.sh`) | oui | non | `exec_shell` |
+| `get_patch` (`git add -A && git … diff HEAD`) | non | oui | `exec_shell(use_conda=False)` |
+| `run_command` (`python -c …` du LLM) | oui | non | `exec_shell` |
+| `grep`, `cat`, `ls`, `sed` | non | non | `exec_argv` |
+
+`use_conda=False` ne retire que le préfixe `CONDA_ACTIVATE` : le shell
+reste là, pour le `&&`.
+
+**Les deux délais.**
+
+| | Où il s'applique | Ce qu'il tue |
+|---|---|---|
+| `container_timeout` | dans le conteneur, par l'utilitaire `timeout` | le vrai processus |
+| `host_timeout` | sur l'hôte, calculé : `container_timeout + 5 + 15` | le client `docker`, **pas** le processus du conteneur |
+
+`container_timeout=None` ne veut pas dire « sans limite » : il reste le
+délai de l'hôte (120 s), qui laisse le processus vivant dans le
+conteneur. **Règle : toujours passer un `container_timeout`**, `get_patch`
+compris (30 s suffisent en général). Git peut être borné comme toute
+autre commande du conteneur.
+
+**Ce qu'un `container_timeout` ne peut pas borner** : les commandes qui
+ne tournent pas dans le conteneur, mais sur l'hôte, via
+`run_docker_command()`.
+
+| Commande | Protection |
+|---|---|
+| `docker pull`, `run`, `rm`, `image inspect` | délai de l'hôte seulement |
+| `docker cp` (le futur `copy_in`) | délai de l'hôte seulement |
+
+**Pourquoi l'hôte attend 20 s de plus que le conteneur.**
+
+Trois acteurs, trois rôles :
+
+| Acteur | Où | Rôle |
+|---|---|---|
+| `timeout` | dans le conteneur | envoie SIGTERM à 30 s, puis SIGKILL à 35 s |
+| client `docker` | sur l'hôte | relaie la sortie et le **code de sortie** (124 ou 137) |
+| Python (`subprocess.run`) | sur l'hôte | attend le client, puis construit le `CommandResult` |
+
+Le client n'écrit pas le `CommandResult` : il transmet seulement la
+sortie et le code. C'est Python qui construit le résultat, **après** le
+retour du client.
+
+```
+t=0s   la commande démarre
+t=30s  timeout envoie SIGTERM        ┐
+t=35s  timeout envoie SIGKILL        ├─ dans le conteneur
+t=35s+ le client reçoit le code      ┘  (124 ou 137) et se termine
+t=50s  Python abandonne le client    <- dernier recours
+```
+
+Si l'hôte attendait seulement 30 s, Python tuerait le client **en même
+temps** que `timeout` envoie SIGTERM : on perdrait le code 124/137 (donc
+`timed_out` resterait faux) et le processus resterait vivant dans le
+conteneur. Les 5 s du SIGKILL plus 15 s de marge garantissent que le
+client a fini avant que Python ne l'arrête.
+
+Dans le code, tout est dans `exec_shell()` : le préfixe `timeout -k …`
+(délai du conteneur), la somme `container_timeout + 5 + 15` (délai de
+l'hôte), puis `result.exit_code in TIMEOUT_EXIT_CODES` (lecture du code).
 
 ---
 
@@ -526,8 +738,8 @@ shell ni de conda.
 
 | | Avantages | Inconvénients |
 |---|---|---|
-| Un seul `exec()` qui accepte `str` ou `list[str]` | une méthode | le type de retour dépend du type d'entrée, mypy râle, lecture ambiguë |
-| **Deux méthodes** `exec()` et `exec_argv()` | explicite, chacune simple | une méthode de plus |
+| Un seul `exec_shell()` qui accepte `str` ou `list[str]` | une méthode | le type de retour dépend du type d'entrée, mypy râle, lecture ambiguë |
+| **Deux méthodes** `exec_shell()` et `exec_argv()` | explicite, chacune simple | une méthode de plus |
 
 **Choix : deux méthodes.** Le nom dit lequel passe par un shell.
 
@@ -538,20 +750,21 @@ shell ni de conda.
         self,
         argv: list[str],
         workdir: str = TESTBED_PATH,
-        timeout: float | None = None,
+        container_timeout: float | None = None,
     ) -> CommandResult:
         """Run a command inside the container without any shell.
 
         The arguments are passed to the kernel as they are, so a
         pattern or a path coming from the LLM is never read as shell
-        syntax. Use exec() instead for the two tools that need the
+        syntax. Use exec_shell() instead for the two tools that need the
         conda environment, which only a shell can activate.
 
         Args:
             argv: Program and its arguments, already split.
             workdir: Directory to run it from.
-            timeout: Seconds before the command is killed inside the
-                container. None lets it run until the host backstop.
+            container_timeout: Seconds before the command is killed
+                INSIDE the container. None lets it run until the host
+                backstop.
 
         Returns:
             The command's output, exit status and timeout flag.
@@ -561,12 +774,12 @@ shell ni de conda.
         """
 ```
 
-Le corps suit `exec()` de près :
+Le corps suit `exec_shell()` de près :
 1. garde `if not self._started` → `DockerError` ;
-2. si `timeout` n'est pas `None`, préfixer la liste par
-   `["timeout", "-k", f"{SIGKILL_GRACE_SECONDS}s", f"{int(timeout)}s"]`
+2. si `container_timeout` n'est pas `None`, préfixer la liste par
+   `["timeout", "-k", f"{SIGKILL_GRACE_SECONDS}s", f"{int(container_timeout)}s"]`
    — **pas de `shlex.quote` ici**, puisqu'il n'y a pas de shell ;
-3. `run_docker_command(["exec", "--workdir", workdir, self.container_name, *argv], timeout=client_timeout)` ;
+3. `run_docker_command(["exec", "--workdir", workdir, self.container_name, *argv], timeout=host_timeout)` ;
 4. mapper `TIMEOUT_EXIT_CODES` vers `timed_out`.
 
 **Vérification.**
@@ -578,7 +791,7 @@ IMG = 'swebench/sweb.eval.x86_64.sympy_1776_sympy-13480:latest'
 with DockerManager(IMG, 'test') as d:
     r = d.exec_argv(['grep', '-rn', 'cotm', '--include=*.py', '/testbed'])
     print(r.exit_code, r.stdout.strip()[:120])
-    r = d.exec_argv(['sleep', '60'], timeout=3)
+    r = d.exec_argv(['sleep', '60'], container_timeout=3)
     print('timeout:', r.exit_code, r.timed_out)
 "
 ```
@@ -639,10 +852,10 @@ Les tests ne peuvent pas lancer de conteneur.
 
 | À vérifier | Attendu |
 |---|---|
-| la commande construite par `exec()` | contient `CONDA_ACTIVATE`, le bon `--workdir`, le bon nom |
+| la commande construite par `exec_shell()` | contient `CONDA_ACTIVATE`, le bon `--workdir`, le bon nom |
 | `use_conda=False` | ne contient pas `CONDA_ACTIVATE` |
 | `exec_argv()` | ne contient ni `bash` ni `-c` |
-| `exec()` avant `start()` | lève `DockerError` |
+| `exec_shell()` avant `start()` | lève `DockerError` |
 | `exit_code=137` | donne `timed_out=True` |
 | `stop()` jamais démarré | ne fait rien, ne lève pas |
 | double `start()` | une seule création |
@@ -697,20 +910,21 @@ class LocalRunner:
         self,
         argv: list[str],
         workdir: str | None = None,
-        timeout: float | None = None,
+        container_timeout: float | None = None,
     ) -> CommandResult: ...
 ```
 
 Corps : `subprocess.run(argv, cwd=workdir or self.testbed_path,
-capture_output=True, check=False, timeout=timeout, input=b"")`, enveloppé
+capture_output=True, check=False, timeout=container_timeout,
+input=b"")`, enveloppé
 dans le même `try/except TimeoutExpired` que `run_docker_command`.
 
 **Attention :** `input=b""` est ici **indispensable**, pas optionnel.
 C'est le cas où un `grep` sans fichier mangerait un message JSON-RPC.
 
-**Faut-il aussi un `exec()` avec shell ?** Oui, pour `run_tests` et
+**Faut-il aussi un `exec_shell()` avec shell ?** Oui, pour `run_tests` et
 `run_command`. En local il n'y a pas de conda à activer : `bash -c
-<commande>` suffit. Signature identique à celle de `DockerManager.exec`,
+<commande>` suffit. Signature identique à celle de `DockerManager.exec_shell`,
 le paramètre `use_conda` étant simplement ignoré.
 
 ### ⬜ 2.3 — `resolve_path()`
@@ -899,7 +1113,7 @@ runner.exec_argv(["python", "-c", f"import ast,sys; ast.parse(open({path!r}).rea
 ```
 
 Attention : en mode Docker il faut **conda** pour avoir un Python, donc
-`exec()` et non `exec_argv()` pour cette vérification précise. Ou bien
+`exec_shell()` et non `exec_argv()` pour cette vérification précise. Ou bien
 `python3 -m py_compile <fichier>`, disponible hors conda.
 
 Si la syntaxe est cassée, deux options :
@@ -941,7 +1155,7 @@ suivant** puisque l'observation reste dans l'historique.
 1. écrire le `eval_script` de la tâche dans un fichier temporaire sur
    l'hôte ;
 2. `copy_in()` vers `/tmp/eval.sh` dans le conteneur ;
-3. `exec("bash /tmp/eval.sh", timeout=...)` ;
+3. `exec_shell("bash /tmp/eval.sh", container_timeout=...)` ;
 4. **extraire la portion entre `>>>>> Start Test Output` et
    `>>>>> End Test Output`** ;
 5. tronquer la **fin** (les échecs sont à la fin) avec le marqueur
@@ -969,7 +1183,7 @@ Les deux morceaux sont obligatoires :
   Docker, et le sujet l'impose explicitement.
 
 Comme il y a un `&&`, c'est un des rares cas qui a besoin d'un shell —
-mais pas de conda. `exec(..., use_conda=False)` convient.
+mais pas de conda. `exec_shell(..., use_conda=False)` convient.
 
 Ne **pas** tronquer la sortie de `get_patch` : c'est la solution
 elle-même. En revanche, prévenir si elle est vide — un patch vide
@@ -1109,9 +1323,10 @@ le relire s'il en a besoin, au lieu de croire qu'il ne l'a jamais vu.
 
 ### ⬜ 5.3 — `agent_swebench.py`
 
-Le squelette existe et gère déjà le plus difficile : `T0` avant les
-imports, `install_signal_handlers()` avant le conteneur, et le `with
-DockerManager(...)`. Reste à remplir `solve(...)`.
+Le squelette existe et gère déjà le plus difficile : `time_start` et
+`time_deadline` pris au début de `main()` (même convention que
+`agent_mbpp.py`), `install_signal_handlers()` avant le conteneur, et le
+`with DockerManager(...)`. Reste à remplir `solve(...)`.
 
 **Les limites à passer :**
 
@@ -1126,6 +1341,15 @@ worker de la sandbox et le `docker pull` éventuel sont dedans.
 Prévoir une marge de sortie : s'arrêter vers 840 s et renvoyer le patch
 partiel vaut mieux que d'être tué à 900 s sans rien livrer. Un patch
 imparfait peut passer les tests ; un `SIGKILL` ne passe jamais.
+
+C'est déjà câblé dans `agent_swebench.py` :
+`time_deadline = time_start + TIME_LIMIT_SECONDS - SAFETY_MARGIN_SECONDS`
+(900 − 60 = 840 s). La marge couvre le démarrage avant `time_start`, la
+suppression du conteneur et l'écriture du patch. Reste à transmettre
+`time_deadline` à la boucle (le `deadline=time_deadline` est encore
+commenté), qui le propage à `MCPClient.task_deadline` : une requête MCP
+est alors coupée à l'échéance de la tâche, quelle que soit sa propre
+limite `request_timeout_seconds`.
 
 ### ⬜ 5.4 — `AGENT_SMITH_CONTAINER`
 
@@ -1203,7 +1427,7 @@ modifié, et **l'agent croit avoir réussi**. Parade :
 **③ L'environnement conda oublié.** Mesuré ailleurs : avec un prompt
 minimal, un agent a lancé ses propres commandes de test au lieu du
 `eval_script`, sur le Python de base, et `import django` a échoué.
-`CONDA_ACTIVATE` centralisé dans `exec()` protège de cela.
+`CONDA_ACTIVATE` centralisé dans `exec_shell()` protège de cela.
 
 **④ Le serveur MCP qui cherche le conteneur de son client.** Un
 étudiant a dû abandonner `docker exec` pour cette raison : son serveur
