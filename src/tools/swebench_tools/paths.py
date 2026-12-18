@@ -47,3 +47,16 @@ def resolve_path(filepath_llm: str, testbed_path: str) -> str:
             f"Give a path inside it."
         )
     return resolved_path
+
+
+def to_prompt_path(real_path: str, testbed_path: str) -> str:
+    """Turn a real path back into the /testbed path the model knows.
+
+    The inverse of resolve_path, for every tool that returns paths. A
+    path outside the repository is returned unchanged: it should not
+    happen, and hiding it would be worse than showing it.
+    """
+    path = Path(real_path)
+    if path.is_relative_to(testbed_path):
+        return str(Path(PROMPT_ROOT) / path.relative_to(testbed_path))
+    return real_path

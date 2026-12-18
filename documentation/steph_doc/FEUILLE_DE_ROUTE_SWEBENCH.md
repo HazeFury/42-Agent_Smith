@@ -1101,20 +1101,55 @@ Format imposé par le sujet : `<n>: <contenu>`.
 (vérifié en Phase 0) — et une indentation fausse rend le code Python
 illisible pour le LLM, qui proposera des `edit_file` qui échoueront.
 
-**Choix : `cat -n` puis `sed -n 'A,Bp'`**, qui la préservent.
+**Choix : `sed -n 'A,Bp'` seul, et la numérotation en Python.**
 
 ```python
-runner.exec_argv(["sed", "-n", f"{start}p" if ... ])
+result = runner.exec_argv(
+    ["sed", "-n", f"{start_line},{end_line}p", resolved_path]
+)
+numbered = [
+    f"{start_line + offset}: {line}"
+    for offset, line in enumerate(result.stdout.splitlines())
+]
 ```
 
-Attention : `cat -n` numérote **puis** `sed` filtre, dans cet ordre, pour
-que les numéros soient ceux du fichier et non du fragment. Sans shell,
-ça demande deux appels ou un `sed` qui fait les deux
-(`sed -n '585,595{=;p}'`) — tester le format obtenu avant de choisir.
+*Pourquoi pas `cat -n`, finalement.* L'hypothèse de départ était juste
+mais incomplète : ce qui détruisait l'indentation, c'était le
+**découpage en champs d'`awk`**, pas l'absence de `cat -n`. Or `sed`
+est un filtre de lignes pur, il ne touche jamais au contenu — **seul,
+il préserve déjà tout**. Mesuré sur un fichier indenté :
+`sed -n '2,4p'` rend `    if x:` intact.
+
+Une fois ce constat fait, `cat -n` ne laissait que des inconvénients :
+
+1. *Son format n'est pas celui du sujet.* `cat -n` produit
+   `␣␣␣␣␣2<TAB>    if x:` — nombre cadré sur six, puis une tabulation.
+   Le sujet impose `2:     if x:`. Il aurait fallu redécouper chaque
+   ligne pour reformater, c'est-à-dire refaire le geste même qui met
+   l'indentation en danger.
+2. *Il impose un shell.* Le tube n'existe que dans un shell, donc
+   `exec_shell` au lieu d'`exec_argv`, contre **B.3**. Et deux
+   `exec_argv` séparés ne peuvent pas se brancher l'un sur l'autre :
+   chaque `docker exec` est un processus indépendant.
+3. *Il lit tout le fichier* pour le numéroter, avant que `sed` n'en
+   garde trois lignes.
+
+La numérotation en Python règle au passage l'inquiétude de départ (les
+numéros doivent être ceux du fichier, pas du fragment) : `start_line`
+est connu, donc `start_line + offset` est exact par construction, sans
+rien lire. Un fichier plus court que la plage demandée se traite tout
+seul — `sed` rend moins de lignes, les numéros restent justes.
 
 Garde-fous : refuser `start_line < 1`, refuser `end_line < start_line`,
-et plafonner l'étendue (un `read_file(f, 1, 100000)` brûlerait le
-budget).
+et plafonner l'étendue à `MAX_LINES_TO_READ` (un
+`read_file(f, 1, 100000)` brûlerait le budget). Attention, la plage est
+**inclusive** : le compte est `end_line - start_line + 1`, des deux
+côtés — la condition et le message d'erreur.
+
+`resolve_path()` est appelé avant toute lecture, et le message d'échec
+ne reprend pas le `stderr` de `sed` : il contient le chemin réel de
+l'hôte, que le modèle ne doit pas voir (voir la traduction inverse en
+**3.1**).
 
 **`list_files(directory, pattern)`**
 
