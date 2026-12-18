@@ -415,8 +415,8 @@ le LLM, et des milliers de jetons brûlés pour rien.
 ### Vue d'ensemble
 
 ```
-Phase 1  DockerManager                     [11/12]
-Phase 2  Les deux runners                  [0/3]
+Phase 1  DockerManager                     [12/12]
+Phase 2  Les deux runners                  [3/3]
 Phase 3  Les neuf outils                   [0/7]
 Phase 4  Le serveur MCP                    [0/2]
 Phase 5  L'agent                           [0/5]
@@ -705,7 +705,7 @@ l'hôte), puis `result.exit_code in TIMEOUT_EXIT_CODES` (lecture du code).
 
 ---
 
-### ⬜ 1.8 — Ajouter `input=b""`
+### ✅ 1.8 — Ajouter `input=b""`
 
 **Problème.** Voir **B.4**. Le risque est faible pour `docker exec` sans
 `-i`, mais **certain** pour le `LocalRunner`, qui lancera `grep` et
@@ -723,10 +723,18 @@ l'hôte), puis `result.exit_code in TIMEOUT_EXIT_CODES` (lecture du code).
         )
 ```
 
+**Où elle a fini.** Pas dans `run_docker_command` : l'extraction de
+`run_subprocess()` (voir **2.1**) a eu lieu entre-temps, et la ligne
+est dans `src/tools/process.py`, écrite une seule fois pour les deux
+modes. Couverte par
+`tests/test_process.py::test_stdin_is_closed_so_a_reader_gets_eof` et
+`tests/test_local_runner.py::test_exec_shell_inherits_no_stdin`, qui
+vérifient qu'un `cat` reçoit une fin de fichier au lieu d'attendre.
+
 **Vérification.**
 
 ```bash
-uv run flake8 src/tools/docker_manager.py && uv run mypy src/tools/docker_manager.py
+uv run flake8 src/tools/process.py && uv run mypy src/tools/process.py
 ```
 
 ### ✅ 1.9 — Ajouter `exec_argv()`
@@ -868,7 +876,7 @@ de tests existants.
 
 ## Phase 2 — Les deux runners
 
-### ⬜ 2.1 — Extraire l'interface commune
+### ✅ 2.1 — Extraire l'interface commune
 
 **Problème.** Les outils doivent fonctionner dans deux mondes : le
 dépôt local (test du correcteur) et le conteneur (mode agent). Voir
@@ -890,7 +898,42 @@ C est une variante défendable et plus courte ; B a l'avantage que
 `DockerManager` porte déjà tout le cycle de vie du conteneur, qui n'a
 aucun sens en local.
 
-### ⬜ 2.2 — `LocalRunner`
+**Ce qui a changé à l'écriture.** Deux décisions prises en cours de
+route, qui complètent le choix B sans le contredire.
+
+*Un socle commun, finalement.* `LocalRunner` recopiait presque
+entièrement le corps de `run_docker_command` : `subprocess.run`, la
+récupération des sorties partielles, le code 124, le drapeau
+`timed_out`. Ces lignes n'encodent pas du texte mais des
+**conventions**, qui doivent rester identiques dans les deux modes,
+sinon un outil ne se comporte pas pareil selon l'environnement — ce
+que **B.1** cherche précisément à éviter. D'où `run_subprocess()` dans
+`src/tools/process.py` : un emprunt à l'option C, mais pour la seule
+couche basse. Les deux appelants se réduisent à une ligne, et
+`FileNotFoundError` reste hors de la fonction partagée, puisque c'est
+la seule chose qui diffère vraiment (client `docker` absent contre
+exécutable introuvable). Effet de bord utile : le `input=b""` de
+l'étape **1.8** n'est écrit qu'une fois, pour les deux modes.
+
+*Pas de `Protocol`, ni d'ABC.* Une ABC obligerait `DockerManager` —
+déjà écrit et testé — à hériter d'une base dont il ne partage aucune
+implémentation. Un `Protocol` évite ce couplage, mais son seul gain
+réel sur une annotation `DockerManager | LocalRunner` est d'épargner
+un import inoffensif. Ce que coûte vraiment la divergence, c'est un
+paramètre renommé d'un seul côté : les outils appellent par mot-clé,
+et `inner_timeout=` ne pardonne pas. Ce risque est couvert par un test
+d'introspection,
+`test_both_runners_accept_the_same_keyword_arguments`, qui compare les
+noms de paramètres des deux classes. Une assertion contre un fichier.
+Le `Protocol` reste disponible le jour où un troisième backend
+apparaîtrait.
+
+*Au passage*, `container_timeout` est devenu `inner_timeout` : le nom
+devait cesser de parler de conteneur dès lors que `LocalRunner`
+l'emploie, et il fait maintenant la paire avec le `host_timeout`
+calculé dans `exec_shell()`.
+
+### ✅ 2.2 — `LocalRunner`
 
 **À écrire.** Fichier `src/tools/local_runner.py`, ~30 lignes.
 
@@ -927,7 +970,7 @@ C'est le cas où un `grep` sans fichier mangerait un message JSON-RPC.
 <commande>` suffit. Signature identique à celle de `DockerManager.exec_shell`,
 le paramètre `use_conda` étant simplement ignoré.
 
-### ⬜ 2.3 — `resolve_path()`
+### ✅ 2.3 — `resolve_path()`
 
 **Problème.** Voir **B.5**. Trois choses à faire en une fonction :
 traduire `/testbed`, normaliser les `..`, refuser ce qui sort du dépôt.
@@ -1018,6 +1061,35 @@ Un plafond de **200 lignes** par observation laisse environ 3 000 jetons
 par tour, soit 90 000 sur 30 tours — un tiers du budget. Raisonnable.
 `run_tests` mérite un plafond plus large (la portion entre marqueurs ne
 faisait que 74 lignes sur la tâche sympy).
+
+**La traduction inverse de `resolve_path()`.** `resolve_path` traduit
+`/testbed` vers la racine réelle, à l'entrée. Il faut le chemin
+retour, à la sortie : `to_prompt_path(real_path, testbed_path)`, qui
+remplace la racine réelle par `/testbed`.
+
+*Pourquoi c'est obligatoire et non cosmétique.* Le sujet impose à
+`search_code` un format à **chemin absolu**
+(`/absolute/path_to_file.py:<line_number> <line_content>`, V.5.2), et
+la capture de la p. 7 montre ce que le correcteur attend :
+`/testbed/src/mail.py:65`. Or en mode local, `grep` renvoie
+`/home/user/repo/src/mail.py`. Sans retraduction, trois conséquences :
+
+1. le format attendu n'est pas respecté, et les outils sont testés
+   indépendamment (V.5) ;
+2. le prompt se contredit — il affirme que le dépôt est `/testbed`, et
+   les observations montrent autre chose, ce qui est exactement le
+   genre d'incohérence qui fait divaguer un modèle ;
+3. l'arborescence de la machine du correcteur fuite dans le prompt.
+
+*Qui est concerné.* Les trois outils de recherche de **3.3** et
+`list_files` de **3.2**, c'est-à-dire tout ce qui renvoie des chemins.
+`read_file` ne renvoie que des numéros et du contenu : il n'est pas
+concerné.
+
+*Où l'écrire.* Dans `src/tools/paths.py`, à côté de `resolve_path` :
+les deux fonctions forment une paire et partagent le piège du préfixe.
+En mode conteneur, `to_prompt_path` est un non-événement, comme
+`resolve_path` — même propriété, pour la même raison.
 
 ### ⬜ 3.2 — `read_file` et `list_files`
 
