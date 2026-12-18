@@ -415,7 +415,7 @@ le LLM, et des milliers de jetons brûlés pour rien.
 ### Vue d'ensemble
 
 ```
-Phase 1  DockerManager                     [7/12]
+Phase 1  DockerManager                     [11/12]
 Phase 2  Les deux runners                  [0/3]
 Phase 3  Les neuf outils                   [0/7]
 Phase 4  Le serveur MCP                    [0/2]
@@ -729,7 +729,7 @@ l'hôte), puis `result.exit_code in TIMEOUT_EXIT_CODES` (lecture du code).
 uv run flake8 src/tools/docker_manager.py && uv run mypy src/tools/docker_manager.py
 ```
 
-### ⬜ 1.9 — Ajouter `exec_argv()`
+### ✅ 1.9 — Ajouter `exec_argv()`
 
 **Problème.** Voir **B.3**. Sept outils sur neuf n'ont besoin ni de
 shell ni de conda.
@@ -796,7 +796,7 @@ with DockerManager(IMG, 'test') as d:
 "
 ```
 
-### ⬜ 1.10 — `copy_in()`
+### ✅ 1.10 — `copy_in()`
 
 **Problème.** Le `eval_script` arrive dans `task.json` sous forme de
 **texte**. `bash` a besoin d'un **fichier**.
@@ -831,7 +831,7 @@ puis `DockerError` si échec.
 
 Importer `from pathlib import Path`.
 
-### ⬜ 1.11 — Passer les échecs en `logger.debug`
+### ✅ 1.11 — Passer les échecs en `logger.debug`
 
 **Problème.** `run_docker_command` journalise en `WARNING` tout code de
 retour non nul. Or la plupart sont **normaux** : un `grep` sans
@@ -842,7 +842,7 @@ sains. Sur 30 itérations, les journaux deviennent illisibles.
 **Choix.** `logger.debug` pour un code non nul ordinaire ;
 `logger.error` reste pour le timeout et `logger.warning` pour le pull.
 
-### ⬜ 1.12 — Tests unitaires
+### ✅ 1.12 — Tests unitaires
 
 **Problème.** Le dépôt a une CI GitHub, qui **n'a pas de démon Docker**.
 Les tests ne peuvent pas lancer de conteneur.

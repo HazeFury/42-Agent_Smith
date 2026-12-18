@@ -90,6 +90,7 @@ def run_docker_command(
             capture_output=True,
             check=False,
             timeout=timeout,
+            input=b""
         )
     except FileNotFoundError as err:
         raise DockerError(

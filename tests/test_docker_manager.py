@@ -1,4 +1,10 @@
-"""Tests for the cleanup guarantees of DockerManager.start()."""
+"""Tests for DockerManager: cleanup guarantees, and the commands it
+builds.
+
+No Docker daemon is involved: run_docker_command is replaced by a fake
+that records its calls, so the tests check this module's logic and run
+in a CI that has no daemon.
+"""
 
 from __future__ import annotations
 
@@ -201,3 +207,139 @@ def test_exec_argv_before_start_raises(
     monkeypatch.setattr(docker_manager, "run_docker_command", fake)
     with pytest.raises(DockerError):
         DockerManager("img:latest", "task-1").exec_argv(["ls"])
+
+
+def test_exec_shell_builds_the_command_with_conda_and_the_workdir(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = RecordingDocker()
+    manager = _running_manager(monkeypatch, fake)
+    manager.exec_shell("pytest -x")
+    assert fake.args[:6] == [
+        "exec", "--workdir", "/testbed", "c1", "bash", "-c",
+    ]
+    # The whole script is ONE argument, so the host shell never sees it.
+    assert len(fake.args) == 7
+    assert fake.args[6] == f"{docker_manager.CONDA_ACTIVATE} && pytest -x"
+
+
+def test_exec_shell_honours_a_custom_workdir(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = RecordingDocker()
+    manager = _running_manager(monkeypatch, fake)
+    manager.exec_shell("ls", workdir="/tmp")
+    assert fake.args[1:3] == ["--workdir", "/tmp"]
+
+
+def test_exec_shell_without_conda_leaves_the_command_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = RecordingDocker()
+    manager = _running_manager(monkeypatch, fake)
+    manager.exec_shell("echo hi", use_conda=False)
+    assert docker_manager.CONDA_ACTIVATE not in fake.args[6]
+    assert fake.args[6] == "echo hi"
+
+
+def test_exec_shell_timeout_wraps_the_script_and_widens_the_host_delay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = RecordingDocker()
+    manager = _running_manager(monkeypatch, fake)
+    manager.exec_shell("sleep 60", use_conda=False, container_timeout=30)
+    # `timeout` runs inside the container, around an inner `bash -c`.
+    assert fake.args[6] == "timeout -k 5s 30s bash -c 'sleep 60'"
+    # The host gives up last: 30 + 5 (SIGKILL grace) + 15 (client grace).
+    assert fake.timeout == 50.0
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "timed_out"),
+    [(0, False), (1, False), (124, True), (137, True)],
+)
+def test_exec_shell_flags_the_exit_codes_of_timeout(
+    monkeypatch: pytest.MonkeyPatch, exit_code: int, timed_out: bool
+) -> None:
+    manager = _running_manager(monkeypatch, RecordingDocker(exit_code))
+    result = manager.exec_shell("sleep 60", container_timeout=1)
+    assert result.timed_out is timed_out
+
+
+def test_exec_shell_before_start_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = RecordingDocker()
+    monkeypatch.setattr(docker_manager, "run_docker_command", fake)
+    with pytest.raises(DockerError):
+        DockerManager("img:latest", "task-1").exec_shell("ls")
+    assert fake.args == []
+
+
+def test_stop_without_start_does_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nothing was created, so there is nothing to remove, and no error."""
+    fake = FakeDocker()
+    manager = _manager(monkeypatch, fake)
+    manager.stop()
+    assert fake.verbs == []
+
+
+def test_second_start_creates_nothing_more(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = FakeDocker()
+    manager = _manager(monkeypatch, fake)
+    manager.start()
+    manager.start()
+    assert fake.verbs == ["image-inspect", "run"]
+
+
+class ImageDocker:
+    """Stand-in for run_docker_command, for the `ensure_image` paths."""
+
+    def __init__(self, inspect_ok: bool, pull_ok: bool) -> None:
+        self.inspect_ok = inspect_ok
+        self.pull_ok = pull_ok
+        self.verbs: List[str] = []
+
+    def __call__(self, args: List[str], timeout: float = 0.0) -> CommandResult:
+        verb = args[0]
+        self.verbs.append(verb)
+        if verb == "image":
+            return CommandResult(exit_code=0 if self.inspect_ok else 1)
+        if verb == "pull":
+            return CommandResult(
+                exit_code=0 if self.pull_ok else 1,
+                stderr="" if self.pull_ok else "manifest unknown",
+            )
+        return CommandResult()
+
+
+def test_ensure_image_skips_the_pull_when_the_image_is_local(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = ImageDocker(inspect_ok=True, pull_ok=True)
+    monkeypatch.setattr(docker_manager, "run_docker_command", fake)
+    DockerManager("img:latest", "task-1").ensure_image()
+    assert fake.verbs == ["image"]
+
+
+def test_ensure_image_pulls_a_missing_image(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = ImageDocker(inspect_ok=False, pull_ok=True)
+    monkeypatch.setattr(docker_manager, "run_docker_command", fake)
+    DockerManager("img:latest", "task-1").ensure_image()
+    assert fake.verbs == ["image", "pull"]
+
+
+def test_ensure_image_raises_when_the_pull_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = ImageDocker(inspect_ok=False, pull_ok=False)
+    monkeypatch.setattr(docker_manager, "run_docker_command", fake)
+    with pytest.raises(DockerError, match="could not be pulled"):
+        DockerManager("img:latest", "task-1").ensure_image()
+    assert fake.verbs == ["image", "pull"]
