@@ -13,7 +13,11 @@ from src.models.models_private import CommandResult
 
 logger = get_logger(__name__)
 
-#: Exit status POSIX shells use for "killed by timeout".
+#: Exit status GNU coreutils' `timeout` returns when it killed the
+#: command for exceeding its limit. It is `timeout`'s own convention,
+#: not a POSIX one: the command itself dies of SIGTERM, which would be
+#: 143, and `timeout` substitutes 124 so that a timeout stays
+#: distinguishable from a SIGTERM sent by anything else.
 TIMEOUT_EXIT_CODE = 124
 DEFAULT_HOST_TIMEOUT_SECONDS = 120.0
 #: Safety net against a pull that hangs forever. If the image is missing,
@@ -113,7 +117,13 @@ def run_docker_command(
     stderr = completed.stderr.decode("utf-8", errors="replace")
 
     if completed.returncode != 0:
-        logger.warning(
+        # debug, not warning: here a non-zero code is usually normal. A
+        # grep with no match, an `image inspect` on a missing image and a
+        # failing test all exit non-zero, and the caller wants to know.
+        # As warnings they hide the only real one (the pull) and fill the
+        # logs over 30 iterations. To see them:
+        # AGENT_SMITH_LOG_LEVEL=DEBUG
+        logger.debug(
             f"docker {' '.join(args)} failed "
             f"(exit {completed.returncode}): {stderr.strip()}"
         )
