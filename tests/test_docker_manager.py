@@ -178,7 +178,7 @@ def test_exec_argv_timeout_wraps_the_list_and_widens_the_host_delay(
 ) -> None:
     fake = RecordingDocker()
     manager = _running_manager(monkeypatch, fake)
-    manager.exec_argv(["sleep", "60"], container_timeout=30)
+    manager.exec_argv(["sleep", "60"], inner_timeout=30)
     assert fake.args == [
         "exec", "--workdir", "/testbed", "c1",
         "timeout", "-k", "5s", "30s", "sleep", "60",
@@ -196,7 +196,7 @@ def test_exec_argv_flags_the_exit_codes_of_timeout(
     monkeypatch: pytest.MonkeyPatch, exit_code: int, timed_out: bool
 ) -> None:
     manager = _running_manager(monkeypatch, RecordingDocker(exit_code))
-    result = manager.exec_argv(["sleep", "60"], container_timeout=1)
+    result = manager.exec_argv(["sleep", "60"], inner_timeout=1)
     assert result.timed_out is timed_out
 
 
@@ -247,7 +247,7 @@ def test_exec_shell_timeout_wraps_the_script_and_widens_the_host_delay(
 ) -> None:
     fake = RecordingDocker()
     manager = _running_manager(monkeypatch, fake)
-    manager.exec_shell("sleep 60", use_conda=False, container_timeout=30)
+    manager.exec_shell("sleep 60", use_conda=False, inner_timeout=30)
     # `timeout` runs inside the container, around an inner `bash -c`.
     assert fake.args[6] == "timeout -k 5s 30s bash -c 'sleep 60'"
     # The host gives up last: 30 + 5 (SIGKILL grace) + 15 (client grace).
@@ -262,7 +262,7 @@ def test_exec_shell_flags_the_exit_codes_of_timeout(
     monkeypatch: pytest.MonkeyPatch, exit_code: int, timed_out: bool
 ) -> None:
     manager = _running_manager(monkeypatch, RecordingDocker(exit_code))
-    result = manager.exec_shell("sleep 60", container_timeout=1)
+    result = manager.exec_shell("sleep 60", inner_timeout=1)
     assert result.timed_out is timed_out
 
 

@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import os
 import shlex
-import subprocess
 from types import TracebackType
 from pathlib import Path
 
 from src.core.exceptions import DockerError
 from src.core.logger import get_logger
 from src.models.models_private import CommandResult
+from src.tools.process import run_subprocess, TIMEOUT_EXIT_CODE
 
 logger = get_logger(__name__)
 
@@ -18,7 +18,6 @@ logger = get_logger(__name__)
 #: not a POSIX one: the command itself dies of SIGTERM, which would be
 #: 143, and `timeout` substitutes 124 so that a timeout stays
 #: distinguishable from a SIGTERM sent by anything else.
-TIMEOUT_EXIT_CODE = 124
 DEFAULT_HOST_TIMEOUT_SECONDS = 120.0
 #: Safety net against a pull that hangs forever. If the image is missing,
 #: the pull is paid out of the 900 s task budget, and the grader's own
@@ -85,55 +84,16 @@ def run_docker_command(
             caller can recover from that, so it stops the run.
     """
     try:
-        completed = subprocess.run(
-            ["docker", *args],
-            capture_output=True,
-            check=False,
-            timeout=timeout,
-            input=b""
+        return run_subprocess(
+            argv=["docker", *args],
+            timeout=timeout
         )
+
     except FileNotFoundError as err:
         raise DockerError(
             "The 'docker' executable was not found on PATH. Install Docker "
             "Engine, or check that /usr/bin/docker is reachable."
         ) from err
-    except subprocess.TimeoutExpired as err:
-        # Quand une commande est tuee, on recupere ce qu'elle avait
-        # deja dit, en se protegeant des deux facons dont cette
-        # recuperation peut echouer : l'absence totale de donnees
-        # (or b"", b = bytes) et des donnees coupees en plein milieu
-        #  errors="replace" évite un plantage si un caractère est illisible.
-        partial_out = (err.stdout or b"").decode("utf-8", errors="replace")
-        partial_err = (err.stderr or b"").decode("utf-8", errors="replace")
-        notice = f"docker {' '.join(args)} was killed after {timeout}s."
-        logger.error(f"{notice} Partial stderr: {partial_err.strip()}")
-        return CommandResult(
-            stdout=partial_out,
-            stderr=f"{notice}\n{partial_err}" if partial_err else notice,
-            exit_code=TIMEOUT_EXIT_CODE,
-            timed_out=True,
-        )
-
-    stdout = completed.stdout.decode("utf-8", errors="replace")
-    stderr = completed.stderr.decode("utf-8", errors="replace")
-
-    if completed.returncode != 0:
-        # debug, not warning: here a non-zero code is usually normal. A
-        # grep with no match, an `image inspect` on a missing image and a
-        # failing test all exit non-zero, and the caller wants to know.
-        # As warnings they hide the only real one (the pull) and fill the
-        # logs over 30 iterations. To see them:
-        # AGENT_SMITH_LOG_LEVEL=DEBUG
-        logger.debug(
-            f"docker {' '.join(args)} failed "
-            f"(exit {completed.returncode}): {stderr.strip()}"
-        )
-
-    return CommandResult(
-        stdout=stdout,
-        stderr=stderr,
-        exit_code=completed.returncode,
-    )
 
 
 class DockerManager:
@@ -306,7 +266,7 @@ class DockerManager:
         self,
         command: str,
         workdir: str = TESTBED_PATH,
-        container_timeout: float | None = None,
+        inner_timeout: float | None = None,
         use_conda: bool = True,
     ) -> CommandResult:
         """Run a shell command inside the container.
@@ -328,7 +288,7 @@ class DockerManager:
             command: Shell command, run by ``bash`` in the container.
             workdir: Directory to run it from; the repository root by
                 default.
-            container_timeout: Seconds before the command is killed
+            inner_timeout: Seconds before the command is killed
                 INSIDE the container, by its own `timeout` utility. None
                 lets it run until the host backstop.
             use_conda: Activate the ``testbed`` environment first. Turn
@@ -346,30 +306,30 @@ class DockerManager:
             f"{CONDA_ACTIVATE} && {command}" if use_conda else command
         )
 
-        if container_timeout is None:
+        if inner_timeout is None:
             # No limit inside the container. Only the host backstop applies,
             # and it kills the docker client, not the process in the
             # container.
             timed_script = shell_script
             host_timeout = DEFAULT_HOST_TIMEOUT_SECONDS
         else:
-            # `timeout` runs INSIDE the container. After container_timeout
+            # `timeout` runs INSIDE the container. After inner_timeout
             # seconds it sends SIGTERM (a polite stop). If the command is
             # still alive SIGKILL_GRACE_SECONDS later, it sends SIGKILL
             # (a forced stop). shlex.quote keeps the whole script as ONE
             # argument for the inner `bash -c`.
             timed_script = (
                 f"timeout -k {SIGKILL_GRACE_SECONDS}s "
-                f"{int(container_timeout)}s "
+                f"{int(inner_timeout)}s "
                 f"bash -c {shlex.quote(shell_script)}"
             )
             # The host must give up LAST. Wait for the SIGTERM delay, the
             # SIGKILL delay, and some extra seconds, so the docker client
             # can still receive the exit code (124 or 137) and the output
-            # before Python stops it. With container_timeout=30:
+            # before Python stops it. With inner_timeout=30:
             # 30 + 5 + 15 = 50 s.
             host_timeout = (
-                container_timeout
+                inner_timeout
                 + SIGKILL_GRACE_SECONDS
                 + DOCKER_CLIENT_GRACE_SECONDS
             )
@@ -394,7 +354,7 @@ class DockerManager:
             self,
             argv: list[str],
             workdir: str = TESTBED_PATH,
-            container_timeout: float | None = None,
+            inner_timeout: float | None = None,
             ) -> CommandResult:
         """Run a program inside the container, without any shell.
 
@@ -413,7 +373,7 @@ class DockerManager:
                 e.g. ["grep", "-rn", "pattern", "/testbed"].
             workdir: Directory to run it from; the repository root by
                 default.
-            container_timeout: Seconds before the command is killed
+            inner_timeout: Seconds before the command is killed
                 INSIDE the container, by its own `timeout` utility. None
                 lets it run until the host backstop (see exec_shell()).
 
@@ -426,7 +386,7 @@ class DockerManager:
         """
         self._required_started()
 
-        if container_timeout is None:
+        if inner_timeout is None:
             command_argv = [*argv]
             host_timeout = DEFAULT_HOST_TIMEOUT_SECONDS
         else:
@@ -434,11 +394,11 @@ class DockerManager:
                 "timeout",
                 "-k",
                 f"{SIGKILL_GRACE_SECONDS}s",
-                f"{int(container_timeout)}s",
+                f"{int(inner_timeout)}s",
                 *argv
                 ]
             host_timeout = (
-                container_timeout
+                inner_timeout
                 + SIGKILL_GRACE_SECONDS
                 + DOCKER_CLIENT_GRACE_SECONDS
                 )

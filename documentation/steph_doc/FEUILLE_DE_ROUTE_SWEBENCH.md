@@ -594,7 +594,7 @@ SIGKILL_GRACE_SECONDS = 5        # le "-k 5s"
 DOCKER_CLIENT_GRACE_SECONDS = 15.0
 ```
 
-**La chronologie, pour `container_timeout=30` :**
+**La chronologie, pour `inner_timeout=30` :**
 
 ```
 t=0s   ──▶ la commande demarre
@@ -613,7 +613,7 @@ neutralise : `stop()` fait `docker rm --force`, et tout ce qui vit dans
 le conteneur disparaît avec lui. Les survivants sont bornés à la durée
 d'une tâche.
 
-**Vérifié :** `sleep 60` avec `container_timeout=3` → 3,1 s, code 124,
+**Vérifié :** `sleep 60` avec `inner_timeout=3` → 3,1 s, code 124,
 `timed_out=True`, sortie partielle `'debut'` conservée, et le `sleep`
 disparu du conteneur.
 
@@ -626,7 +626,7 @@ deux est appelé.
 | Avant | Après | Pourquoi |
 |---|---|---|
 | `exec()` | `exec_shell()` | distinguer de `exec_argv()` |
-| paramètre `timeout` | `container_timeout` | dit que le délai s'applique **dans** le conteneur |
+| paramètre `timeout` | `inner_timeout` | dit que le délai s'applique **dans** le conteneur |
 | `inner` (deux sens) | `shell_script`, puis `timed_script` | un nom par étape : la commande, puis la commande enveloppée par `timeout` |
 | `client_timeout` | `host_timeout` | le délai de l'hôte, par opposition à celui du conteneur |
 | `DEFAULT_DOCKER_TIMEOUT_SECONDS` | `DEFAULT_HOST_TIMEOUT_SECONDS` | il sert aussi à `run_docker_command`, pas seulement à `exec` |
@@ -653,16 +653,16 @@ reste là, pour le `&&`.
 
 | | Où il s'applique | Ce qu'il tue |
 |---|---|---|
-| `container_timeout` | dans le conteneur, par l'utilitaire `timeout` | le vrai processus |
-| `host_timeout` | sur l'hôte, calculé : `container_timeout + 5 + 15` | le client `docker`, **pas** le processus du conteneur |
+| `inner_timeout` | dans le conteneur, par l'utilitaire `timeout` | le vrai processus |
+| `host_timeout` | sur l'hôte, calculé : `inner_timeout + 5 + 15` | le client `docker`, **pas** le processus du conteneur |
 
-`container_timeout=None` ne veut pas dire « sans limite » : il reste le
+`inner_timeout=None` ne veut pas dire « sans limite » : il reste le
 délai de l'hôte (120 s), qui laisse le processus vivant dans le
-conteneur. **Règle : toujours passer un `container_timeout`**, `get_patch`
+conteneur. **Règle : toujours passer un `inner_timeout`**, `get_patch`
 compris (30 s suffisent en général). Git peut être borné comme toute
 autre commande du conteneur.
 
-**Ce qu'un `container_timeout` ne peut pas borner** : les commandes qui
+**Ce qu'un `inner_timeout` ne peut pas borner** : les commandes qui
 ne tournent pas dans le conteneur, mais sur l'hôte, via
 `run_docker_command()`.
 
@@ -700,7 +700,7 @@ conteneur. Les 5 s du SIGKILL plus 15 s de marge garantissent que le
 client a fini avant que Python ne l'arrête.
 
 Dans le code, tout est dans `exec_shell()` : le préfixe `timeout -k …`
-(délai du conteneur), la somme `container_timeout + 5 + 15` (délai de
+(délai du conteneur), la somme `inner_timeout + 5 + 15` (délai de
 l'hôte), puis `result.exit_code in TIMEOUT_EXIT_CODES` (lecture du code).
 
 ---
@@ -750,7 +750,7 @@ shell ni de conda.
         self,
         argv: list[str],
         workdir: str = TESTBED_PATH,
-        container_timeout: float | None = None,
+        inner_timeout: float | None = None,
     ) -> CommandResult:
         """Run a command inside the container without any shell.
 
@@ -762,7 +762,7 @@ shell ni de conda.
         Args:
             argv: Program and its arguments, already split.
             workdir: Directory to run it from.
-            container_timeout: Seconds before the command is killed
+            inner_timeout: Seconds before the command is killed
                 INSIDE the container. None lets it run until the host
                 backstop.
 
@@ -776,8 +776,8 @@ shell ni de conda.
 
 Le corps suit `exec_shell()` de près :
 1. garde `if not self._started` → `DockerError` ;
-2. si `container_timeout` n'est pas `None`, préfixer la liste par
-   `["timeout", "-k", f"{SIGKILL_GRACE_SECONDS}s", f"{int(container_timeout)}s"]`
+2. si `inner_timeout` n'est pas `None`, préfixer la liste par
+   `["timeout", "-k", f"{SIGKILL_GRACE_SECONDS}s", f"{int(inner_timeout)}s"]`
    — **pas de `shlex.quote` ici**, puisqu'il n'y a pas de shell ;
 3. `run_docker_command(["exec", "--workdir", workdir, self.container_name, *argv], timeout=host_timeout)` ;
 4. mapper `TIMEOUT_EXIT_CODES` vers `timed_out`.
@@ -791,7 +791,7 @@ IMG = 'swebench/sweb.eval.x86_64.sympy_1776_sympy-13480:latest'
 with DockerManager(IMG, 'test') as d:
     r = d.exec_argv(['grep', '-rn', 'cotm', '--include=*.py', '/testbed'])
     print(r.exit_code, r.stdout.strip()[:120])
-    r = d.exec_argv(['sleep', '60'], container_timeout=3)
+    r = d.exec_argv(['sleep', '60'], inner_timeout=3)
     print('timeout:', r.exit_code, r.timed_out)
 "
 ```
@@ -910,12 +910,12 @@ class LocalRunner:
         self,
         argv: list[str],
         workdir: str | None = None,
-        container_timeout: float | None = None,
+        inner_timeout: float | None = None,
     ) -> CommandResult: ...
 ```
 
 Corps : `subprocess.run(argv, cwd=workdir or self.testbed_path,
-capture_output=True, check=False, timeout=container_timeout,
+capture_output=True, check=False, timeout=inner_timeout,
 input=b"")`, enveloppé
 dans le même `try/except TimeoutExpired` que `run_docker_command`.
 
@@ -1155,7 +1155,7 @@ suivant** puisque l'observation reste dans l'historique.
 1. écrire le `eval_script` de la tâche dans un fichier temporaire sur
    l'hôte ;
 2. `copy_in()` vers `/tmp/eval.sh` dans le conteneur ;
-3. `exec_shell("bash /tmp/eval.sh", container_timeout=...)` ;
+3. `exec_shell("bash /tmp/eval.sh", inner_timeout=...)` ;
 4. **extraire la portion entre `>>>>> Start Test Output` et
    `>>>>> End Test Output`** ;
 5. tronquer la **fin** (les échecs sont à la fin) avec le marqueur
