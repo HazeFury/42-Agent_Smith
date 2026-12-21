@@ -3,15 +3,19 @@
 import tempfile
 from pathlib import Path
 
-from src.core.exceptions import ToolError
+from src.core.exceptions import AgentSmithException, ToolError
 from src.tools.docker_manager import DockerManager
 from src.tools.local_runner import LocalRunner
-from src.tools.swebench_tools.paths import resolve_path
 from src.tools.swebench_tools.common import truncate
+from src.tools.swebench_tools.paths import PROMPT_ROOT, resolve_path
 
 #: Tests of a large repository take minutes, not seconds. The agent
 #: passes its own value, so that the budget of a run stays in one place.
 RUN_TESTS_TIMEOUT_SECONDS = 300.0
+
+#: Shorter than the tests: what the model runs here is meant to answer
+#: quickly, and a command that hangs costs it a step for nothing.
+RUN_COMMAND_TIMEOUT_SECONDS = 100.0
 
 #: Parses the file named by its first argument, prints "line N: why" and
 #: exits non-zero if Python could not read it. Parsed, not imported: the
@@ -236,4 +240,73 @@ def get_patch(runner: LocalRunner | DockerManager) -> str:
         )
     return result.stdout
 
-def run_command()
+
+def run_command(
+        runner: LocalRunner | DockerManager,
+        testbed_path: str,
+        command: str,
+        workdir: str = PROMPT_ROOT,
+        inner_timeout: float = RUN_COMMAND_TIMEOUT_SECONDS,
+        ) -> str:
+    """Run a shell command in the repository and report all of it.
+
+    The way out when the other tools are not enough: a real shell, so
+    `&&`, pipes and redirections all work. A command that fails is not
+    an error here, it is the answer: its exit code is reported like the
+    rest.
+
+    Args:
+        runner: Where the command runs, container or host.
+        testbed_path: Real repository root.
+        command: The shell command to run.
+        workdir: Where to run it, under /testbed.
+        inner_timeout: How long to let it run.
+
+    Returns:
+        Three sections: exit_code, stdout and stderr. Each stream is
+        cut from its end if long, the three headings always stay.
+
+    Raises:
+        ToolError: If workdir is outside the repository or does not
+            exist.
+    """
+    real_workdir = resolve_path(workdir, testbed_path)
+
+    try:
+        # Conda stays on, the default: this is the one tool where the
+        # model runs Python with no script to set the environment up.
+        result = runner.exec_shell(
+            command, workdir=real_workdir, inner_timeout=inner_timeout
+        )
+    except AgentSmithException as err:
+        # A missing workdir stops the whole step as an AgentSmithError.
+        # The model can recover from it by naming another one, so it
+        # arrives as an observation instead.
+        raise ToolError(str(err)) from err
+
+    # 124 is the exit code of a command killed for being too long, a
+    # GNU convention the model would read as a plain failure.
+    exit_line = (
+        f"timed out after {inner_timeout:g}s"
+        if result.timed_out
+        else str(result.exit_code)
+    )
+    # Each stream on its own, never the whole block: cutting the block
+    # from the end would drop the headings and the exit code with them.
+    # rstrip: a stream ends with a newline, which would show up as a
+    # blank line between two sections. Only the end, so that indented
+    # output keeps its shape.
+    stdout = truncate(
+        result.stdout, MAX_LINES_TO_REPORT, keep="tail"
+    ).rstrip("\n")
+    stderr = truncate(
+        result.stderr, MAX_LINES_TO_REPORT, keep="tail"
+    ).rstrip("\n")
+
+    # "(empty)" rather than nothing: a blank section reads like a tool
+    # that lost something.
+    return (
+        f"--- exit_code ---\n{exit_line}\n"
+        f"--- stdout ---\n{stdout or '(empty)'}\n"
+        f"--- stderr ---\n{stderr or '(empty)'}"
+    )

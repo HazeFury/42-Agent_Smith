@@ -18,6 +18,7 @@ from src.tools.swebench_tools.execution_tools import (
     EVAL_SCRIPT_PATH,
     edit_file,
     get_patch,
+    run_command,
     run_tests,
 )
 
@@ -671,3 +672,171 @@ def test_the_file_mode_noise_is_turned_off(
         "git add -A && git -c core.fileMode=false diff HEAD"
         "|use_conda=False"
     ]
+
+
+# --- run_command -----------------------------------------------------
+
+
+def _section(output: str, name: str) -> str:
+    """The body of one section of the three-part output."""
+    after = output.split(f"--- {name} ---\n", 1)[1]
+    return after.split("\n--- ", 1)[0]
+
+
+def test_a_command_that_works_reports_its_three_parts(
+    runner: LocalRunner,
+    repo: Path,
+) -> None:
+    output = run_command(runner, str(repo), "echo hello")
+
+    assert _section(output, "exit_code") == "0"
+    assert _section(output, "stdout") == "hello"
+    assert _section(output, "stderr") == "(empty)"
+
+
+def test_a_command_that_fails_is_an_answer_not_an_error(
+    runner: LocalRunner,
+    repo: Path,
+) -> None:
+    """The subject asks for the exit code: a non-zero one is what the
+    model wanted to know, not a failure of the tool."""
+    output = run_command(runner, str(repo), "exit 3")
+
+    assert _section(output, "exit_code") == "3"
+
+
+def test_the_two_streams_stay_apart(
+    runner: LocalRunner,
+    repo: Path,
+) -> None:
+    """The opposite of run_tests, where they had to be merged: here
+    the subject asks for the three values separately."""
+    output = run_command(runner, str(repo), "echo out; echo err >&2")
+
+    assert _section(output, "stdout") == "out"
+    assert _section(output, "stderr") == "err"
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("echo a && echo b", "a\nb"),
+        ("echo hello | tr a-z A-Z", "HELLO"),
+        ("echo written > out.txt; cat out.txt", "written"),
+    ],
+)
+def test_the_shell_is_a_real_shell(
+    runner: LocalRunner,
+    repo: Path,
+    command: str,
+    expected: str,
+) -> None:
+    """The one tool that exposes a shell on purpose: the way out when
+    the other eight are not enough."""
+    output = run_command(runner, str(repo), command)
+
+    assert _section(output, "stdout") == expected
+
+
+def test_the_headings_survive_a_long_output(
+    runner: LocalRunner,
+    repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each stream is cut on its own. Cutting the whole block from the
+    end would drop the headings, and the exit code with them."""
+    monkeypatch.setattr(
+        "src.tools.swebench_tools.execution_tools.MAX_LINES_TO_REPORT", 2
+    )
+
+    output = run_command(runner, str(repo), "seq 1 20")
+
+    assert _section(output, "exit_code") == "0"
+    assert output.startswith("--- exit_code ---")
+    assert "--- stdout ---" in output
+    assert "--- stderr ---" in output
+    assert "20" in output
+    assert "of 20 lines" in output
+
+
+@pytest.mark.parametrize(
+    "workdir", ["/testbed/src", "src", "/testbed/src/../src"]
+)
+def test_the_workdir_is_read_the_way_the_model_writes_it(
+    runner: LocalRunner,
+    repo: Path,
+    workdir: str,
+) -> None:
+    output = run_command(runner, str(repo), "ls", workdir=workdir)
+
+    assert _section(output, "stdout") == "mail.py"
+
+
+def test_the_workdir_defaults_to_the_repository_root(
+    runner: LocalRunner,
+    repo: Path,
+) -> None:
+    output = run_command(runner, str(repo), "ls")
+
+    assert "docs.rst" in _section(output, "stdout")
+
+
+@pytest.mark.parametrize(
+    "escaping", ["/etc", "/testbed/../..", "../../etc"]
+)
+def test_a_workdir_outside_the_repository_is_refused(
+    runner: LocalRunner,
+    repo: Path,
+    escaping: str,
+) -> None:
+    with pytest.raises(ToolError):
+        run_command(runner, str(repo), "ls", workdir=escaping)
+
+
+def test_a_workdir_that_does_not_exist_is_a_tool_error(
+    runner: LocalRunner,
+    repo: Path,
+) -> None:
+    """An AgentSmithException would stop the whole step; the model can
+    recover from this one by naming another directory."""
+    with pytest.raises(ToolError) as err:
+        run_command(runner, str(repo), "ls", workdir="/testbed/absent")
+
+    assert "does not exist" in str(err.value)
+
+
+def test_a_command_that_hangs_says_so_and_not_124(
+    runner: LocalRunner,
+    repo: Path,
+) -> None:
+    """124 is a GNU convention the model would read as a plain
+    failure."""
+    output = run_command(
+        runner, str(repo), "sleep 5", inner_timeout=0.3
+    )
+
+    assert _section(output, "exit_code") == "timed out after 0.3s"
+
+
+def test_conda_is_left_on(
+    repo: Path,
+) -> None:
+    """The one execution tool that needs it: here the model runs
+    Python with no script to set the environment up."""
+    seen: list[bool] = []
+    runner = LocalRunner(str(repo))
+    real_exec_shell = runner.exec_shell
+
+    def spy(
+        command: str,
+        workdir: str | None = None,
+        inner_timeout: float | None = None,
+        use_conda: bool = True,
+    ) -> CommandResult:
+        seen.append(use_conda)
+        return real_exec_shell(command, workdir, inner_timeout, use_conda)
+
+    runner.exec_shell = spy  # type: ignore[method-assign]
+    run_command(runner, str(repo), "true")
+
+    assert seen == [True]
