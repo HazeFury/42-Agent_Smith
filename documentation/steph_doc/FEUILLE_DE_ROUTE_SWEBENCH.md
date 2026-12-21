@@ -417,7 +417,7 @@ le LLM, et des milliers de jetons brûlés pour rien.
 ```
 Phase 1  DockerManager                     [12/12]
 Phase 2  Les deux runners                  [3/3]
-Phase 3  Les neuf outils                   [4/7]
+Phase 3  Les neuf outils                   [5/5]
 Phase 4  Le serveur MCP                    [0/2]
 Phase 5  L'agent                           [0/5]
 Phase 6  Mesure et rapport                 [0/3]
@@ -1507,7 +1507,7 @@ disant « c'est fait, mais erreur ligne 2 », il sait qu'un second
 `edit_file` répare. C'est ce que fait un éditeur de texte : il souligne
 en rouge sans annuler la frappe.
 
-### ⬜ 3.5 — `run_tests`, `get_patch`, `run_command`
+### ✅ 3.5 — `run_tests`, `get_patch`, `run_command`
 
 **`run_tests()`**
 
@@ -1672,6 +1672,11 @@ Les deux morceaux sont obligatoires :
 Comme il y a un `&&`, c'est un des rares cas qui a besoin d'un shell —
 mais pas de conda. `exec_shell(..., use_conda=False)` convient.
 
+**Et `result.success` se teste avant le patch vide.** Un git qui échoue
+n'écrit rien sur stdout non plus : répondre « the patch is empty »
+enverrait l'agent refaire un travail déjà fait. `ToolError` d'abord,
+phrase du patch vide ensuite.
+
 Ne **pas** tronquer la sortie de `get_patch` : c'est la solution
 elle-même. En revanche, prévenir si elle est vide — un patch vide
 signifie que l'agent n'a rien modifié, et c'est une information
@@ -1759,6 +1764,75 @@ stderr et le code de retour. Format de sortie :
 
 Troncature par la **fin**. C'est aussi la soupape de sûreté : si un
 outil manque à l'agent, il peut s'en sortir avec `run_command`.
+
+#### Les cinq décisions de `run_command` (note pédagogique)
+
+**① Tronquer chaque flux, jamais le bloc.** C'est le piège principal.
+Tronquer le bloc assemblé par la fin détruit l'en-tête — et le code de
+retour avec, c'est-à-dire l'information la plus utile des trois.
+Mesuré, avec un plafond de 4 lignes :
+
+```
+=== le BLOC assemblé, tronqué ===     === chaque flux, puis assemblé ===
+[Truncated: showing 4 of 11 lines]    --- exit_code ---
+ligne 4                               0
+ligne 5                               --- stdout ---
+--- stderr ---                        [Truncated: showing 4 of 6 lines]
+(rien)                                ligne 2 … ligne 5
+                                      --- stderr ---
+```
+
+L'ossature doit survivre quoi qu'il arrive : le modèle apprend un
+format et le relit toujours de la même façon.
+
+**② `workdir` vient du modèle, donc `resolve_path`.** Et `PROMPT_ROOT`
+comme valeur par défaut, pas `testbed_path` : le modèle raisonne en
+`/testbed`, la traduction est le travail de `resolve_path`. Les deux
+coïncident en mode agent, seul `PROMPT_ROOT` est juste en mode local.
+
+Un dossier inexistant lève `AgentSmithException`, qui **arrête le tour**
+de l'agent :
+
+```
+Could not run bash in /tmp/…/absent: /tmp/…/absent does not exist.
+```
+
+Or le modèle peut s'en remettre — il lui suffit de nommer un autre
+dossier. L'exception est donc convertie en `ToolError`, qui lui arrive
+comme une observation. C'est le seul outil des neuf qui en a besoin,
+parce que c'est le seul où le modèle choisit le répertoire de travail.
+
+**③ Conda reste allumé**, et c'est le seul des trois outils
+d'exécution dans ce cas : `run_tests` a son script pour l'activer,
+`get_patch` n'utilise que git. Ici le modèle lance du Python sans rien
+pour préparer l'environnement — c'est le risque ③ de la partie D.
+
+**④ Une commande qui échoue n'est pas une erreur.** Aucun
+`if not result.success` ici, contrairement à `get_patch`. La
+distinction à tenir : *l'outil a-t-il échoué* — on lève —, ou *la
+commande a-t-elle échoué* — on rapporte, code de retour compris, comme
+le sujet le demande.
+
+**⑤ Un délai se dit en clair.** `124` est une convention GNU que le
+modèle lirait comme un échec quelconque de sa commande :
+
+```
+--- exit_code ---
+timed out after 100s
+```
+
+Même ossature, une expression conditionnelle plutôt qu'un second bloc
+de retour.
+
+**Deux détails.** Les sections vides portent `(empty)` : une section
+blanche se lit comme un outil qui a perdu quelque chose. Et chaque flux
+perd son saut de ligne final — `rstrip("\n")` et non `strip()`, pour
+qu'une sortie indentée garde sa forme.
+
+**Le contraste avec `run_tests`.** Là-bas, `2>&1` fusionnait les deux
+flux pour retrouver les marqueurs dans l'ordre. Ici le sujet demande
+les trois valeurs **séparées**. Deux décisions opposées sur la même
+question, chacune dictée par ce qu'on cherche à lire.
 
 ---
 
