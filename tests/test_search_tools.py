@@ -19,6 +19,7 @@ from src.tools.swebench_tools.search_tools import (
     search_code,
     search_function_or_class_definition_in_code as search_definition,
 )
+from src.tools.swebench_tools.search_tools import find_references
 
 
 @pytest.fixture
@@ -385,3 +386,266 @@ def test_a_long_output_is_cut_and_says_how_much(
     output = search_definition(defs_runner, str(defs_repo), "validate")
 
     assert "[Truncated: showing 1 of 2 lines]" in output
+
+
+# --- find_references -------------------------------------------------
+
+
+@pytest.fixture
+def refs_repo(tmp_path: Path) -> Path:
+    """A repository where a name is defined twice and used in many ways.
+
+    The line numbers are asserted on below, so adding a line here means
+    fixing the tests that name one.
+    """
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "mail.py").write_text(
+        "def validate(x):\n"                  # 1  the definition
+        "    return x\n"                      # 2
+        "\n"                                  # 3
+        "\n"                                  # 4
+        "class Validator:\n"                  # 5
+        "    def validate(self, x):\n"        # 6  an override
+        "        return validate(x)\n"        # 7  a use
+    )
+    (tmp_path / "src" / "user.py").write_text(
+        "from mail import validate\n"         # 1  an import
+        "\n"                                  # 2
+        "result = validate(1)\n"              # 3  a call
+        "other = validate_email(2)\n"         # 4  a longer name
+        'text = "validate"\n'                 # 5  a string
+        "# validate is called above\n"        # 6  a comment
+    )
+    # Uses are looked for in Python files only.
+    (tmp_path / "README.md").write_text("validate is documented\n")
+    for excluded in EXCLUDED_DIRS:
+        (tmp_path / excluded).mkdir()
+        (tmp_path / excluded / "noise.py").write_text("validate(1)\n")
+    return tmp_path
+
+
+@pytest.fixture
+def refs_runner(refs_repo: Path) -> LocalRunner:
+    return LocalRunner(str(refs_repo))
+
+
+def test_a_use_is_returned_in_the_format_the_subject_asks(
+    refs_runner: LocalRunner,
+    refs_repo: Path,
+) -> None:
+    output = find_references(
+        refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
+    )
+
+    assert "/testbed/src/user.py:3 result = validate(1)" in output
+
+
+def test_the_definition_the_caller_points_at_is_left_out(
+    refs_runner: LocalRunner,
+    refs_repo: Path,
+) -> None:
+    """A definition is not a use of itself, and find_references would
+    otherwise answer the same thing as the definition search."""
+    output = find_references(
+        refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
+    )
+
+    assert "/testbed/src/mail.py:1 " not in output
+    assert "def validate(x):" not in output
+
+
+def test_a_same_named_definition_elsewhere_is_kept(
+    refs_runner: LocalRunner,
+    refs_repo: Path,
+) -> None:
+    """Usually an override: changing the one above breaks it, so it is
+    the most useful line of the answer, not noise."""
+    output = find_references(
+        refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
+    )
+
+    assert "/testbed/src/mail.py:6     def validate(self, x):" in output
+
+
+def test_an_import_is_a_use(
+    refs_runner: LocalRunner,
+    refs_repo: Path,
+) -> None:
+    """Renaming the symbol breaks the import line too."""
+    output = find_references(
+        refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
+    )
+
+    assert "/testbed/src/user.py:1 from mail import validate" in output
+
+
+def test_a_use_inside_a_method_is_found(
+    refs_runner: LocalRunner,
+    refs_repo: Path,
+) -> None:
+    output = find_references(
+        refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
+    )
+
+    assert "/testbed/src/mail.py:7         return validate(x)" in output
+
+
+def test_a_longer_name_that_starts_the_same_is_not_a_use(
+    refs_runner: LocalRunner,
+    refs_repo: Path,
+) -> None:
+    """What the word boundary buys."""
+    output = find_references(
+        refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
+    )
+
+    assert "validate_email" not in output
+
+
+@pytest.mark.parametrize(
+    "text_not_code",
+    ['text = "validate"', "# validate is called above"],
+)
+def test_a_string_or_a_comment_is_returned_too(
+    refs_runner: LocalRunner,
+    refs_repo: Path,
+    text_not_code: str,
+) -> None:
+    """Not a wish but a limit, asserted so that it stays known: grep
+    cannot tell code from text, and filtering half of these cases would
+    be worse than saying so in the docstring."""
+    output = find_references(
+        refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
+    )
+
+    assert text_not_code in output
+
+
+def test_a_use_outside_a_python_file_is_not_returned(
+    refs_runner: LocalRunner,
+    refs_repo: Path,
+) -> None:
+    output = find_references(
+        refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
+    )
+
+    assert "README.md" not in output
+
+
+@pytest.mark.parametrize("excluded", sorted(EXCLUDED_DIRS))
+def test_the_excluded_directories_are_left_out_of_the_uses(
+    refs_runner: LocalRunner,
+    refs_repo: Path,
+    excluded: str,
+) -> None:
+    output = find_references(
+        refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
+    )
+
+    assert excluded not in output
+
+
+@pytest.mark.parametrize(
+    "filepath",
+    ["/testbed/src/mail.py", "src/mail.py", "/testbed/src/../src/mail.py"],
+)
+def test_the_definition_is_recognised_however_its_path_is_written(
+    refs_runner: LocalRunner,
+    refs_repo: Path,
+    filepath: str,
+) -> None:
+    """resolve_path then to_prompt_path normalise the three forms into
+    the one the matches are written in."""
+    output = find_references(
+        refs_runner, str(refs_repo), "validate", filepath, 1
+    )
+
+    assert "/testbed/src/mail.py:1 " not in output
+
+
+@pytest.mark.parametrize(
+    "escaping",
+    ["/etc/passwd", "/testbed/../etc/passwd", "../../etc/passwd"],
+)
+def test_a_definition_outside_the_repository_is_refused(
+    refs_runner: LocalRunner,
+    refs_repo: Path,
+    escaping: str,
+) -> None:
+    with pytest.raises(ToolError):
+        find_references(
+            refs_runner, str(refs_repo), "validate", escaping, 1
+        )
+
+
+@pytest.mark.parametrize("not_a_name", ["foo.bar", "a[", "mon nom", ""])
+def test_a_pattern_is_refused_as_a_name_to_find_uses_of(
+    refs_runner: LocalRunner,
+    refs_repo: Path,
+    not_a_name: str,
+) -> None:
+    with pytest.raises(ToolError) as err:
+        find_references(
+            refs_runner, str(refs_repo), not_a_name,
+            "/testbed/src/mail.py", 1,
+        )
+
+    assert "is not a function or class name" in str(err.value)
+
+
+def test_a_name_used_nowhere_else_gets_a_sentence_not_an_error(
+    refs_runner: LocalRunner,
+    refs_repo: Path,
+) -> None:
+    output = find_references(
+        refs_runner, str(refs_repo), "absent_name",
+        "/testbed/src/mail.py", 1,
+    )
+
+    assert output == (
+        "No reference to absent_name found outside its definition."
+    )
+
+
+def test_the_same_sentence_comes_back_when_only_the_definition_matched(
+    refs_runner: LocalRunner,
+    tmp_path: Path,
+) -> None:
+    """The filter can empty a non-empty result: the caller must not get
+    an empty string."""
+    lonely = tmp_path / "lonely"
+    lonely.mkdir()
+    (lonely / "m.py").write_text("def only_here(x):\n    return x\n")
+
+    output = find_references(
+        LocalRunner(str(lonely)), str(lonely), "only_here",
+        "/testbed/m.py", 1,
+    )
+
+    assert output == (
+        "No reference to only_here found outside its definition."
+    )
+
+
+def test_a_line_number_that_is_not_the_definition_drops_nothing(
+    refs_runner: LocalRunner,
+    refs_repo: Path,
+) -> None:
+    """A limit, asserted so that it stays known: a wrong position is
+    tolerated and gives one reference too many, rather than an error."""
+    output = find_references(
+        refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 99
+    )
+
+    assert "/testbed/src/mail.py:1 def validate(x):" in output
+
+
+def test_the_host_path_never_leaks_in_the_uses(
+    refs_runner: LocalRunner,
+    refs_repo: Path,
+) -> None:
+    output = find_references(
+        refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
+    )
+
+    assert str(refs_repo) not in output

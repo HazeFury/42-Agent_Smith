@@ -63,7 +63,7 @@ Chacun **sera testé indépendamment** par la moulinette, qui positionne
 | Outil | Format de sortie imposé |
 |---|---|
 | `search_code(pattern, file_pattern)` | `/chemin/absolu.py:<n> <contenu>` |
-| `find_definition_in_code(name)` | même format |
+| `search_function_or_class_definition_in_code(name)` | même format |
 | `find_references(name, filepath, line)` | même format |
 
 **Exécution (V.5.3)**
@@ -219,7 +219,7 @@ shell du tout** : une liste d'arguments n'est jamais réinterprétée.
 
 | Outil | Shell ? | Conda ? |
 |---|---|---|
-| `read_file`, `list_files`, `search_code`, `find_definition_in_code`, `find_references`, `edit_file`, `get_patch` | **non** | non |
+| `read_file`, `list_files`, `search_code`, `search_function_or_class_definition_in_code`, `find_references`, `edit_file`, `get_patch` | **non** | non |
 | `run_tests`, `run_command` | **oui**, assumé | oui |
 
 Seuls les deux derniers lancent du Python et ont donc besoin de conda,
@@ -1180,7 +1180,7 @@ trouve rien. L'outil doit renvoyer un message explicite
 (`No match for 'xxx' in ...`), pas lever. C'est exactement la règle
 de 1.3.
 
-**`find_definition_in_code(name)`**
+**`search_function_or_class_definition_in_code(name)`**
 
 **Alternatives.**
 
@@ -1192,8 +1192,61 @@ de 1.3.
 
 **Choix : `grep` avec un motif étendu.** Le sujet demande « le même
 format que `search_code` », ce qui suggère une recherche, pas une
-analyse. Motif : `^[[:space:]]*(def|class)[[:space:]]+<name>\b`, avec
-`grep -rnE`.
+analyse. Motif :
+`^[[:space:]]*(async[[:space:]]+)?(def|class)[[:space:]]+<name>\b`,
+avec `grep -rnE`.
+
+#### Comprendre le motif, morceau par morceau (note pédagogique)
+
+Le motif est dense parce que **chaque morceau répare une erreur
+précise**. Voici, pour chacun, ce qui arrive si on l'enlève. Tout a été
+mesuré sur un fichier contenant les cas limites.
+
+| Morceau | Ce qu'il fait | Si on l'enlève |
+|---|---|---|
+| `^` | le motif doit commencer la ligne | `# def validate commented out` passe pour une définition |
+| `[[:space:]]*` | accepte n'importe quelle indentation | toutes les méthodes de classe disparaissent |
+| `(async[[:space:]]+)?` | `async` présent ou absent | aucune coroutine n'est trouvée |
+| `(def\|class)` | l'un ou l'autre | — (exige `-E`, voir plus bas) |
+| `[[:space:]]+` | **au moins un** séparateur | `defvalidate_truc = 1` passe pour une définition |
+| `<name>` | le nom cherché | — |
+| `\b` | frontière de mot | chercher `validate` ramène `validate_email`, `validate_async`, `validateur`… |
+
+`[[:space:]]` plutôt que `\s` : c'est la classe POSIX, présente dans
+toute variante de `grep`, là où `\s` est une extension GNU. Les images
+SWE-bench ne sont pas les nôtres, autant ne rien supposer.
+
+**Deux drapeaux indispensables.**
+
+`--extended-regexp` choisit le dialecte. Par défaut, `grep` lit des
+expressions rationnelles *basiques*, où `(`, `)` et `|` sont des
+caractères **ordinaires** : il chercherait littéralement le texte
+`(def|class)`, qui n'existe dans aucun fichier Python.
+
+`-e` dit « ce qui suit est le motif ». Sans lui, un motif commençant
+par `-` est pris pour une option : `grep -n -v <fichier>` lit `-v`
+comme `--invert-match`. Le `pattern` de `search_code` venant du modèle,
+il peut parfaitement valoir `-v` ou `--force`.
+
+**Le danger commun à ces deux drapeaux : l'échec est silencieux.**
+Oublier `-E`, ou coller `-e` au motif en un seul argument
+(`[f"-e {pattern}"]`), ne provoque ni message ni code d'erreur : `grep`
+sort avec le code **1**, qui veut dire « aucune correspondance ». Or
+« rien trouvé » est une réponse légitime, que l'outil traduit
+fidèlement par « No definition found ». Résultat : plus aucun symbole
+n'est jamais trouvé, et rien ne le signale.
+
+D'où un test dédié, qui affirme qu'une recherche connue rend **au moins
+deux lignes**. C'est le seul garde-fou possible contre un drapeau
+retiré par mégarde.
+
+**Le nom est validé avant d'entrer dans le motif.** `name` y est
+interpolé : `name.isidentifier()` garantit qu'il ne contient que
+lettres, chiffres et `_` — donc aucun métacaractère. Sans ce contrôle,
+`foo.bar` trouverait `fooXbar`, et `a[` ferait sortir `grep` en code 2
+avec un message trompeur. Refuser est plus honnête qu'échapper :
+l'outil cherche un **nom**, et `ToolError` le dit au modèle, qui se
+corrige au tour suivant.
 
 **`find_references(name, filepath, line)`**
 
@@ -1203,6 +1256,45 @@ ignore largement — c'est acceptable, mais à documenter honnêtement dans
 la docstring plutôt qu'à passer sous silence.
 
 Motif : `\b<name>\b`, en excluant la ligne de définition elle-même.
+
+#### Pourquoi deux traductions de chemin à la suite (note pédagogique)
+
+Pour retirer la définition du résultat, il faut comparer `filepath` aux
+lignes que `grep` a produites. D'où ces deux lignes, qui semblent
+s'annuler :
+
+```python
+real_path = resolve_path(filepath, testbed_path)
+definition = to_prompt_path(real_path, testbed_path)
+```
+
+**Elles ne s'annulent pas.** Il y a deux mondes, et trois chemins :
+
+| | Exemple en mode local | Qui parle |
+|---|---|---|
+| `filepath` | `src/mail.py` | le modèle, qui écrit comme il veut |
+| `real_path` | `/home/stephanie/un_depot/src/mail.py` | la machine |
+| `definition` | `/testbed/src/mail.py` | le résultat de `grep`, déjà traduit |
+
+Le détour par le monde réel est **obligé**, parce que les deux contrôles
+ne peuvent s'y faire que là : résoudre les `..` et vérifier qu'on est
+bien dans le dépôt. Le retour est obligé lui aussi, parce que les lignes
+à filtrer sont écrites en `/testbed`.
+
+```
+filepath  --[vérifier + normaliser]-->  real_path  --[réétiqueter]-->  definition
+  brut            resolve_path                      to_prompt_path      canonique
+```
+
+`real_path` n'est pas une destination, c'est **l'escale où l'on
+contrôle**. Ce qui compte est la transformation de bout en bout :
+`'src/mail.py'` devient `'/testbed/src/mail.py'`, et trois écritures
+possibles du même fichier donnent le même résultat.
+
+**Le piège.** En mode agent, `TESTBED_PATH` vaut justement `/testbed`,
+donc `real_path` et `definition` sont identiques — par coïncidence. Un
+code écrit d'après ce qu'on observe en mode agent fonctionne, puis
+échoue en mode local, c'est-à-dire chez la moulinette qui note.
 
 ### ⬜ 3.4 — `edit_file`
 

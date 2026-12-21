@@ -3,7 +3,7 @@ from src.models.models_private import CommandResult
 from src.tools.docker_manager import DockerManager
 from src.tools.local_runner import LocalRunner
 from src.tools.swebench_tools.common import EXCLUDED_DIRS, truncate
-from src.tools.swebench_tools.paths import to_prompt_path
+from src.tools.swebench_tools.paths import resolve_path, to_prompt_path
 
 MAX_LINES_TO_SEARCH = 200
 #: grep says "I found nothing" with 1, and "I could not run" with 2 or
@@ -149,3 +149,75 @@ def search_function_or_class_definition_in_code(
                       f"where it is used.",
         could_not_run=f"Could not search for {name} in /testbed."
     )
+
+
+def find_references(
+        runner: LocalRunner | DockerManager,
+        testbed_path: str,
+        name: str,
+        filepath: str,
+        line: int,
+        ) -> str:
+    """Find where a function or a class is used.
+
+    Only Python files are searched. Calls, imports and uses as a value
+    are all returned: they are all places that break if the symbol
+    changes. The definition the caller points at is left out, since it
+    is not a use of itself.
+
+    Two limits, both of a text search. A same-named definition
+    elsewhere is returned, which is usually an override and worth
+    seeing. The name inside a string or a comment is returned too, as
+    grep cannot tell code from text.
+
+    Args:
+        runner: Where the command runs, container or host.
+        testbed_path: Real repository root.
+        name: A plain function or class name. Not a pattern.
+        filepath: The file the definition is in, as
+            search_function_or_class_definition_in_code showed it.
+        line: Its line in that file. Together with filepath it only
+            says which line to leave out: a text search cannot tell two
+            same-named symbols apart, so uses of both are returned.
+
+    Returns:
+        One line per use, as "<path>:<line> <content>", with paths
+        under /testbed. A sentence when the name is used nowhere else.
+
+    Raises:
+        ToolError: If name is not a plain name, if filepath is outside
+            the repository, or if the search itself cannot run.
+    """
+    if not name.isidentifier():
+        raise ToolError(
+            f"{name} is not a function or class name. Give a plain "
+            f"name, like validate_email, not a pattern or a path."
+        )
+
+    pattern = r"\b" f"{name}" r"\b"
+    nothing_found = f"No reference to {name} found outside its definition."
+
+    argv = ["grep", "--recursive", "--line-number"]
+    argv += ["--include=*.py"]
+    argv += ["-e", pattern]
+
+    found = _grep(
+        runner=runner,
+        testbed_path=testbed_path,
+        grep_args=argv,
+        nothing_found=nothing_found,
+        could_not_run=f"Could not search for references to {name}.",
+    )
+
+    real_path = resolve_path(filepath, testbed_path)
+    definition = to_prompt_path(real_path, testbed_path)
+
+    # The trailing space matters: without it, ":1 " would also drop
+    # ":12" and ":100".
+    kept = [
+        match
+        for match in found.splitlines()
+        if not match.startswith(f"{definition}:{line} ")
+    ]
+
+    return "\n".join(kept) if kept else nothing_found
