@@ -1677,6 +1677,72 @@ elle-même. En revanche, prévenir si elle est vide — un patch vide
 signifie que l'agent n'a rien modifié, et c'est une information
 capitale pour lui.
 
+#### La ligne de commande, mot à mot (note pédagogique)
+
+```
+git add -A && git -c core.fileMode=false diff HEAD
+└┬┘ └┬┘ └┬┘ └┬┘ └┬┘ └──────┬──────┘ └┬┘ └─┬┘
+ 1   2   3   4   1     5         6    7
+```
+
+**1. `git`, deux fois.** Ce sont **deux commandes** enchaînées, pas une
+commande à rallonge. Oublier le second `git` donne
+`-c core.fileMode=false diff HEAD`, que le shell cherche comme un
+programme nommé `-c`.
+
+**2. `add`** range des fichiers dans l'*index* — la zone où git prépare
+le prochain commit. On ne commite jamais : on s'en sert uniquement
+pour que git **connaisse** les fichiers.
+
+**3. `-A`** veut dire *all* : tous les changements, y compris les
+fichiers **créés** et **supprimés**.
+
+> C'est l'acquis **5**, et le piège le plus coûteux du projet. `git
+> diff` ne compare que des fichiers que git **suit déjà**. Un fichier
+> que l'agent vient de créer lui est inconnu : il n'apparaît nulle part
+> dans le diff. Mesuré :
+>
+> ```
+> sans git add -A  ->  a.py seulement
+> avec git add -A  ->  a.py + nouveau.py (new file mode 100644)
+> ```
+>
+> Le patch part, il est valide, il lui manque simplement le fichier.
+> Rien ne le signale.
+
+**4. `&&`** enchaîne : *fais la première, et si elle réussit, fais la
+seconde*. C'est du **vocabulaire de shell**, d'où `exec_shell` et non
+`exec_argv` — voir B.3.
+
+**5. `-c core.fileMode=false`** pose un réglage **pour cette commande
+seulement**, sans toucher à la configuration du dépôt. `core.fileMode`
+dit à git s'il doit surveiller les **droits d'exécution** des fichiers.
+Docker les modifie au passage, et sans ce réglage le patch se remplit de
+lignes `old mode 100644 / new mode 100755` qui ne corrigent rien. Le
+sujet l'impose explicitement.
+
+**6. `diff`** affiche les différences, en format *unified diff* — c'est
+exactement ce que la moulinette attend.
+
+**7. `HEAD`** est le dernier commit, c'est-à-dire **l'état d'origine du
+dépôt**. Comparer à `HEAD` revient donc à demander : *qu'est-ce que
+l'agent a changé depuis son arrivée ?* Et comme `add -A` a rempli
+l'index, `diff HEAD` voit l'index **et** le répertoire de travail : les
+créations y sont.
+
+**Le piège silencieux qui reste.** Si git échoue — pas un dépôt,
+permissions, `safe.directory` — il n'écrit rien sur stdout non plus.
+Tester `if not result.stdout.strip()` en premier ferait répondre « the
+patch is empty », et le modèle refferait tout son travail. D'où
+l'ordre : **`result.success` d'abord**, `ToolError`, et seulement
+ensuite le cas du patch vide.
+
+**Ce que cette ligne fait payer ailleurs.** `git add -A` ajoute *tout*
+ce qui traîne dans le dépôt. C'est pourquoi `edit_file` vérifie la
+syntaxe avec `ast.parse` et non `py_compile`, qui sèmerait des
+`__pycache__`, et pourquoi `run_tests` dépose son script dans `/tmp` et
+non dans `/testbed`. Deux décisions prises ailleurs, encaissées ici.
+
 **`run_command(command, workdir)`**
 
 Le seul outil qui expose un shell délibérément. Le sujet demande stdout,

@@ -6,6 +6,7 @@ python3 and a copy, all of which the host has.
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from src.models.models_private import CommandResult
 from src.tools.swebench_tools.execution_tools import (
     EVAL_SCRIPT_PATH,
     edit_file,
+    get_patch,
     run_tests,
 )
 
@@ -537,3 +539,135 @@ def test_the_script_is_written_outside_the_repository(
     """get_patch does `git add -A`: a file left in /testbed would end
     up in the patch that gets graded."""
     assert not EVAL_SCRIPT_PATH.startswith("/testbed")
+
+
+# --- get_patch -------------------------------------------------------
+
+
+@pytest.fixture
+def git_repo(tmp_path: Path) -> Path:
+    """A real git repository with one commit, so that HEAD exists."""
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "mail.py").write_text(
+        "def validate(x):\n    return x\n"
+    )
+    subprocess.run(
+        "git init -q . && git config user.email a@b.c "
+        "&& git config user.name agent && git add -A "
+        "&& git commit -qm init",
+        shell=True,
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+    )
+    return tmp_path
+
+
+@pytest.fixture
+def git_runner(git_repo: Path) -> LocalRunner:
+    return LocalRunner(str(git_repo))
+
+
+def test_a_changed_file_is_in_the_patch(
+    git_runner: LocalRunner,
+    git_repo: Path,
+) -> None:
+    (git_repo / "src" / "mail.py").write_text(
+        "def validate(x):\n    return x + 1\n"
+    )
+
+    patch = get_patch(git_runner)
+
+    assert "--- a/src/mail.py" in patch
+    assert "+    return x + 1" in patch
+
+
+def test_a_created_file_is_in_the_patch(
+    git_runner: LocalRunner,
+    git_repo: Path,
+) -> None:
+    """What `git add -A` buys: without it a new file is silently left
+    out, the patch is valid, and the task is lost."""
+    (git_repo / "src" / "helper.py").write_text("VALUE = 1\n")
+
+    patch = get_patch(git_runner)
+
+    assert "new file mode" in patch
+    assert "src/helper.py" in patch
+
+
+def test_a_deleted_file_is_in_the_patch(
+    git_runner: LocalRunner,
+    git_repo: Path,
+) -> None:
+    (git_repo / "src" / "mail.py").unlink()
+
+    patch = get_patch(git_runner)
+
+    assert "deleted file mode" in patch
+
+
+def test_an_untouched_repository_gets_a_sentence_not_an_empty_string(
+    git_runner: LocalRunner,
+) -> None:
+    """An empty string reads like a finished job; the sentence says
+    what to do instead."""
+    patch = get_patch(git_runner)
+
+    assert "patch is empty" in patch
+    assert "edit_file" in patch
+
+
+def test_a_long_patch_is_not_cut(
+    git_runner: LocalRunner,
+    git_repo: Path,
+) -> None:
+    """The patch is the answer itself: cutting it makes it invalid."""
+    (git_repo / "src" / "big.py").write_text(
+        "".join(f"line_{i} = {i}\n" for i in range(500))
+    )
+
+    patch = get_patch(git_runner)
+
+    assert "line_499 = 499" in patch
+    assert "Truncated" not in patch
+
+
+def test_a_git_that_cannot_run_is_an_error_not_an_empty_patch(
+    tmp_path: Path,
+) -> None:
+    """A failing git prints nothing on stdout too: reporting "empty"
+    would send the agent to redo work it has already done."""
+    not_a_repo = tmp_path / "plain"
+    not_a_repo.mkdir()
+
+    with pytest.raises(ToolError) as err:
+        get_patch(LocalRunner(str(not_a_repo)))
+
+    assert "Could not read the patch" in str(err.value)
+
+
+def test_the_file_mode_noise_is_turned_off(
+    git_repo: Path,
+) -> None:
+    """Docker changes permissions; the subject asks for this flag."""
+    calls: list[str] = []
+    runner = LocalRunner(str(git_repo))
+    real_exec_shell = runner.exec_shell
+
+    def spy(
+        command: str,
+        workdir: str | None = None,
+        inner_timeout: float | None = None,
+        use_conda: bool = True,
+    ) -> CommandResult:
+        calls.append(f"{command}|use_conda={use_conda}")
+        return real_exec_shell(command, workdir, inner_timeout, use_conda)
+
+    runner.exec_shell = spy  # type: ignore[method-assign]
+    get_patch(runner)
+
+    assert calls == [
+        "git add -A && git -c core.fileMode=false diff HEAD"
+        "|use_conda=False"
+    ]

@@ -197,3 +197,43 @@ def run_tests(
 
     # keep="tail": a test run ends with its failures and its summary.
     return truncate(inside.strip(), MAX_LINES_TO_REPORT, keep="tail")
+
+
+def get_patch(runner: LocalRunner | DockerManager) -> str:
+    """Return the agent's work as a patch, the way it will be graded.
+
+    `git add -A` first: without it a file the agent created is left
+    out of the diff, and nothing says so. core.fileMode=false drops
+    the permission noise Docker adds. The output is never cut: it is
+    the answer itself.
+
+    Args:
+        runner: Where the command runs, container or host.
+
+    Returns:
+        The patch, or a sentence when nothing has been changed yet.
+
+    Raises:
+        ToolError: If git could not run.
+    """
+    result = runner.exec_shell(
+        "git add -A && git -c core.fileMode=false diff HEAD",
+        use_conda=False,
+    )
+
+    # Before the empty check: a git that failed also prints nothing,
+    # and "the patch is empty" would send the agent to redo work it
+    # has already done.
+    if not result.success:
+        raise ToolError(
+            f"Could not read the patch: {result.stderr.strip()}"
+        )
+
+    if not result.stdout.strip():
+        return (
+            "The patch is empty: nothing has been changed in the "
+            "repository yet. Use edit_file before asking for it."
+        )
+    return result.stdout
+
+def run_command()
