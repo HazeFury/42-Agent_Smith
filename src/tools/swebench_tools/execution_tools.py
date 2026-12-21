@@ -7,6 +7,11 @@ from src.core.exceptions import ToolError
 from src.tools.docker_manager import DockerManager
 from src.tools.local_runner import LocalRunner
 from src.tools.swebench_tools.paths import resolve_path
+from src.tools.swebench_tools.common import truncate
+
+#: Tests of a large repository take minutes, not seconds. The agent
+#: passes its own value, so that the budget of a run stays in one place.
+RUN_TESTS_TIMEOUT_SECONDS = 300.0
 
 #: Parses the file named by its first argument, prints "line N: why" and
 #: exits non-zero if Python could not read it. Parsed, not imported: the
@@ -20,6 +25,13 @@ SYNTAX_CHECK = (
     "except SyntaxError as err:\n"
     '    sys.exit(f"line {err.lineno}: {err.msg}")\n'
 )
+#: Where the eval_script is put before being run. Outside /testbed on
+#: purpose: get_patch does `git add -A`, so a file left in the
+#: repository would end up in the patch that gets graded.
+EVAL_SCRIPT_PATH = "/tmp/eval.sh"
+START_MARKER = ">>>>> Start Test Output"
+END_MARKER = ">>>>> End Test Output"
+MAX_LINES_TO_REPORT = 200
 
 
 def edit_file(
@@ -105,3 +117,83 @@ def edit_file(
             f"{checked.stderr.strip()}. Fix it with another edit_file."
         )
     return f"Edited {filepath}."
+
+
+def run_tests(
+        runner: LocalRunner | DockerManager,
+        eval_script: str,
+        inner_timeout: float = RUN_TESTS_TIMEOUT_SECONDS,
+        ) -> str:
+    """Run the evaluation script of the task and report the tests.
+
+    The script runs whole: it restores the test files before and
+    after, so only a real fix makes the tests pass. Only the test
+    output is reported. The rest is thousands of lines of conda, git
+    and command traces, and an observation is paid again at every
+    later step.
+
+    Args:
+        runner: Where the command runs, container or host.
+        eval_script: The script of the task, as text.
+        inner_timeout: How long to let the tests run.
+
+    Returns:
+        The test output, cut from the end if long, where the failures
+        and the summary are. A raw tail with a note when the script
+        timed out or printed no markers.
+    """
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir) / "eval.sh"
+        tmp_path.write_text(eval_script, encoding="utf-8")
+        runner.copy_in(tmp_path, EVAL_SCRIPT_PATH)
+
+    # 2>&1 is required: the script writes its markers with `:`, which
+    # prints nothing, so they appear only in the trace `set -x` sends
+    # to stderr, while the tests write on stdout. Merged, both end up
+    # in one stream, in order.
+    #
+    # A redirection needs a shell. No conda: the script activates its
+    # own environment in its first lines, and a CONDA_ACTIVATE prefix
+    # would have to succeed before bash even reads it.
+    script_result = runner.exec_shell(
+        f"bash {EVAL_SCRIPT_PATH} 2>&1",
+        inner_timeout=inner_timeout,
+        use_conda=False,
+    )
+    output = script_result.stdout
+
+    # Before the markers: a run cut in half has the first and not the
+    # second, and "markers not found" would hide the real cause. Tests
+    # believed failed send the model to fix code that works.
+    if script_result.timed_out:
+        return (
+            f"Tests did not finish within {inner_timeout:.0f}s. The "
+            f"output so far:\n"
+            + truncate(output, MAX_LINES_TO_REPORT, keep="tail")
+        )
+
+    # Whole lines: a marker arrives wrapped in its trace,
+    # `+ : '>>>>> Start Test Output'`, so cutting on the marker alone
+    # would leave the `+ : '` and the closing quote. A later start
+    # marker drops what an earlier one collected.
+    collected: list[str] = []
+    started = False
+    inside = None
+    for line in output.splitlines():
+        if START_MARKER in line:
+            collected, started = [], True
+        elif END_MARKER in line and started:
+            inside = "\n".join(collected)
+            break
+        elif started:
+            collected.append(line)
+
+    if inside is None:
+        return (
+            "Test output markers not found, showing the end of the raw "
+            "output:\n"
+            + truncate(output, MAX_LINES_TO_REPORT, keep="tail")
+        )
+
+    # keep="tail": a test run ends with its failures and its summary.
+    return truncate(inside.strip(), MAX_LINES_TO_REPORT, keep="tail")

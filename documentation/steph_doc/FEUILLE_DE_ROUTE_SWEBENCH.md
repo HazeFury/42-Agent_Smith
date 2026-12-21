@@ -417,7 +417,7 @@ le LLM, et des milliers de jetons brûlés pour rien.
 ```
 Phase 1  DockerManager                     [12/12]
 Phase 2  Les deux runners                  [3/3]
-Phase 3  Les neuf outils                   [1/7]
+Phase 3  Les neuf outils                   [4/7]
 Phase 4  Le serveur MCP                    [0/2]
 Phase 5  L'agent                           [0/5]
 Phase 6  Mesure et rapport                 [0/3]
@@ -639,15 +639,35 @@ deux est appelé.
 
 Oui à l'une des deux : `exec_shell()`. Sinon : `exec_argv()`.
 
-| Commande | Conda ? | `&&` ? | Méthode |
+| Commande | Vocabulaire de shell | Conda | Méthode |
 |---|---|---|---|
-| `run_tests` (`bash /tmp/eval.sh`) | oui | non | `exec_shell` |
-| `get_patch` (`git add -A && git … diff HEAD`) | non | oui | `exec_shell(use_conda=False)` |
-| `run_command` (`python -c …` du LLM) | oui | non | `exec_shell` |
-| `grep`, `cat`, `ls`, `sed` | non | non | `exec_argv` |
+| `run_tests` (`bash /tmp/eval.sh 2>&1`) | `2>&1` | non, le script l'active | `exec_shell(use_conda=False)` |
+| `get_patch` (`git add -A && git … diff HEAD`) | `&&` | non, git n'en a pas besoin | `exec_shell(use_conda=False)` |
+| `run_command` (`python -c …` du LLM) | aucun | **oui**, rien d'autre ne l'active | `exec_shell` |
+| `grep`, `cat`, `ls`, `sed` | aucun | non | `exec_argv` |
+
+Deux lignes demandent une explication.
+
+**`run_tests` a besoin du shell pour sa redirection, pas pour un `&&`.**
+Le `eval_script` écrit ses marqueurs avec `:`, la commande « ne rien
+faire », qui n'affiche rien : ils n'apparaissent que dans la trace que
+`set -x` envoie sur **stderr**, alors que les tests écrivent sur
+stdout. Sans `2>&1`, on ne trouve jamais les marqueurs. Détail et
+mesures en 3.5.
+
+**`run_tests` n'a pas besoin de conda** : le script l'active lui-même
+dans ses premières lignes (`source /opt/miniconda3/bin/activate`, puis
+`conda activate`), vérifié dans `swebench/harness/test_spec/python.py`.
+Le préfixe `CONDA_ACTIVATE` devrait en plus réussir *avant* que bash ne
+lise le script, alors que c'est précisément ce dont le script
+s'occupe.
+
+**`run_command` est donc le seul à avoir besoin de conda** : le LLM y
+lance du Python sans script pour préparer l'environnement — c'est le
+risque ③ de la partie D.
 
 `use_conda=False` ne retire que le préfixe `CONDA_ACTIVATE` : le shell
-reste là, pour le `&&`.
+reste là, pour le `&&` ou la redirection.
 
 **Les deux délais.**
 
@@ -1025,7 +1045,7 @@ Fichiers : `src/tools/swebench_tools.py` (ou découpé en `file_tools.py`,
 en JSON, et le LLM lit du texte. C'est la même convention que
 `src/tools/mbpp_tools.py`.
 
-### ⬜ 3.1 — Le socle commun
+### ✅ 3.1 — Le socle commun
 
 **Problème.** Les neuf outils partagent trois comportements : la
 troncature, le format des erreurs, et les exclusions de recherche.
@@ -1091,7 +1111,18 @@ les deux fonctions forment une paire et partagent le piège du préfixe.
 En mode conteneur, `to_prompt_path` est un non-événement, comme
 `resolve_path` — même propriété, pour la même raison.
 
-### ⬜ 3.2 — `read_file` et `list_files`
+**Ce qui a changé à l'écriture.** Le socle est devenu un paquet,
+`src/tools/swebench_tools/`, un module par famille d'outils du sujet.
+`truncate` et `EXCLUDED_DIRS` vivent dans `common.py`, les deux
+traductions de chemin dans `paths.py` : les exclusions sont du socle,
+et les laisser dans `file_tools.py` aurait obligé `search_tools.py` à
+en dépendre sans raison.
+
+`PROMPT_ROOT` doit être **absolu** (`"/testbed"`, pas `"testbed/"`) :
+écrite en relatif, la constante fait refuser *tout* chemin en mode
+local. Un commentaire `#:` le dit au-dessus d'elle.
+
+### ✅ 3.2 — `read_file` et `list_files`
 
 **`read_file(filepath, start_line, end_line)`**
 
@@ -1157,7 +1188,17 @@ l'hôte, que le modèle ne doit pas voir (voir la traduction inverse en
 (`-not -path "*/.git/*"` etc.). Trier la sortie : une liste stable aide
 le LLM à comparer deux appels.
 
-### ⬜ 3.3 — Les trois outils de recherche
+**Ce qui a changé à l'écriture.** Les exclusions passent par
+`--exclude-dir` / `-not -path`, construites en bouclant sur
+`EXCLUDED_DIRS` : ajouter un dossier à la constante suffit, et les
+tests qui en dérivent se créent tout seuls.
+
+Deux pièges rencontrés, tous deux sans message d'erreur. Le décalage
+d'une ligne : `+1` dans le message mais pas dans la condition, et 201
+lignes passaient. Et la fuite du chemin de l'hôte par le `stderr` de
+`sed`, que le modèle ne doit jamais voir. Chacun a son test.
+
+### ✅ 3.3 — Les trois outils de recherche
 
 Format imposé, identique pour les trois :
 `/chemin/absolu.py:<n> <contenu>`
@@ -1295,6 +1336,37 @@ possibles du même fichier donnent le même résultat.
 donc `real_path` et `definition` sont identiques — par coïncidence. Un
 code écrit d'après ce qu'on observe en mode agent fonctionne, puis
 échoue en mode local, c'est-à-dire chez la moulinette qui note.
+
+#### Ce qui a changé à l'écriture (3.3)
+
+**Un assistant commun, `_grep`.** Les trois outils ne diffèrent que par
+leur motif : les codes de sortie, la traduction des chemins et la
+troncature vivent en un seul endroit, pour qu'ils ne puissent pas
+diverger. Chacun lui passe son `argv`, sa phrase « rien trouvé » et sa
+phrase « n'a pas pu chercher ».
+
+**Le filtrage de `find_references` reste chez l'appelant.** Retirer la
+définition désignée demandait soit un paramètre de plus à `_grep`, soit
+trois lignes dans `find_references` — le même volume. Le choix est le
+second : `_grep` est partagé par trois outils, et le faire grossir pour
+un seul appelant coûte plus que la petite imprécision que cela laisse
+(au-delà de 200 résultats, le marqueur annonce une ligne de plus qu'il
+n'en reste). À déplacer dans `_grep` si la troncature devient visible
+en phase 6.
+
+**`find_references` garde les définitions homonymes.** Un `def` du même
+nom ailleurs est le plus souvent une **surcharge** : si l'on change la
+méthode de base, elle casse. C'est la ligne la plus utile de la
+réponse, pas du bruit. Seule la définition que l'appelant désigne est
+retirée. Les imports sont gardés pour la même raison : un renommage
+casse la ligne `from … import …`, et un filtre sur les imports raterait
+de toute façon la forme sur plusieurs lignes, où la ligne du nom ne
+contient pas le mot `import`.
+
+**Les chaînes et les commentaires sont rendus**, et c'est assumé :
+`grep` ne distingue pas le code du texte. Deux tests l'affirment comme
+**limite**, pour que l'ajout d'un filtre un jour pose la question au
+lieu de se faire en silence.
 
 ### ✅ 3.4 — `edit_file`
 
@@ -1444,11 +1516,12 @@ soit 40 % du budget de la tâche, et ce coût est payé **à chaque tour
 suivant** puisque l'observation reste dans l'historique.
 
 **Choix.**
-1. écrire le `eval_script` de la tâche dans un fichier temporaire sur
+1. écrire le `eval_script` de la tâche dans un dossier temporaire sur
    l'hôte ;
-2. `copy_in()` vers `/tmp/eval.sh` dans le conteneur ;
-3. `exec_shell("bash /tmp/eval.sh", inner_timeout=...)` ;
-4. **extraire la portion entre `>>>>> Start Test Output` et
+2. `copy_in()` vers `/tmp/eval.sh`, **hors de `/testbed`** ;
+3. `exec_shell("bash /tmp/eval.sh 2>&1", use_conda=False,
+   inner_timeout=...)` ;
+4. **extraire les lignes entre `>>>>> Start Test Output` et
    `>>>>> End Test Output`** ;
 5. tronquer la **fin** (les échecs sont à la fin) avec le marqueur
    chiffré.
@@ -1461,6 +1534,128 @@ les marqueurs n'ont pas été trouvés.
 budget total de 900 s, un `run_tests` à 300 s laisse peu de place pour
 deux appels. À régler en fonction des mesures réelles, et à passer
 depuis l'agent plutôt qu'à coder en dur.
+
+#### Les quatre points délicats (note pédagogique)
+
+Tous les quatre ont été tranchés en lisant la **source officielle**,
+`swebench/harness/test_spec/python.py`, dans le `.venv` de la
+moulinette. Trois d'entre eux échouent **en silence** si on se trompe :
+le code tourne, ne lève rien, et rend une réponse plausible et fausse.
+Les deux premiers sont résumés dans le tableau de **B.3**.
+
+**① `2>&1` est obligatoire, pas une précaution.**
+
+Le script écrit ses marqueurs ainsi :
+
+```python
+f": '{START_TEST_OUTPUT}'",
+test_command,
+f": '{END_TEST_OUTPUT}'",
+```
+
+`:` est la commande **« ne rien faire »**. Elle n'affiche rien. La
+chaîne n'apparaît dans la sortie que parce que l'en-tête du script est
+`set -uxo pipefail` : le `-x` fait **tracer** chaque commande avant de
+l'exécuter, et une trace part sur **stderr**.
+
+Mesuré, flux séparés :
+
+```
+stdout : 'test_a PASSED\napres\n'                 <- AUCUN marqueur
+stderr : "+ : '>>>>> Start Test Output' ..."       <- les deux
+```
+
+Comme `exec_argv` capture les deux flux séparément, chercher les
+marqueurs dans `stdout` ne les trouve **jamais** : l'outil tomberait sur
+le repli à chaque appel, sans qu'aucun code de retour ne le signale.
+`2>&1` fusionne les deux à la source, donc dans l'ordre d'apparition.
+
+Et comme `2>&1` est une redirection, il faut un shell : `exec_shell`,
+pas `exec_argv`.
+
+**② Pas de conda.**
+
+Le script active conda **deux fois tout seul**, dans ses premières
+lignes :
+
+```python
+eval_commands = [
+    "source /opt/miniconda3/bin/activate",
+    f"conda activate {env_name}",
+    f"cd {repo_directory}",
+]
+```
+
+Donc `use_conda=False`. L'argument décisif n'est pas la redondance mais
+l'ordre : avec `True`, le préfixe `CONDA_ACTIVATE && …` doit réussir
+**avant** que bash ne lise le script. Un souci d'environnement
+empêcherait le script de démarrer, alors que c'est précisément ce dont
+il sait s'occuper.
+
+Le drapeau reste utile à `run_command`, qui lance du Python sans script
+pour l'aider.
+
+**③ Découper en lignes entières, pas en sous-chaînes.**
+
+Le marqueur n'arrive jamais seul : il est **enchâssé dans sa ligne de
+trace**.
+
+```
++ : '>>>>> Start Test Output'
+```
+
+Un `split(START_MARKER)` coupe au milieu de cette ligne et laisse le
+`+ : '` d'un côté, l'apostrophe de l'autre. D'où une boucle sur les
+lignes :
+
+```python
+collected: list[str] = []
+started = False
+inside = None
+for line in output.splitlines():
+    if START_MARKER in line:
+        collected, started = [], True
+    elif END_MARKER in line and started:
+        inside = "\n".join(collected)
+        break
+    elif started:
+        collected.append(line)
+```
+
+Elle se lit comme une phrase : *un début remet le panier à zéro, une fin
+le referme, entre les deux on remplit*. Le drapeau `started` est
+indispensable — sans lui, une fin rencontrée avant un début refermerait
+un panier vide et l'outil rendrait une chaîne vide, comme si les tests
+étaient passés en silence.
+
+À noter : la trace de la commande de test reste dans le résultat
+(`+ pytest …`). Une ligne pour des centaines de sortie réelle, sans
+importance.
+
+**④ Le délai se teste avant les marqueurs.**
+
+Une exécution coupée en plein milieu a le marqueur de début et **pas**
+celui de fin. Si l'on teste les marqueurs d'abord, on répond « markers
+not found » — vrai, mais la vraie cause est ailleurs, et le modèle
+croira que ses tests ont échoué. Il corrigerait du code qui marche.
+
+```python
+if script_result.timed_out:      # d'abord
+    ...
+if inside is None:               # ensuite
+    ...
+```
+
+C'est l'emploi du drapeau `timed_out` de `CommandResult` : distinguer
+« trop long » de « a échoué ».
+
+**Et pourquoi on n'extrait qu'après l'exécution.** On n'extrait rien
+**du script** : il tourne en entier, c'est obligatoire. Ses `git
+checkout` d'avant et d'après restaurent les fichiers de tests
+(acquis 7), et sa commande de test dépend du dépôt (acquis 8). Ce qu'on
+coupe, c'est **ce qu'on rapporte au modèle**. Les 119 000 jetons ne
+coûtent rien dans une variable Python ; ils ne coûtent qu'une fois mis
+dans l'observation, et l'observation reste dans l'historique.
 
 **`get_patch()`**
 

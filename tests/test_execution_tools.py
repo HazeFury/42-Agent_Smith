@@ -12,7 +12,12 @@ import pytest
 
 from src.core.exceptions import ToolError
 from src.tools.local_runner import LocalRunner
-from src.tools.swebench_tools.execution_tools import edit_file
+from src.models.models_private import CommandResult
+from src.tools.swebench_tools.execution_tools import (
+    EVAL_SCRIPT_PATH,
+    edit_file,
+    run_tests,
+)
 
 
 @pytest.fixture
@@ -313,3 +318,222 @@ def test_the_check_parses_and_does_not_run_the_file(
     )
 
     assert "RAN" not in capfd.readouterr().out
+
+
+# --- run_tests -------------------------------------------------------
+
+
+START = ">>>>> Start Test Output"
+END = ">>>>> End Test Output"
+
+
+def _script(body: str, trace: bool = True) -> str:
+    """A bash script shaped like a real SWE-bench eval_script.
+
+    Faithful to swebench.harness.test_spec: `set -uxo pipefail`, conda
+    activated by the script itself, the test files restored before and
+    after, and the markers written with `:`, the do-nothing command.
+    That last point is why they only ever appear in the trace that
+    `set -x` sends to stderr.
+    """
+    return (
+        f"set -u{'x' if trace else ''}o pipefail\n"
+        "echo 'activating conda'\n"
+        "echo 'git checkout tests'\n"
+        f": '{START}'\n"
+        f"{body}\n"
+        f": '{END}'\n"
+        "echo 'git checkout tests again'\n"
+    )
+
+
+@pytest.fixture
+def anywhere(tmp_path: Path) -> LocalRunner:
+    """run_tests needs no repository: the script carries everything."""
+    return LocalRunner(str(tmp_path))
+
+
+def test_only_the_part_between_the_markers_is_reported(
+    anywhere: LocalRunner,
+) -> None:
+    output = run_tests(
+        anywhere, _script("printf 'test_a PASSED\\ntest_b FAILED\\n'")
+    )
+
+    assert output.endswith("test_a PASSED\ntest_b FAILED")
+
+
+@pytest.mark.parametrize(
+    "noise",
+    ["activating conda", "git checkout tests", "git checkout tests again"],
+)
+def test_the_noise_around_the_tests_is_dropped(
+    anywhere: LocalRunner,
+    noise: str,
+) -> None:
+    """The point of the whole tool: 119k tokens down to 1k, and an
+    observation is paid again at every later step."""
+    output = run_tests(anywhere, _script("echo 'test_a PASSED'"))
+
+    assert noise not in output
+
+
+def test_the_markers_themselves_are_not_reported(
+    anywhere: LocalRunner,
+) -> None:
+    output = run_tests(anywhere, _script("echo 'test_a PASSED'"))
+
+    assert START not in output
+    assert END not in output
+
+
+def test_the_marker_line_itself_is_never_half_kept(
+    anywhere: LocalRunner,
+) -> None:
+    """A marker arrives wrapped in its trace, `+ : '>>>>> Start ...'`,
+    so cutting on the marker alone would leave `+ : '` and a quote."""
+    output = run_tests(anywhere, _script("echo 'test_a PASSED'"))
+
+    assert output.endswith("test_a PASSED")
+    assert "+ :" not in output
+    assert not output.endswith("'")
+
+
+def test_a_script_whose_markers_are_not_traced_still_works(
+    anywhere: LocalRunner,
+) -> None:
+    """Without `set -x` a `:` prints nothing at all, so there is no
+    marker to find: the fallback must carry the output instead."""
+    output = run_tests(
+        anywhere, _script("echo 'test_a PASSED'", trace=False)
+    )
+
+    assert "markers not found" in output
+    assert "test_a PASSED" in output
+
+
+def test_the_two_streams_are_merged(
+    anywhere: LocalRunner,
+) -> None:
+    """A test runner writes failures on stderr: separate streams would
+    report half the result."""
+    output = run_tests(
+        anywhere,
+        _script("echo 'on stdout'\necho 'on stderr' >&2"),
+    )
+
+    assert "on stdout" in output
+    assert "on stderr" in output
+
+
+def test_a_script_without_markers_falls_back_to_the_raw_end(
+    anywhere: LocalRunner,
+) -> None:
+    """Never raise: without this the model would learn nothing at all
+    about its tests."""
+    output = run_tests(anywhere, "echo 'unexpected script'")
+
+    assert "markers not found" in output
+    assert "unexpected script" in output
+
+
+def test_a_script_with_only_the_first_marker_falls_back(
+    anywhere: LocalRunner,
+) -> None:
+    output = run_tests(
+        anywhere, f"echo '{START}'\necho 'test_a PASSED'"
+    )
+
+    assert "markers not found" in output
+    assert "test_a PASSED" in output
+
+
+def test_an_end_marker_before_a_start_marker_falls_back(
+    anywhere: LocalRunner,
+) -> None:
+    """Not a real script, but the loop must not report an empty run as
+    if the tests had passed silently."""
+    output = run_tests(
+        anywhere, f"echo '{END}'\necho '{START}'\necho 'test_a PASSED'"
+    )
+
+    assert "markers not found" in output
+
+
+def test_a_run_that_times_out_says_so_and_not_something_else(
+    anywhere: LocalRunner,
+) -> None:
+    """Checked before the markers: a run cut in half has the first
+    marker and not the second, and "markers not found" would hide the
+    real cause. Tests believed failed send the model to fix working
+    code."""
+    output = run_tests(
+        anywhere,
+        f"echo '{START}'\nsleep 5\necho '{END}'",
+        inner_timeout=0.3,
+    )
+
+    assert "did not finish within" in output
+    assert "markers not found" not in output
+
+
+def test_a_long_test_output_keeps_its_end(
+    anywhere: LocalRunner,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A test run ends with its failures and its summary."""
+    monkeypatch.setattr(
+        "src.tools.swebench_tools.execution_tools.MAX_LINES_TO_REPORT", 2
+    )
+
+    output = run_tests(
+        anywhere,
+        _script(
+            "printf 'first\\nmiddle\\nlast\\n1 failed, 2 passed\\n'"
+        ),
+    )
+
+    assert "1 failed, 2 passed" in output
+    assert "first" not in output
+    assert "of 5 lines" in output
+
+
+def test_the_script_is_copied_before_it_is_run(
+    tmp_path: Path,
+) -> None:
+    """Running before copying gives a "file not found" that is hard to
+    trace back to its cause."""
+    calls: list[str] = []
+    runner = LocalRunner(str(tmp_path))
+    real_copy_in, real_exec_shell = runner.copy_in, runner.exec_shell
+
+    def spy_copy_in(host_path: Path, container_path: str) -> None:
+        calls.append(f"copy_in:{container_path}")
+        real_copy_in(host_path, container_path)
+
+    def spy_exec_shell(
+        command: str,
+        workdir: str | None = None,
+        inner_timeout: float | None = None,
+        use_conda: bool = True,
+    ) -> CommandResult:
+        calls.append(f"exec_shell:{command}")
+        return real_exec_shell(command, workdir, inner_timeout, use_conda)
+
+    runner.copy_in = spy_copy_in  # type: ignore[method-assign]
+    runner.exec_shell = spy_exec_shell  # type: ignore[method-assign]
+
+    run_tests(runner, _script("echo 'test_a PASSED'"))
+
+    assert calls == [
+        f"copy_in:{EVAL_SCRIPT_PATH}",
+        f"exec_shell:bash {EVAL_SCRIPT_PATH} 2>&1",
+    ]
+
+
+def test_the_script_is_written_outside_the_repository(
+    anywhere: LocalRunner,
+) -> None:
+    """get_patch does `git add -A`: a file left in /testbed would end
+    up in the patch that gets graded."""
+    assert not EVAL_SCRIPT_PATH.startswith("/testbed")
