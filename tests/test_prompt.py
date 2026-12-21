@@ -162,6 +162,7 @@ def test_the_printed_output_before_a_traceback_is_kept() -> None:
     assert kept.startswith("checking add\n")
     assert "exec(code, ns)" not in kept
 
+
 def test_system_prompt_without_manual_is_unchanged() -> None:
     assert PromptManager().build_system_prompt() == SYSTEM_PROMPT
 

@@ -1,9 +1,8 @@
-"""Socle partagé par les neuf outils SWE-bench (étape 3.1).
+"""A foundation shared by the nine SWE-bench tools.
 
-Ce que les outils ont en commun, écrit une seule fois : la troncature des
-observations, avec son marqueur chiffré, et les répertoires exclus de toute
-recherche.
-"""
+What the tools have in common—defined just once—includes the truncation of
+observations and the directories excluded
+from any search."""
 
 from typing import Literal
 

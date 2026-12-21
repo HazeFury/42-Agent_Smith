@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from agent_mbpp import check_output_path
+from src.core.agent_cli import check_output_path
 
 
 def test_a_file_path_is_accepted(tmp_path: Path) -> None:
