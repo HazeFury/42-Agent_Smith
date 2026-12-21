@@ -8,6 +8,7 @@ must accept to stay interchangeable with DockerManager.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -167,7 +168,7 @@ def test_both_runners_accept_the_same_keyword_arguments(
     """The tools call either runner with the same names, or they break."""
     from src.tools.docker_manager import DockerManager
 
-    for method in ("exec_argv", "exec_shell"):
+    for method in ("exec_argv", "exec_shell", "copy_in"):
         local = getattr(LocalRunner, method).__code__
         docker = getattr(DockerManager, method).__code__
         names = local.co_varnames[:local.co_argcount]
@@ -191,3 +192,82 @@ def test_a_missing_workdir_is_named_instead_of_the_program(
     with pytest.raises(AgentSmithException) as err:
         runner.exec_argv(["echo", "hi"], workdir=str(missing))
     assert f"{missing} does not exist" in str(err.value)
+
+
+# --- copy_in: the host has no container to cross ----------------------
+
+
+def test_copy_in_writes_the_content_at_the_destination(
+    runner: LocalRunner, tmp_path: Path
+) -> None:
+    source = tmp_path / "eval.sh"
+    source.write_text("echo hi\n")
+    destination = tmp_path / "repo" / "eval.sh"
+    destination.parent.mkdir()
+
+    runner.copy_in(source, str(destination))
+
+    assert destination.read_text() == "echo hi\n"
+    assert source.exists(), "copy_in copies, it does not move"
+
+
+def test_copy_in_overwrites_an_existing_file(
+    runner: LocalRunner, tmp_path: Path
+) -> None:
+    """An edited file replaces the old one, with nothing of it left."""
+    source = tmp_path / "new.py"
+    source.write_text("new\n")
+    destination = tmp_path / "old.py"
+    destination.write_text("much longer previous content\n")
+
+    runner.copy_in(source, str(destination))
+
+    assert destination.read_text() == "new\n"
+
+
+def test_copy_in_keeps_the_executable_bit(
+    runner: LocalRunner, tmp_path: Path
+) -> None:
+    """The eval_script is copied in to be run: chmod +x must survive."""
+    source = tmp_path / "eval.sh"
+    source.write_text("echo hi\n")
+    source.chmod(0o755)
+    destination = tmp_path / "copied.sh"
+
+    runner.copy_in(source, str(destination))
+
+    assert os.access(destination, os.X_OK)
+
+
+def test_a_missing_source_raises_instead_of_failing_silently(
+    runner: LocalRunner, tmp_path: Path
+) -> None:
+    """DockerManager.copy_in raises here too: both must agree."""
+    missing = tmp_path / "absent.sh"
+    with pytest.raises(AgentSmithException) as err:
+        runner.copy_in(missing, str(tmp_path / "destination.sh"))
+    assert str(missing) in str(err.value)
+
+
+def test_a_missing_destination_directory_raises(
+    runner: LocalRunner, tmp_path: Path
+) -> None:
+    source = tmp_path / "eval.sh"
+    source.write_text("echo hi\n")
+    destination = tmp_path / "absent" / "eval.sh"
+
+    with pytest.raises(AgentSmithException) as err:
+        runner.copy_in(source, str(destination))
+    assert str(destination) in str(err.value)
+
+
+def test_copying_a_file_onto_itself_raises(
+    runner: LocalRunner, tmp_path: Path
+) -> None:
+    """shutil.SameFileError is an OSError: it must not escape untouched."""
+    source = tmp_path / "eval.sh"
+    source.write_text("echo hi\n")
+
+    with pytest.raises(AgentSmithException):
+        runner.copy_in(source, str(source))
+    assert source.read_text() == "echo hi\n"

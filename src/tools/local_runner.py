@@ -1,5 +1,8 @@
 """Run commands on the host, when there is no container at all."""
 
+import shutil
+from pathlib import Path
+
 from src.core.exceptions import AgentSmithException
 from src.models.models_private import CommandResult
 from src.tools.process import run_subprocess
@@ -100,4 +103,33 @@ class LocalRunner:
             raise AgentSmithException(
                 f"Could not run {argv[0]} in {workdir}: "
                 f"{err.filename} does not exist."
+            ) from err
+
+    def copy_in(self, host_path: Path, container_path: str) -> None:
+        """Put a file where the tools expect it.
+
+        Mirrors DockerManager.copy_in(), which crosses into the
+        container with `docker cp`. On the host there is no container
+        to cross, so this is a plain copy. It exists so that a tool
+        writes a file the same way in both modes.
+
+        Args:
+            host_path: File on this machine to copy.
+            container_path: Where to put it. The name comes from
+                DockerManager, where it is a path inside the container;
+                here it is a real path on the host, as resolve_path()
+                returns it. An existing file is overwritten, and the
+                parent directory must already exist.
+
+        Raises:
+            AgentSmithException: If the copy fails, for example because
+                the host file or the parent directory is missing. The
+                Docker twin raises DockerError, a subclass of this one,
+                so a caller catches the same type in both modes.
+        """
+        try:
+            shutil.copy(host_path, container_path)
+        except OSError as err:
+            raise AgentSmithException(
+                f"Could not copy {host_path} to {container_path}: {err}"
             ) from err

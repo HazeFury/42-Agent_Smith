@@ -417,7 +417,7 @@ le LLM, et des milliers de jetons brûlés pour rien.
 ```
 Phase 1  DockerManager                     [12/12]
 Phase 2  Les deux runners                  [3/3]
-Phase 3  Les neuf outils                   [0/7]
+Phase 3  Les neuf outils                   [1/7]
 Phase 4  Le serveur MCP                    [0/2]
 Phase 5  L'agent                           [0/5]
 Phase 6  Mesure et rapport                 [0/3]
@@ -1296,7 +1296,7 @@ donc `real_path` et `definition` sont identiques — par coïncidence. Un
 code écrit d'après ce qu'on observe en mode agent fonctionne, puis
 échoue en mode local, c'est-à-dire chez la moulinette qui note.
 
-### ⬜ 3.4 — `edit_file`
+### ✅ 3.4 — `edit_file`
 
 **C'est l'outil le plus délicat.** Trois exigences :
 
@@ -1341,6 +1341,99 @@ apostrophes. Trois façons :
 sur l'hôte — où `str.replace` est **littéral**, jamais une expression
 régulière — puis réécrire. Pour la réécriture, `docker cp` d'un fichier
 temporaire évite tout problème de citation.
+
+#### Les cinq temps de `edit_file` (note pédagogique)
+
+| # | Temps | Pourquoi |
+|---|---|---|
+| 1 | `resolve_path(filepath)` | c'est le seul outil qui **écrit** : sans ce contrôle, le modèle écrit hors du dépôt, et en mode local dans le répertoire personnel |
+| 2 | `exec_argv(["cat", path])` | lire par le runner, jamais avec `open()` : en mode agent le fichier est dans le conteneur |
+| 3 | `content.count(old_str)` | 0 → refuser, >1 → refuser **en disant combien** ; modifier la première occurrence casserait du code jamais regardé |
+| 4 | `content.replace(old, new)` | `str.replace` est **littéral** : un `.`, un `(` ou un `\` est cherché tel quel, là où `sed` les lirait comme une expression régulière |
+| 5 | contrôle de syntaxe | signaler une erreur introduite (sujet p. 11) |
+
+**L'écriture passe par un dossier temporaire**, pas par un fichier
+temporaire :
+
+```python
+with tempfile.TemporaryDirectory() as tmp_dir:
+    tmp_path = Path(tmp_dir) / Path(real_path).name
+    tmp_path.write_text(new_content, encoding="utf-8")
+    runner.copy_in(tmp_path, real_path)
+```
+
+Trois raisons, toutes mesurées. Le dossier **s'efface tout seul** à la
+sortie du `with`, exception comprise — pas de `try/finally`.
+`NamedTemporaryFile` crée en **0600**, et `docker cp` recopie le mode de
+la source : le fichier du dépôt deviendrait illisible pour les autres,
+alors qu'un `write_text` dans un dossier temporaire donne le mode
+habituel, 0664. Enfin le fichier intermédiaire **porte le vrai nom**
+(`mail.py`), donc un échec de copie cite un chemin reconnaissable.
+
+`copy_in` existe dans les deux runners (2.2), donc aucun `isinstance`
+dans l'outil : le contenu ne touche jamais une ligne de commande, ce qui
+est l'exigence ③.
+
+#### Ce que fait `ast`, et pourquoi lui (note pédagogique)
+
+**Le module `ast`** (*abstract syntax tree*, arbre syntaxique abstrait)
+est le module standard qui **lit** du code Python et en construit la
+structure, sans jamais l'exécuter. C'est le même analyseur que celui de
+l'interpréteur, arrêté juste avant l'exécution.
+
+```python
+ast.parse("x = 1 + 2")   # d'accord : rend un arbre
+ast.parse("x = 1 +")     # lève SyntaxError
+```
+
+La différence tient en une image : `ast.parse` **relit une phrase** pour
+voir si elle est bien construite ; `import` **obéit** à ce qu'elle
+ordonne. Le fichier vient d'être modifié par le modèle — l'exécuter
+pourrait lancer n'importe quoi. On veut seulement savoir si Python
+saurait le lire.
+
+Vérifié : sur un fichier contenant `print("JE SUIS EXECUTE")`, le
+contrôle rend 0 et **n'affiche rien**. Rien n'a tourné.
+
+**Le programme passé à `python3 -c`** :
+
+```python
+SYNTAX_CHECK = (
+    "import ast, sys\n"
+    "try:\n"
+    "    ast.parse(open(sys.argv[1]).read(), sys.argv[1])\n"
+    "except SyntaxError as err:\n"
+    '    sys.exit(f"line {err.lineno}: {err.msg}")\n'
+)
+checked = runner.exec_argv(["python3", "-c", SYNTAX_CHECK, real_path])
+```
+
+Le chemin voyage en **`sys.argv[1]`**, jamais interpolé dans le code :
+`exec_argv` passe une liste, donc un nom de fichier contenant une
+apostrophe ne casse rien. `sys.exit("line 2: …")` écrit le message sur
+`stderr` **et** sort avec le code 1 : une ligne fait les deux.
+
+**Pourquoi pas `py_compile`.** Il écrit un `__pycache__` dans le dépôt,
+et crache une trace d'appels de huit lignes là où `ast` tient sur une
+ligne prête à être rendue au modèle.
+
+**Pourquoi pas de conda ni de shell.** Vérifié dans l'image `sympy` :
+`PATH` contient déjà `/opt/miniconda3/bin`, donc
+`exec_argv(["python3", …])` trouve un Python sans activer quoi que ce
+soit. La note qui demandait `exec_shell` ici était fausse.
+
+**Seulement les fichiers `.py`.** Mesuré : un `.rst` parfaitement valide
+rend `line 2: invalid syntax`. Les dépôts SWE-bench sont pleins de
+`.rst`, `.cfg` et `.toml` ; sans ce garde-fou, le modèle serait envoyé
+corriger une erreur qu'il n'a pas commise.
+
+**Et on ne défait pas.** Le message est un `return`, pas un `raise` :
+le fichier a réellement changé. Lever ferait croire au modèle que rien
+n'a eu lieu ; il relancerait le même `edit_file`, qui échouerait cette
+fois parce que `old_str` a disparu, et il tournerait en rond. En lui
+disant « c'est fait, mais erreur ligne 2 », il sait qu'un second
+`edit_file` répare. C'est ce que fait un éditeur de texte : il souligne
+en rouge sans annuler la frappe.
 
 ### ⬜ 3.5 — `run_tests`, `get_patch`, `run_command`
 
