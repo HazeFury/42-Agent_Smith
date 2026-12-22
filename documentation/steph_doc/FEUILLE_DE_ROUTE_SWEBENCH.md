@@ -1834,6 +1834,36 @@ flux pour retrouver les marqueurs dans l'ordre. Ici le sujet demande
 les trois valeurs **séparées**. Deux décisions opposées sur la même
 question, chacune dictée par ce qu'on cherche à lire.
 
+#### Synthèse : à quoi sert `run_command` ? (cas d'usage)
+
+`run_command` est la soupape des huit autres outils. Le modèle y passe
+dès qu'il lui faut **exécuter** quelque chose, pas seulement lire ou
+éditer. Cinq familles d'usage :
+
+| Intention | Exemples de commandes écrites par le LLM | Pourquoi pas un autre outil |
+|---|---|---|
+| **Reproduire le bug** | `python -c "from sympy import *; x=Symbol('x'); print(simplify((x**2-1)/(x-1)))"` ; `python repro.py` | Seul moyen de voir l'erreur réelle avant de toucher au code. |
+| **Cibler un test** | `python -m pytest tests/test_foo.py::test_bar -x -q` | `run_tests` lance tout le `eval_script` (lent, 300 s) ; ici le test visé seul répond en secondes. |
+| **Explorer au-delà des outils** | `grep -rn "TypeError" . \| head` ; `find . -name "*.cfg"` ; `wc -l f.py` ; `git log --oneline -5` ; `git blame f.py` | Pipes et options que `search_code` n'expose pas. |
+| **Connaître l'environnement** | `python --version` ; `pip list \| grep -i numpy` ; `pip show django` | Les versions installées expliquent souvent un comportement. |
+| **Vérifier son travail** | `git diff --stat` ; `python -m py_compile f.py` ; script jetable écrit par heredoc (`cat > /tmp/t.py << 'EOF' … EOF`) puis lancé | Contrôle rapide avant `run_tests`. Le script va dans `/tmp`, **jamais dans `/testbed`** : `get_patch` ferait `git add -A` et l'enverrait dans le patch noté. |
+
+**Ce que le modèle ne devrait pas faire**, et ce qui l'en empêche (ou pas) :
+
+| Risque | Exemple | Protection actuelle |
+|---|---|---|
+| Commande qui ne finit pas | boucle infinie, suite de tests complète | Délai de 100 s, rapporté en clair. |
+| Sortie énorme | `pip list`, `grep -r` sans `head` | 200 lignes par flux, depuis la fin, avec marqueur chiffré. |
+| Programme interactif | `vim`, `python` seul, `git rebase -i` | stdin vide (`input=b""`) : il se termine au lieu de bloquer. |
+| Destruction | `rm -rf`, `git reset --hard`, `git clean -fd`, `git checkout .`, `git stash`, `sudo` | **Liste de blocage** (`DESTRUCTIVE_COMMANDS`) : refus en `ToolError` avant exécution, avec le conseil de remplacement. Barrière contre l'erreur de bonne foi, pas un bac à sable : `sh -c` ou un script la contourne. Le conteneur Docker jetable reste la vraie limite. `rm fichier` et `rm -f fichier` restent permis (scripts jetables dans `/tmp`). |
+| Réseau | `pip install`, `curl` | Aucune ici ; dépend de la configuration réseau du conteneur. |
+| État d'un appel à l'autre | `cd src` puis commande suivante | Rien ne persiste : chaque appel repart de `workdir`. Le modèle doit passer `workdir` ou chaîner avec `&&`. |
+
+Deux conséquences pour le prompt système (5.1) : dire au modèle
+d'**utiliser d'abord les outils dédiés** (moins chers en jetons, sortie
+déjà mise en forme), de **garder ses scripts hors de `/testbed`**, et de
+**borner ses sorties** (`| head`, `-q`, `-x`).
+
 ---
 
 ## Phase 4 — Le serveur MCP

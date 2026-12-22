@@ -1,5 +1,6 @@
 """Tools that change the repository or run things in it (V.5.1, V.5.3)."""
 
+import re
 import tempfile
 from pathlib import Path
 
@@ -16,6 +17,37 @@ RUN_TESTS_TIMEOUT_SECONDS = 300.0
 #: Shorter than the tests: what the model runs here is meant to answer
 #: quickly, and a command that hangs costs it a step for nothing.
 RUN_COMMAND_TIMEOUT_SECONDS = 100.0
+
+#: Commands that destroy work or leave the repository, as (pattern,
+#: advice). A first barrier, not a sandbox: a pattern on text can be
+#: dodged (`sh -c`, a script), and the disposable container remains
+#: what really limits the damage. What it catches is the honest
+#: mistake, the one a model makes while trying to "start clean". Plain
+#: `rm file` and `rm -f file` stay allowed: the model deletes its own
+#: scratch scripts in /tmp.
+DESTRUCTIVE_COMMANDS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (re.compile(pattern), advice)
+    for pattern, advice in (
+        (r"\brm\s+(?:-\S*\s+)*(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b",
+         "recursive rm. Delete a single file by name, or use edit_file."),
+        (r"\bgit\s+reset\s+(?:\S+\s+)*--hard\b",
+         "git reset --hard would erase every edit made so far."),
+        (r"\bgit\s+clean\b",
+         "git clean would delete the files created so far."),
+        (r"\bgit\s+(?:checkout|restore)\s+(?:\S+\s+)*(?:--\s+)?\.(?:\s|$)",
+         "this would discard every edit. Undo one file with "
+         "`git checkout -- <file>`."),
+        (r"\bgit\s+stash\b",
+         "git stash hides the edits, and get_patch would come back "
+         "empty."),
+        (r"\b(?:sudo|mkfs\S*|shutdown|reboot|halt|poweroff)\b",
+         "this is outside the task."),
+        (r"\bdd\s+[^|;&]*\bof=/dev/",
+         "writing to a device is outside the task."),
+        (r">\s*/dev/(?:sd|nvme|hd)",
+         "writing to a device is outside the task."),
+    )
+)
 
 #: Parses the file named by its first argument, prints "line N: why" and
 #: exits non-zero if Python could not read it. Parsed, not imported: the
@@ -267,9 +299,15 @@ def run_command(
         cut from its end if long, the three headings always stay.
 
     Raises:
-        ToolError: If workdir is outside the repository or does not
-            exist.
+        ToolError: If the command is on the blocklist, if workdir is
+            outside the repository or does not exist.
     """
+    # Before anything runs, and a ToolError: the model reads the reason
+    # as an observation and takes another way.
+    for pattern, advice in DESTRUCTIVE_COMMANDS:
+        if pattern.search(command):
+            raise ToolError(f"Command refused: {advice}")
+
     real_workdir = resolve_path(workdir, testbed_path)
 
     try:

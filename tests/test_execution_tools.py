@@ -840,3 +840,51 @@ def test_conda_is_left_on(
     run_command(runner, str(repo), "true")
 
     assert seen == [True]
+
+
+# --- run_command: blocklist -------------------------------------------
+
+
+@pytest.mark.parametrize("command", [
+    "rm -rf .",
+    "rm -r src",
+    "rm -fr /testbed",
+    "rm -R build",
+    "rm --recursive build",
+    "ls && rm -rf build",
+    "git reset --hard",
+    "git reset --hard HEAD~1",
+    "git clean -fd",
+    "git checkout .",
+    "git checkout -- .",
+    "git restore .",
+    "git stash",
+    "sudo ls",
+    "dd if=/dev/zero of=/dev/sda",
+])
+def test_a_destructive_command_is_refused_and_not_run(
+        runner: LocalRunner, repo: Path, command: str) -> None:
+    with pytest.raises(ToolError, match="Command refused"):
+        run_command(runner, str(repo), command)
+
+
+@pytest.mark.parametrize("command", [
+    "rm nothing.txt",
+    "rm -f nothing.txt",
+    "git checkout -- src/mail.py",
+    "git diff",
+    "git status",
+    "echo confirm",
+    "grep -rn firmware .",
+])
+def test_an_ordinary_command_is_not_refused(
+        runner: LocalRunner, repo: Path, command: str) -> None:
+    output = run_command(runner, str(repo), command)
+    assert "--- exit_code ---" in output
+
+
+def test_a_refused_command_leaves_the_repository_untouched(
+        runner: LocalRunner, repo: Path) -> None:
+    with pytest.raises(ToolError):
+        run_command(runner, str(repo), "rm -rf src")
+    assert (repo / "src").exists()
