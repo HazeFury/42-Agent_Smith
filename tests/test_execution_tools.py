@@ -14,9 +14,9 @@ import pytest
 from src.core.exceptions import ToolError
 from src.tools.local_runner import LocalRunner
 from src.models.models_private import CommandResult
+from src.tools.swebench_tools.file_tools import edit_file
 from src.tools.swebench_tools.execution_tools import (
     EVAL_SCRIPT_PATH,
-    edit_file,
     get_patch,
     run_command,
     run_tests,

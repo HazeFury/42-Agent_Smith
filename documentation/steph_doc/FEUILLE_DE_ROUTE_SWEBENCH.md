@@ -201,11 +201,22 @@ c'est ce qui impose le `LocalRunner`.
 La conséquence tient en trois lignes, au démarrage du serveur :
 
 ```python
-testbed = os.environ["TESTBED_PATH"]                  # toujours present
+testbed = os.environ.get("TESTBED_PATH", "/testbed")  # defaut : /testbed
 container = os.environ.get("AGENT_SMITH_CONTAINER")   # mode agent seulement
 
-runner = DockerRunner(container, testbed) if container else LocalRunner(testbed)
+runner = (
+    DockerManager.use_existing_container(container)
+    if container
+    else LocalRunner(testbed)
+)
 ```
+
+Il n'existe pas de classe `DockerRunner` : `DockerManager` joue les deux
+rôles. `use_existing_container()` renvoie un manager qui utilise un
+conteneur démarré par un autre processus (ici `agent_swebench.py`) sans
+en être propriétaire : son `stop()` ne fait rien. `LocalRunner` et
+`DockerManager` offrent la même méthode `exec_argv()`, c'est ce qui
+permet aux neuf outils de ne pas savoir où ils tournent.
 
 **C'est le seul embranchement de toute l'affaire**, et il est au
 démarrage, pas dans les neuf outils.
@@ -1873,32 +1884,68 @@ déjà mise en forme), de **garder ses scripts hors de `/testbed`**, et de
 **Problème.** Exposer les neuf outils en MCP, en choisissant le runner
 selon le mode.
 
-**À écrire**, sur le modèle de `mcp_tools_mbpp.py` qui existe déjà :
+**À écrire**, sur le modèle de `mcp_tools_mbpp.py` (à la racine, FastMCP
+avec le décorateur `@mcp.tool` sans parenthèses). Se construit en trois
+morceaux :
+
+| Morceau | Contenu |
+|---|---|
+| A | Squelette, choix du runner, un seul outil (`read_file`) |
+| B | Les huit autres outils, sur le même patron |
+| C | `main()` : transport `stdio` / `http`, comme `mcp_tools_mbpp.py` |
+
+**Morceau A :**
 
 ```python
 """MCP server exposing the SWE-bench tools."""
 
-mcp = FastMCP("swebench-tools")
+import os
 
-@mcp.tool()
+from fastmcp import FastMCP
+
+from src.tools.docker_manager import DockerManager
+from src.tools.local_runner import LocalRunner
+from src.tools.swebench_tools import file_tools
+
+mcp = FastMCP("agent-smith-swebench")
+
+# TESTBED_PATH : nom impose par le sujet (p. 18), ne pas le renommer.
+_testbed = os.environ.get("TESTBED_PATH", "/testbed")
+_container = os.environ.get("AGENT_SMITH_CONTAINER")
+
+# Le seul embranchement de toute l'affaire (B.2) : conteneur ou depot local.
+_runner: LocalRunner | DockerManager = (
+    DockerManager.use_existing_container(_container)
+    if _container
+    else LocalRunner(_testbed)
+)
+
+
+@mcp.tool
 def read_file(filepath: str, start_line: int = 1, end_line: int = 200) -> str:
-    """Read a file with line numbers, like cat -n.
+    """Read lines of a file, each prefixed with its line number.
+
     ...
     """
-    return _tools.read_file(_runner, filepath, start_line, end_line)
+    return file_tools.read_file(
+        _runner, _testbed, filepath, start_line, end_line
+    )
 ```
+
+**Les wrappers cachent `runner` et `testbed_path`.** Les fonctions de
+`src/tools/swebench_tools/` prennent `runner` et `testbed_path` en
+premiers arguments ; le wrapper MCP les injecte (`_runner`, `_testbed`)
+et n'expose au LLM que les paramètres utiles. Le LLM ne voit jamais
+l'infrastructure.
+
+**Le choix du runner est fait une seule fois, a l'import du module** :
+aucun des neuf outils n'a a se demander s'il tourne en local ou dans
+Docker.
 
 **La docstring de chaque outil MCP compte double** : `dynamic_manual.py`
 la transforme en manuel pour le LLM. Elle doit dire ce que l'outil fait,
-ce qu'il renvoie, et ce qu'il fait quand il ne trouve rien.
-
-**Le choix du runner, au démarrage du module :**
-
-```python
-_testbed = os.environ.get("TESTBED_PATH", "/testbed")
-_container = os.environ.get("AGENT_SMITH_CONTAINER")
-_runner = DockerRunner(_container) if _container else LocalRunner(_testbed)
-```
+ce qu'il renvoie, et ce qu'il fait quand il ne trouve rien. On n'y
+recopie pas les `Args:` de la fonction interne, qui parlent de `runner`.
 
 **Attention** : `TESTBED_PATH` est le nom **exact** imposé par le sujet
 (p. 18). Ne pas le renommer.
