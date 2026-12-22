@@ -109,7 +109,7 @@ class LocalRunner:
         """Put a file where the tools expect it.
 
         Mirrors DockerManager.copy_in(), which crosses into the
-        container with `docker cp`. On the host there is no container
+        container with `docker exec`. On the host there is no container
         to cross, so this is a plain copy. It exists so that a tool
         writes a file the same way in both modes.
 

@@ -4,10 +4,14 @@ main() is driven with a simulated stdin; stdout must only hold results.
 """
 
 import io
+import sys
+from pathlib import Path
 from typing import List
 
 import pytest
 
+from src.mcp.client import MCPClient
+from src.models.models_private import MCPServerSpec
 from src.sandbox import cli
 
 
@@ -207,3 +211,48 @@ def test_display_prints_repr_only_when_not_none() -> None:
     for source in ("None", "'s'", "[1]"):
         exec(cli.add_expression_display(source), namespace)
     assert printed == ["'s'", "[1]"]
+
+
+# --- environment given to a stdio MCP server --------------------------------
+
+FAKE_SERVER = Path(__file__).parent / "fixtures" / "fake_mcp_server.py"
+FAKE_SERVER_COMMAND = f"{sys.executable} {FAKE_SERVER}"
+
+
+def read_server_env(spec: MCPServerSpec, name: str) -> str:
+    with MCPClient(spec, request_timeout_seconds=10) as client:
+        return str(client.call_tool("read_env", {"name": name}).data)
+
+
+def test_stdio_server_receives_the_variables_it_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TESTBED_PATH", "/un/depot")
+
+    spec = cli.build_mcp_spec(FAKE_SERVER_COMMAND, None)
+
+    assert spec is not None
+    assert read_server_env(spec, "TESTBED_PATH") == "/un/depot"
+
+
+def test_stdio_server_does_not_receive_other_variables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENROUTER_API_KEY", "secret")
+
+    spec = cli.build_mcp_spec(FAKE_SERVER_COMMAND, None)
+
+    assert spec is not None
+    assert read_server_env(spec, "OPENROUTER_API_KEY") == "<unset>"
+
+
+def test_no_variable_set_leaves_the_spec_env_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in cli.FORWARDED_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+    spec = cli.build_mcp_spec(FAKE_SERVER_COMMAND, None)
+
+    assert spec is not None
+    assert spec.env is None

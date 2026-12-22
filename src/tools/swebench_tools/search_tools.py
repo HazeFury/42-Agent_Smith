@@ -1,3 +1,5 @@
+from pathlib import PurePosixPath
+
 from src.core.exceptions import ToolError
 from src.models.models_private import CommandResult
 from src.tools.docker_manager import DockerManager
@@ -9,6 +11,8 @@ MAX_LINES_TO_SEARCH = 200
 #: grep says "I found nothing" with 1, and "I could not run" with 2 or
 #: more. Finding nothing is an answer, not a failure.
 GREP_NO_MATCH = 1
+#: What makes a file name a pattern instead of a plain name.
+GLOB_CHARACTERS = "*?["
 
 
 def _grep(
@@ -17,19 +21,23 @@ def _grep(
     grep_args: list[str],
     nothing_found: str,
     could_not_run: str,
+    search_root: str | None = None,
 ) -> str:
     """Run one grep and turn its output into the format of V.5.2.
 
     The three search tools differ only by their pattern: the exit
     codes, the path translation and the truncation are the same, and
     live here so that they cannot drift apart.
+
+    search_root is the real path of the file or directory to search;
+    None searches the whole repository.
     """
     argv = list(grep_args)
     for excluded in EXCLUDED_DIRS:
         argv += [f"--exclude-dir={excluded}"]
-    # The directory to search comes last, once: given twice, grep walks
-    # it twice and every match is reported twice.
-    argv += [testbed_path]
+    # The place to search comes last, once: given twice, grep walks it
+    # twice and every match is reported twice.
+    argv += [search_root or testbed_path]
 
     result: CommandResult = runner.exec_argv(argv)
 
@@ -51,6 +59,26 @@ def _grep(
     return truncate("\n".join(matches), MAX_LINES_TO_SEARCH)
 
 
+def _split_file_pattern(file_pattern: str) -> tuple[str, str]:
+    """Separate where to search from which file names to keep.
+
+    grep --include compares file names only, never paths. The path in
+    front of the first "*" is therefore the place to search, and the
+    last part is the file name pattern:
+
+        "*.py"             -> (".", "*.py")
+        "src/mail.py"      -> ("src/mail.py", "*")
+        "src/**/test_*.py" -> ("src", "test_*.py")
+    """
+    if "/" not in file_pattern:
+        return ".", file_pattern
+    path = PurePosixPath(file_pattern)
+    for index, part in enumerate(path.parts):
+        if any(character in part for character in GLOB_CHARACTERS):
+            return str(PurePosixPath(*path.parts[:index])), path.name
+    return str(path), "*"
+
+
 def search_code(
     runner: LocalRunner | DockerManager,
     testbed_path: str,
@@ -59,9 +87,8 @@ def search_code(
 ) -> str:
     """Search the repository for lines matching a pattern.
 
-    The whole repository is searched, not one file: file_pattern only
-    says which files to look in. .git, .venv and __pycache__ are left
-    out.
+    The whole repository is searched, unless file_pattern narrows it.
+    .git, .venv and __pycache__ are left out.
 
     Args:
         runner: Where the command runs, container or host.
@@ -69,9 +96,10 @@ def search_code(
         pattern: What to look for inside the files, as a regular
             expression, like grep: "." is any character, "^" the start
             of a line.
-        file_pattern: Which files to look in, as a file name pattern,
-            like "*.py". Not a regular expression. "*" looks
-            everywhere.
+        file_pattern: Which files to look in: a file name pattern,
+            like "*.py", the path of a file or a directory, or both,
+            like "src/*.py". Not a regular expression. "*" looks
+            everywhere. Subdirectories are always included.
 
     Returns:
         One match per line, as "<path>:<line> <content>", with paths
@@ -80,10 +108,22 @@ def search_code(
         left out.
 
     Raises:
-        ToolError: If the search itself cannot run.
+        ToolError: If the path does not exist or leaves the repository,
+            or if the search itself cannot run.
     """
-    argv = ["grep", "--recursive", "--line-number"]
-    argv += [f"--include={file_pattern}"]
+    where, name_pattern = _split_file_pattern(file_pattern)
+    search_root = resolve_path(where, testbed_path)
+    # Said apart from "no match": the model would otherwise conclude that
+    # the text is absent from a file it only misnamed.
+    if not runner.exec_argv(["test", "-e", search_root]).success:
+        raise ToolError(
+            f"{where} does not exist in the repository. Use list_files, or "
+            f"search everywhere with a file name pattern like *.py."
+        )
+
+    # --with-filename: grep leaves the path out when given a single file.
+    argv = ["grep", "--recursive", "--line-number", "--with-filename"]
+    argv += [f"--include={name_pattern}"]
     # -e: a pattern starting with "-" is a pattern, not an option.
     argv += ["-e", pattern]
     return _grep(
@@ -91,7 +131,8 @@ def search_code(
         testbed_path=testbed_path,
         grep_args=argv,
         nothing_found=f"No match for {pattern} in {file_pattern}.",
-        could_not_run=f"Could not search for {pattern} in {file_pattern}."
+        could_not_run=f"Could not search for {pattern} in {file_pattern}.",
+        search_root=search_root,
         )
 
 

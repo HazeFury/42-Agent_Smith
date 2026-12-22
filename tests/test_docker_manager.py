@@ -9,6 +9,7 @@ in a CI that has no daemon.
 from __future__ import annotations
 
 import signal
+from pathlib import Path
 from typing import List
 
 import pytest
@@ -343,3 +344,62 @@ def test_ensure_image_raises_when_the_pull_fails(
     with pytest.raises(DockerError, match="could not be pulled"):
         DockerManager("img:latest", "task-1").ensure_image()
     assert fake.verbs == ["image", "pull"]
+
+
+# --- copy_in ----------------------------------------------------------
+
+
+def _record_copy(
+    monkeypatch: pytest.MonkeyPatch, result: CommandResult
+) -> list[tuple[list[str], bytes]]:
+    calls: list[tuple[list[str], bytes]] = []
+
+    def fake(
+        args: list[str], timeout: float = 0.0, stdin: bytes = b""
+    ) -> CommandResult:
+        calls.append((args, stdin))
+        return result
+
+    monkeypatch.setattr(docker_manager, "run_docker_command", fake)
+    return calls
+
+
+def test_copy_in_sends_the_content_without_docker_cp(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """docker cp fails on a rootless Docker: it copies the host owner."""
+    calls = _record_copy(monkeypatch, CommandResult())
+    source = tmp_path / "x.py"
+    source.write_bytes("a = 'é'\n".encode())
+
+    DockerManager.use_existing_container("c").copy_in(
+        source, "/testbed/a b.py")
+
+    [(args, stdin)] = calls
+    assert args[0] == "exec"
+    assert "--interactive" in args
+    assert args[-1] == "/testbed/a b.py"
+    assert stdin == source.read_bytes()
+
+
+def test_copy_in_reports_a_failed_write(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _record_copy(
+        monkeypatch, CommandResult(exit_code=1, stderr="Read-only"))
+    source = tmp_path / "x.py"
+    source.write_text("")
+
+    with pytest.raises(DockerError, match="Read-only"):
+        DockerManager.use_existing_container("c").copy_in(source, "/x.py")
+
+
+def test_copy_in_reports_a_missing_host_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _record_copy(monkeypatch, CommandResult())
+
+    with pytest.raises(DockerError, match="Could not read"):
+        DockerManager.use_existing_container("c").copy_in(
+            tmp_path / "gone.py", "/x.py")
+    assert calls == []

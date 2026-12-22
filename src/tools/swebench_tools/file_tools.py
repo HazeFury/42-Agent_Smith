@@ -203,7 +203,7 @@ def edit_file(
 
     new_content = content.replace(old_str, new_str)
 
-    # Through a file because docker cp carries a file, not text, which
+    # Through a file because copy_in carries a file, not text, which
     # also keeps new_str out of any command line. A directory rather
     # than a temporary file: it cleans itself up even when the copy
     # fails, and the file inside keeps the usual mode, where a

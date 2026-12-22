@@ -16,6 +16,7 @@ import argparse
 import ast
 import codeop
 import json
+import os
 import signal
 import sys
 import traceback
@@ -34,6 +35,17 @@ PS1 = ">>> "
 PS2 = "... "
 EXIT_COMMANDS = frozenset({"exit", "exit()"})
 EXIT_CODE_INTERRUPTED = 130
+
+# Read by the SWE-bench MCP server when it starts. The MCP client gives a
+# stdio server only a few safe variables (PATH, HOME...), not the
+# environment of the shell, so a variable exported before `uv run sandbox`
+# would never reach it. Only these names are copied: an API key of the
+# shell must not leak to a server that does not need it.
+FORWARDED_ENV_VARS = (
+    "TESTBED_PATH",
+    "AGENT_SMITH_CONTAINER",
+    "AGENT_SMITH_EVAL_SCRIPT",
+)
 
 # Wraps the last expression of an entry: prints its repr unless it is
 # None, like the Python REPL. A lambda keeps it a single expression, so it
@@ -141,6 +153,21 @@ def load_config(path: Optional[str]) -> SandboxConfig:
     return config
 
 
+def forwarded_environment() -> Optional[dict[str, str]]:
+    """Copy the variables the MCP server reads from the shell.
+
+    Returns:
+        The variables of FORWARDED_ENV_VARS that are set, or None when
+        none is, which leaves the default environment of the server.
+    """
+    forwarded = {
+        name: os.environ[name]
+        for name in FORWARDED_ENV_VARS
+        if name in os.environ
+    }
+    return forwarded or None
+
+
 def build_mcp_spec(
     stdio_command: Optional[str], server_url: Optional[str]
 ) -> Optional[MCPServerSpec]:
@@ -158,7 +185,8 @@ def build_mcp_spec(
     """
     try:
         if stdio_command is not None:
-            return MCPServerSpec.from_stdio_command(stdio_command)
+            return MCPServerSpec.from_stdio_command(
+                stdio_command, env=forwarded_environment())
         if server_url is not None:
             return MCPServerSpec.from_url(server_url)
     except ValidationError as exc:

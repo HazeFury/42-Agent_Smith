@@ -35,6 +35,7 @@ def run_subprocess(
     argv: list[str],
     timeout: float,
     cwd: str | None = None,
+    stdin: bytes = b"",
 ) -> CommandResult:
     """Run a program, capture its output, never raise on failure.
 
@@ -43,6 +44,8 @@ def run_subprocess(
             involved, so a filename with a space or a `;` is safe.
         timeout: Seconds before this process kills the command.
         cwd: Directory to run it from. None means the current one.
+        stdin: What the command reads on its standard input. Empty by
+            default, so that a command waiting for input ends at once.
 
     Returns:
         The command's output, its exit status, and whether it was
@@ -59,7 +62,7 @@ def run_subprocess(
             check=False,
             timeout=timeout,
             cwd=cwd,
-            input=b"",
+            input=stdin,
         )
     except subprocess.TimeoutExpired as err:
         # Quand une commande est tuee, on recupere ce qu'elle avait

@@ -88,3 +88,8 @@ def test_stdin_is_closed_so_a_reader_gets_eof() -> None:
     result = run_subprocess(["cat"], timeout=5)
     assert result.stdout == ""
     assert result.success is True
+
+
+def test_the_given_stdin_reaches_the_command() -> None:
+    result = run_subprocess(["cat"], timeout=5, stdin="é\n".encode())
+    assert result.stdout == "é\n"

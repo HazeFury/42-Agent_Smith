@@ -131,6 +131,71 @@ def test_search_code_keeps_the_indentation_of_the_line(
     assert output == "/testbed/src/mail.py:2     return True"
 
 
+# A path as file_pattern. grep --include only compares file names, so a
+# path never matched and the agent was told "No match" about a file that
+# did hold the text: 18 turns out of 30 lost on a real run.
+@pytest.mark.parametrize("path", [
+    "src/mail.py",
+    "/testbed/src/mail.py",
+    "./src/mail.py",
+])
+def test_search_code_accepts_the_path_of_a_file(
+    runner: LocalRunner, path: str
+) -> None:
+    output = search_code(
+        runner, runner.testbed_path, "validate_email", path)
+    assert _lines(output) == [
+        "/testbed/src/mail.py:1 def validate_email(m):",
+        '/testbed/src/mail.py:4 x = validate_email("a")',
+    ]
+
+
+@pytest.mark.parametrize("path", [
+    "src/", "/testbed/src", "src/*.py", "src/**/*.py", "/testbed/src/**"])
+def test_search_code_accepts_the_path_of_a_directory(
+    runner: LocalRunner, path: str
+) -> None:
+    output = search_code(
+        runner, runner.testbed_path, "validate_email", path)
+    assert "/testbed/src/mail.py:1" in output
+    assert "/testbed/src/user.py:1" in output
+    assert "README.md" not in output
+
+
+def test_search_code_keeps_the_file_name_pattern_after_a_directory(
+    runner: LocalRunner,
+) -> None:
+    output = search_code(
+        runner, runner.testbed_path, "validate_email", "src/u*.py")
+    assert _lines(output) == [
+        "/testbed/src/user.py:1 from mail import validate_email"]
+
+
+def test_search_code_accepts_a_pattern_that_starts_with_two_stars(
+    runner: LocalRunner,
+) -> None:
+    output = search_code(
+        runner, runner.testbed_path, "validate_email", "**/*.md")
+    assert _lines(output) == [
+        "/testbed/README.md:1 validate_email is documented"]
+
+
+def test_search_code_says_when_the_path_does_not_exist(
+    runner: LocalRunner,
+) -> None:
+    """Not "No match": the model would believe the text is absent."""
+    with pytest.raises(ToolError, match="src/gone.py does not exist"):
+        search_code(
+            runner, runner.testbed_path, "validate_email", "src/gone.py")
+
+
+def test_search_code_refuses_a_path_outside_the_repository(
+    runner: LocalRunner,
+) -> None:
+    with pytest.raises(ToolError, match="outside the repository"):
+        search_code(runner, runner.testbed_path, "root", "/etc/passwd")
+
+
 def test_search_code_says_so_when_nothing_matches(
     runner: LocalRunner,
 ) -> None:

@@ -1,8 +1,8 @@
 """MCP server exposing the SWE-bench tools.
 
 Usage (from the repository root):
-    python mcp_tools_swebench.py                      # stdio (default)
-    python mcp_tools_swebench.py --transport http     # http://127.0.0.1:8000/mcp
+    python mcp_tools_swebench.py                  # stdio (default)
+    python mcp_tools_swebench.py --transport http # http://127.0.0.1:8000/mcp
 
 In stdio mode stdout carries the MCP protocol: never print() here, log with
 src.core.logger (stderr) instead.
@@ -87,10 +87,11 @@ def list_files(directory: str = "/testbed", pattern: str = "*") -> str:
 
 @mcp.tool
 def search_code(pattern: str, file_pattern: str = "*") -> str:
-    """Search the whole repository for lines matching a pattern.
+    """Search the repository for lines matching a pattern (regex).
 
-    file_pattern restricts the file names, such as "*.py". Returns
-    "/path/file.py:<line> <content>" per match, or a sentence if none.
+    file_pattern narrows the search: "*.py", a file or directory path,
+    or "src/*.py". Returns "/path/file.py:<line> <content>" per match,
+    or a sentence if none.
     """
     return search_tools.search_code(
         runner=runner,

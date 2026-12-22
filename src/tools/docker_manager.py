@@ -64,7 +64,8 @@ CLEANUP_TIMEOUT_SECONDS = 8.0
 
 def run_docker_command(
         args: list[str],
-        timeout: float = DEFAULT_HOST_TIMEOUT_SECONDS
+        timeout: float = DEFAULT_HOST_TIMEOUT_SECONDS,
+        stdin: bytes = b"",
         ) -> CommandResult:
     """Run one `docker` command on the host and capture its output.
 
@@ -74,6 +75,7 @@ def run_docker_command(
         timeout: Seconds to wait before killing the command. Expiry is
             reported in the result rather than raised, so that the
             caller decides whether to retry, give up or carry on.
+        stdin: What the command reads on its standard input.
 
     Returns:
         The command's standard output and error, its exit status, and
@@ -86,7 +88,8 @@ def run_docker_command(
     try:
         return run_subprocess(
             argv=["docker", *args],
-            timeout=timeout
+            timeout=timeout,
+            stdin=stdin,
         )
 
     except FileNotFoundError as err:
@@ -418,10 +421,11 @@ class DockerManager:
     def copy_in(self, host_path: Path, container_path: str) -> None:
         """Copy a file from this machine into the container.
 
-        It uses `docker cp`. The container only needs to exist, not to
-        be running a command. The typical use is the SWE-bench
-        ``eval_script``: it arrives as text, so it is first written to a
-        file on the host, then copied here so that bash can run it.
+        The content goes through the standard input of a `cat` run in the
+        container, and not through `docker cp`: that one also copies the
+        owner of the file, and a rootless Docker refuses a host user id it
+        cannot map ("failed to Lchown ... invalid argument"). A file that
+        already exists keeps its owner and its permissions.
 
         Args:
             host_path: File on this machine to copy.
@@ -433,8 +437,18 @@ class DockerManager:
                 copy fails (for example, the host file does not exist).
         """
         self._required_started()
+        try:
+            content = host_path.read_bytes()
+        except OSError as err:
+            raise DockerError(f"Could not read {host_path}: {err}") from err
+        # The path is an argument of sh ($1), not a part of the script:
+        # whatever it holds, it is never read as a command.
         result = run_docker_command(
-            ["cp", str(host_path), f"{self.container_name}:{container_path}"]
+            [
+                "exec", "--interactive", self.container_name,
+                "sh", "-c", 'cat > "$1"', "sh", container_path,
+            ],
+            stdin=content,
         )
         if not result.success:
             raise DockerError(
