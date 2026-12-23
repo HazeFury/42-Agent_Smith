@@ -38,6 +38,7 @@ logger = get_logger(__name__)
 
 MAX_IPC_BYTES = 5 * 1024 * 1024
 DEFAULT_MCP_REQUEST_TIMEOUT_SECONDS = 30.0
+DEFAULT_MAX_OUTPUT_CHARS = 4000
 # A healthy spawn answers READY in well under a second. The ceiling only
 # ever bites on a pathological start, and it is paid out of the caller's
 # task budget, so it stays tight.
@@ -281,6 +282,7 @@ class SandboxRunner:
         mcp_request_timeout_seconds: float = (
             DEFAULT_MCP_REQUEST_TIMEOUT_SECONDS
         ),
+        max_output_chars: int = DEFAULT_MAX_OUTPUT_CHARS,
     ) -> None:
         """Initialize SandboxRunner and start persistent worker process.
 
@@ -292,11 +294,14 @@ class SandboxRunner:
             mcp_request_timeout_seconds: Maximum duration of ONE MCP
                 operation: the connection, or a single request. It does not
                 limit the whole task.
+            max_output_chars: Length above which the output of an
+                execution loses its end.
 
         Raises:
             MCPCommunicationError: If the MCP server cannot be reached.
         """
         self.config = config
+        self.max_output_chars = max_output_chars
         self.tools_namespace = dict(tools_namespace) if tools_namespace else {}
         self._mp_context = multiprocessing.get_context("spawn")
         self._parent_conn: multiprocessing.connection.Connection | None = None
@@ -458,7 +463,7 @@ class SandboxRunner:
     def _truncate_output(
         self,
         text: str,
-        max_chars: int = 4000,
+        max_chars: int = DEFAULT_MAX_OUTPUT_CHARS,
     ) -> tuple[str, bool]:
         """Truncate output if it exceeds max_chars and append an explicit note.
 
@@ -720,7 +725,7 @@ class SandboxRunner:
 
                 raw_output = str(data.get("output", ""))
                 truncated_output, was_truncated = self._truncate_output(
-                    raw_output
+                    raw_output, self.max_output_chars
                 )
                 return ExecutionResult(
                     stdout=str(data.get("stdout", "")),

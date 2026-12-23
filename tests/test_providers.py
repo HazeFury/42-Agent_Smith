@@ -269,7 +269,7 @@ def test_empty_cascade_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GEMINI_API_KEYS", "a")
 
     with pytest.raises(AgentSmithException, match="Empty provider cascade"):
-        build_clients(providers_and_models=PROVIDERS_AND_MODELS_SWEBENCH)
+        build_clients(providers_and_models=[])
 
 
 def test_empty_cascade_still_takes_a_pinned_provider(
@@ -280,7 +280,7 @@ def test_empty_cascade_still_takes_a_pinned_provider(
     clients = build_clients(
         provider_url=GEMINI,
         model_name="pinned",
-        providers_and_models=PROVIDERS_AND_MODELS_SWEBENCH,
+        providers_and_models=[],
     )
 
     assert [client.model_name for client in clients] == ["pinned"]
@@ -311,3 +311,17 @@ def test_temperature_reaches_every_client(
 
     assert [client.temperature for client in with_zero] == [0.0, 0.0]
     assert [client.temperature for client in without] == [None, None]
+
+
+def test_pinned_model_gets_each_key_once(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """The SWE-bench cascade lists Gemini twice, with two models."""
+    monkeypatch.setenv("GEMINI_API_KEYS", "a,b")
+
+    clients = build_clients(
+        provider_url=GEMINI,
+        model_name="pinned",
+        providers_and_models=PROVIDERS_AND_MODELS_SWEBENCH,
+    )
+
+    assert len(clients) == 2

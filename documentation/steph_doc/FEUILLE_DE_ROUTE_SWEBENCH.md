@@ -429,9 +429,9 @@ le LLM, et des milliers de jetons brûlés pour rien.
 Phase 1  DockerManager                     [12/12]
 Phase 2  Les deux runners                  [3/3]
 Phase 3  Les neuf outils                   [5/5]
-Phase 4  Le serveur MCP                    [0/2]
-Phase 5  L'agent                           [0/5]
-Phase 6  Mesure et rapport                 [0/3]
+Phase 4  Le serveur MCP                    [2/2]
+Phase 5  L'agent                           [7/7]
+Phase 6  Mesure et rapport                 [2/3]
 ```
 
 ---
@@ -1879,7 +1879,11 @@ déjà mise en forme), de **garder ses scripts hors de `/testbed`**, et de
 
 ## Phase 4 — Le serveur MCP
 
-### ⬜ 4.1 — `mcp_tools_swebench.py`
+### ✅ 4.1 — `mcp_tools_swebench.py`
+
+> **Fait.** Les neuf outils sont exposés en stdio et en HTTP. `run_tests`
+> lit le `eval_script` dans un fichier de l'hôte, donné par
+> `AGENT_SMITH_EVAL_SCRIPT`.
 
 **Problème.** Exposer les neuf outils en MCP, en choisissant le runner
 selon le mode.
@@ -1950,7 +1954,10 @@ recopie pas les `Args:` de la fonction interne, qui parlent de `runner`.
 **Attention** : `TESTBED_PATH` est le nom **exact** imposé par le sujet
 (p. 18). Ne pas le renommer.
 
-### ⬜ 4.2 — Le test d'isolation
+### ✅ 4.2 — Le test d'isolation
+
+> **Fait**, et automatisé dans `tests/test_mcp_server_swebench.py` : le
+> serveur est lancé avec `TESTBED_PATH` seul, sans conteneur.
 
 **Problème.** Vérifier que le serveur passe le test du correcteur,
 c'est-à-dire sans conteneur du tout.
@@ -1970,7 +1977,12 @@ c'est la traduction de préfixe de **B.5**.
 
 ## Phase 5 — L'agent
 
-### ⬜ 5.1 — Le prompt système
+### ✅ 5.1 — Le prompt système
+
+> **Fait.** Le prompt système reste commun aux deux agents. Les consignes
+> SWE-bench sont dans `SWEBENCH_INSTRUCTIONS` (`agent_swebench.py`),
+> envoyées avec l'énoncé. Aucune ne vise une tâche précise. Le manque de
+> `print()` faisait perdre jusqu'à 6 tours : d'où les exemples complets.
 
 **Problème.** Le prompt de MBPP ne convient pas : la tâche n'est plus
 « écris une fonction » mais « explore, comprends, répare ».
@@ -1991,9 +2003,17 @@ schémas MCP — ne pas le réécrire à la main.
 la solution dans les pull requests, issues ou sources externes. Le
 prompt doit le dire, et la sandbox l'empêche déjà (pas de réseau).
 
-### ⬜ 5.2 — La politique d'historique
+### ✅ 5.2 — La politique d'historique
 
-**Problème.** `src/core/loop.py:188` fait aujourd'hui :
+> **Fait**, avec le choix recommandé. `AgentLimits` a deux réglages :
+> `full_exchanges` (3 pour SWE-bench, 2 pour MBPP) et
+> `keep_old_exchanges`. Une observation ancienne devient une ligne :
+> `[old output removed, 180 line(s): call the tool again if you need it]`.
+> La fonction est `trim_history()` dans `src/core/loop.py`.
+>
+> Limite observée : l'agent relit parfois ce qu'il a oublié, d'où **5.7**.
+
+**Problème.** `src/core/loop.py` faisait au départ :
 
 ```python
 messages = messages[:2] + messages[2:][-2:]
@@ -2025,12 +2045,17 @@ le relire s'il en a besoin, au lieu de croire qu'il ne l'a jamais vu.
 
 À rendre **paramétrable**, comme `max_iterations` (exigence du sujet).
 
-### ⬜ 5.3 — `agent_swebench.py`
+### ✅ 5.3 — `agent_swebench.py`
+
+> **Fait.** Après la boucle, le patch est relu dans le conteneur
+> (`with_container_patch()`). Un agent arrêté par une limite livre donc
+> quand même son travail : des tâches ont été réussies ainsi. Un patch
+> vide n'est jamais annoncé comme un succès.
 
 Le squelette existe et gère déjà le plus difficile : `time_start` et
 `time_deadline` pris au début de `main()` (même convention que
 `agent_mbpp.py`), `install_signal_handlers()` avant le conteneur, et le
-`with DockerManager(...)`. Reste à remplir `solve(...)`.
+`with DockerManager(...)`. `solve(...)` fait le reste.
 
 **Les limites à passer :**
 
@@ -2049,13 +2074,16 @@ imparfait peut passer les tests ; un `SIGKILL` ne passe jamais.
 C'est déjà câblé dans `agent_swebench.py` :
 `time_deadline = time_start + TIME_LIMIT_SECONDS - SAFETY_MARGIN_SECONDS`
 (900 − 60 = 840 s). La marge couvre le démarrage avant `time_start`, la
-suppression du conteneur et l'écriture du patch. Reste à transmettre
-`time_deadline` à la boucle (le `deadline=time_deadline` est encore
-commenté), qui le propage à `MCPClient.task_deadline` : une requête MCP
-est alors coupée à l'échéance de la tâche, quelle que soit sa propre
-limite `request_timeout_seconds`.
+suppression du conteneur et l'écriture du patch. `time_deadline` est
+transmis à la boucle, qui le propage à `MCPClient.task_deadline` : une
+requête MCP est alors coupée à l'échéance de la tâche, quelle que soit sa
+propre limite `request_timeout_seconds`.
 
-### ⬜ 5.4 — `AGENT_SMITH_CONTAINER`
+### ✅ 5.4 — `AGENT_SMITH_CONTAINER`
+
+> **Fait, autrement que prévu** : le nom du conteneur n'est pas écrit dans
+> `os.environ`, il est donné au serveur seul par `MCPServerSpec.env`
+> (`server_environment()`). Les clés d'API ne lui sont pas transmises.
 
 **Problème.** Le serveur MCP doit savoir quel conteneur utiliser, et
 c'est l'agent qui l'a créé.
@@ -2071,9 +2099,15 @@ Ordre de démarrage, dans `agent_swebench.py` :
 5. `build_tools_namespace()` ;
 6. la boucle.
 
-### ⬜ 5.5 — `PROVIDERS_AND_MODELS_SWEBENCH`
+### ✅ 5.5 — `PROVIDERS_AND_MODELS_SWEBENCH`
 
-Aujourd'hui une liste vide avec un TODO, dans `src/llm/providers.py`.
+> **Fait.** Ordre au 2026-12-23 : `gemini-3.5-flash-lite`,
+> `laguna-xs-2.1`, `nemotron-3-ultra`, `gemini-3.1-flash-lite`. Il peut
+> changer avec les mesures : la liste à jour, avec ses raisons, est dans
+> `src/llm/providers.py`. `--model-name` et `--provider-url` désactivent
+> la cascade.
+
+Au départ une liste vide avec un TODO, dans `src/llm/providers.py`.
 
 **Critères de choix d'un modèle :**
 - il doit encaisser un prompt de ~10 000 jetons sans broncher ;
@@ -2083,16 +2117,84 @@ Aujourd'hui une liste vide avec un TODO, dans `src/llm/providers.py`.
 
 Le sujet demande **5 modèles sur 2 fournisseurs** pour le rapport.
 
+### ✅ 5.6 — La longueur des sorties de la sandbox
+
+**Problème.** Quand un code affiche beaucoup de texte, la sandbox garde le
+**début** et coupe la **fin**, au-delà de 4 000 caractères. Or le résultat
+de `run_tests()` est à la fin :
+
+```
+test_a ... ok
+test_b ... ok
+...                      <- la sandbox coupait vers ici
+FAILED test_c            <- l'agent ne voyait jamais cette ligne
+1 failed, 42 passed
+```
+
+L'agent ne pouvait donc pas savoir si sa correction marchait.
+
+**Solution.** La limite est devenue un paramètre facultatif de
+`SandboxRunner` (`src/sandbox/core.py`) : `max_output_chars`, avec 4 000
+par défaut. Rien d'autre ne change dans la sandbox.
+
+| Agent | Limite de la sandbox | Ce que voit le LLM |
+|---|---|---|
+| MBPP | 4 000 (défaut, comme avant) | 1 000 caractères au plus |
+| SWE-bench | 200 000 | 8 000 caractères au plus |
+
+La coupe finale est faite par `PromptManager`, qui retire le **milieu** du
+texte : le début et la fin sont conservés.
+
+**À garder** si `SandboxRunner` est modifié : `agent_swebench.py` fournit
+ce paramètre et plante au démarrage s'il disparaît.
+
+### ✅ 5.7 — Les rappels en fin d'observation
+
+**Problème.** Sur `sympy-14711`, l'agent a relu les mêmes lignes pendant
+30 tours sans rien modifier. Sur d'autres tâches, il avait corrigé le bug
+au tour 3 mais continuait à vérifier jusqu'à la limite.
+
+**Solution.** `src/core/reminders.py` ajoute une note à chaque
+observation :
+
+| Rappel | Quand |
+|---|---|
+| Nombre de tours utilisés | toujours |
+| « Tu as déjà lu ces lignes / lancé ce code » | en cas de répétition |
+| « Fais une correction maintenant » | dès le tour 6 si rien n'est modifié |
+| « `run_tests()` n'a pas été lancé » | après une modification |
+| « Soumets si les tests passent » | une fois les tests lancés |
+
+MBPP n'est pas concerné : `AgentLoop` n'ajoute rien par défaut.
+
+**Mesure** (6 tâches, une série chacune, `gemini-3.5-flash-lite` en
+premier, premier réglage du rappel au tour 10) :
+
+| | Avant | Après |
+|---|---|---|
+| Tâches réussies | 5 / 6 | 6 / 6 |
+| Tours en moyenne | 13 | 8,8 |
+| Jetons d'entrée en moyenne | 54 473 | 26 837 |
+
+À nuancer : dans la série « après », nemotron a pris le relais de Gemini
+pour les 5 derniers tours de scikit-learn.
+
 ---
 
 ## Phase 6 — Mesure et rapport
 
-### ⬜ 6.1 — Cible `make run-swebench`
+### ✅ 6.1 — Cible `make run-swebench`
+
+> **Fait**, sous le nom `make eval-swe` : les 6 tâches du pool, ou
+> `make eval-swe IDS="sympy__sympy-13480"` pour une seule. Résultats dans
+> `evaluations/<date>-<commit>-swebench/`.
 
 Sur le modèle de la cible MBPP existante : dump, run, validate, en une
 commande.
 
-### ⬜ 6.2 — Les trois tâches de référence
+### ✅ 6.2 — Les trois tâches de référence
+
+> **Fait** : les trois réussissent, ainsi que les trois autres du pool.
 
 `sympy__sympy-14711`, `sympy__sympy-13480`, `pydata__xarray-4629`.
 Les deux dernières sont déjà dumpées dans `../cache/`, et leurs images
@@ -2112,6 +2214,10 @@ difficultés différentes :
 La première valide la plomberie ; la seconde valide le prompt.
 
 ### ⬜ 6.3 — `BENCHMARK_REPORT.md`
+
+> **À faire.** Les séries déjà lancées peuvent servir de données, mais
+> `evaluations/` est ignoré par git : les `solution.json` cités devront
+> être copiés dans un dossier suivi.
 
 5 modèles × 2 fournisseurs × 3 tâches. Pour chaque exécution :
 réussite, nombre d'itérations, jetons d'entrée et de sortie, durée.
@@ -2148,15 +2254,16 @@ ne contient simplement pas le fichier nouveau.
 
 Avant de considérer SWE-bench terminé :
 
-- [ ] `uv run flake8` et `uv run mypy --strict` passent sur tout `src/`
-- [ ] Les 9 outils sont implémentés avec les formats de sortie imposés
-- [ ] Le serveur MCP passe le test d'isolation avec `TESTBED_PATH` seul
-- [ ] Aucun conteneur orphelin après : fin normale, exception, `SIGTERM`
-- [ ] `SolutionOutput` contient `system_prompt`, et chaque étape contient
+- [x] `uv run flake8` et `uv run mypy --strict` passent sur tout `src/`
+- [x] Les 9 outils sont implémentés avec les formats de sortie imposés
+- [x] Le serveur MCP passe le test d'isolation avec `TESTBED_PATH` seul
+- [x] Aucun conteneur orphelin après : fin normale, exception, `SIGTERM`
+- [ ] Aucun conteneur orphelin après `kill -9` (il en reste un aujourd'hui)
+- [x] `SolutionOutput` contient `system_prompt`, et chaque étape contient
       `llm_output`, `sandbox_input`, `sandbox_output`, `retries`,
       `input_tokens`, `output_tokens`
-- [ ] Les quatre limites dures sont appliquées et paramétrables
-- [ ] Aucune clé d'API dans le code source (sujet VI.3)
-- [ ] 2 tâches sur 3 réussies, plusieurs fois de suite
+- [x] Les quatre limites dures sont appliquées et paramétrables
+- [x] Aucune clé d'API dans le code source (sujet VI.3)
+- [x] 2 tâches sur 3 réussies, plusieurs fois de suite
 - [ ] `BENCHMARK_REPORT.md` rempli
-- [ ] Tests unitaires sans démon Docker (la CI n'en a pas)
+- [x] Tests unitaires sans démon Docker (la CI n'en a pas)

@@ -1,0 +1,7 @@
+task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
+django__django-11066,PASSED,PASSED,VALID,5,21.0,17844,668,nvidia/nemotron-3-ultra-550b-a55b,,
+pydata__xarray-4629,PASSED,PASSED,VALID,5,23.7,18961,1074,nvidia/nemotron-3-ultra-550b-a55b,,
+scikit-learn__scikit-learn-13439,PASSED,PASSED,VALID,29,71.8,139035,3729,nvidia/nemotron-3-ultra-550b-a55b,,
+sympy__sympy-13480,PASSED,PASSED,VALID,8,35.7,18796,1069,nvidia/nemotron-3-ultra-550b-a55b,,
+sympy__sympy-18189,PASSED,PASSED,VALID,7,34.3,24700,664,nvidia/nemotron-3-ultra-550b-a55b,,
+sympy__sympy-14711,PASSED,PASSED,VALID,26,104.7,113247,4998,nvidia/nemotron-3-ultra-550b-a55b,,

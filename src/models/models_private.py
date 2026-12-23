@@ -18,6 +18,16 @@ class AgentLimits(BaseModel):
     max_output_tokens: int = Field(
         ..., description="Maximal number of output tokens used for a task."
     )
+    full_exchanges: int = Field(
+        default=2,
+        ge=1,
+        description="Last exchanges sent back to the LLM in full.",
+    )
+    keep_old_exchanges: bool = Field(
+        default=False,
+        description="Keep the older exchanges, their observation replaced "
+        "by one line, instead of dropping them.",
+    )
 
 
 class LLMResponse(BaseModel):

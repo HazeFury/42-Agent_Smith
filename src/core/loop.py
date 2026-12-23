@@ -57,6 +57,10 @@ class Sandbox(Protocol):
     ) -> ExecutionResult: ...
 
 
+class Reminders(Protocol):
+    def note(self, step: int, code: str, output: str) -> str: ...
+
+
 def estimate_input_tokens(messages: list[dict[str, Any]]) -> int:
     """Estimate the input tokens of a call from the length of its messages.
 
@@ -70,6 +74,42 @@ def estimate_input_tokens(messages: list[dict[str, Any]]) -> int:
     return chars // CHARS_PER_TOKEN
 
 
+def trim_history(
+    messages: list[dict[str, Any]],
+    full_exchanges: int,
+    keep_old_exchanges: bool,
+) -> list[dict[str, Any]]:
+    """Bound the history, called after each new exchange.
+
+    Only one exchange leaves the window per call, so the observations
+    already replaced are never touched again.
+
+    Args:
+        messages: System prompt, task, then (assistant, user) pairs.
+        full_exchanges: Number of last exchanges kept in full.
+        keep_old_exchanges: Keep what the LLM wrote in the older ones and
+            replace their observation by one line, rather than drop them.
+
+    Returns:
+        The messages of the next call.
+    """
+    window = 2 * full_exchanges
+    if len(messages) - 2 <= window:
+        return messages
+    if not keep_old_exchanges:
+        return messages[:2] + messages[-window:]
+    index = len(messages) - window - 1
+    lines = len(messages[index]["content"].splitlines()) - 1
+    removed = {
+        "role": "user",
+        "content": (
+            f"Observation:\n[old output removed, {lines} line(s): "
+            f"call the tool again if you need it]"
+        ),
+    }
+    return messages[:index] + [removed] + messages[index + 1:]
+
+
 class AgentLoop:
     def __init__(
         self,
@@ -78,12 +118,15 @@ class AgentLoop:
         sandbox: Sandbox,
         extractor: CodeExtractor,
         prompt_manager: PromptManager,
+        reminders: Reminders | None = None,
     ) -> None:
         self.agent_limits: AgentLimits = agent_limits
         self.llm: LLMClient = llm
         self.sandbox: Sandbox = sandbox
         self.extractor: CodeExtractor = extractor
         self.prompt_manager: PromptManager = prompt_manager
+        # Optional note at the end of each observation; None adds nothing.
+        self.reminders: Reminders | None = reminders
 
     def run(
         self, task_id: str,
@@ -185,10 +228,14 @@ class AgentLoop:
                 solution = exec_result.final_answer_value or ""
                 break
 
-            messages = messages[:2] + messages[2:][-2:]
             messages.append({"role": "assistant", "content": response.text})
             messages.append(
                 {"role": "user", "content": step.sandbox_output}
+            )
+            messages = trim_history(
+                messages,
+                self.agent_limits.full_exchanges,
+                self.agent_limits.keep_old_exchanges,
             )
         else:
             error = str(MaxIterationsReachedError(
@@ -257,6 +304,14 @@ class AgentLoop:
                 observation = self.prompt_manager.format_observation(
                     exec_result.output, extraction.feedback()
                 )
+
+        if self.reminders is not None and not (
+            exec_result is not None and exec_result.is_final_answer
+        ):
+            note = self.reminders.note(
+                iteration, code, exec_result.output if exec_result else ""
+            )
+            observation = f"{observation}\n{note}"
 
         step = StepMetrics(
             step=iteration,
