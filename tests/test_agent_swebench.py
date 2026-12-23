@@ -35,10 +35,11 @@ def finish(
     result: CommandResult | Exception,
     success: bool = True,
     error: str | None = None,
+    submitted: str = "not a patch",
 ) -> SolutionOutput:
     solution = SolutionOutput(
         task_id="a__a-1", benchmark="swebench", success=success,
-        solution="from the loop", iterations=1, total_requests=1,
+        solution=submitted, iterations=1, total_requests=1,
         total_input_tokens=1, total_output_tokens=1, total_time_seconds=1.0,
         error=error,
     )
@@ -54,7 +55,16 @@ def make_task(hints: str) -> SWEBenchTaskInput:
     )
 
 
-def test_the_container_patch_replaces_the_final_answer() -> None:
+def test_a_submitted_patch_is_kept() -> None:
+    submitted = PATCH + "+submitted\n"
+
+    output = finish(CommandResult(stdout=PATCH), submitted=submitted)
+
+    assert output.solution == submitted
+    assert output.success
+
+
+def test_the_container_patch_replaces_an_answer_that_is_not_one() -> None:
     output = finish(CommandResult(stdout=PATCH))
 
     assert output.solution == PATCH
@@ -62,7 +72,7 @@ def test_the_container_patch_replaces_the_final_answer() -> None:
 
 
 def test_the_work_of_an_unfinished_run_is_delivered() -> None:
-    output = finish(CommandResult(stdout=PATCH), False, "limit reached")
+    output = finish(CommandResult(stdout=PATCH), False, "limit reached", "")
 
     assert output.solution == PATCH
     assert not output.success
@@ -83,7 +93,7 @@ def test_an_empty_patch_is_not_a_success() -> None:
 def test_an_unreadable_container_keeps_the_final_answer(
     failure: CommandResult | Exception,
 ) -> None:
-    assert finish(failure).solution == "from the loop"
+    assert finish(failure).solution == "not a patch"
 
 
 def test_prompt_shows_the_hints_only_if_any() -> None:

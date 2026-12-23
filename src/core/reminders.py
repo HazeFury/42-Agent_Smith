@@ -20,33 +20,20 @@ READ_PARAMETERS = ("filepath", "start_line", "end_line")
 READ_DEFAULTS: dict[str, Any] = {"start_line": 1, "end_line": 200}
 
 
-def find_calls(code: str) -> list[ast.Call]:
-    """Return the calls of plain functions, or [] if the code is invalid."""
+def find_reads(code: str) -> list[tuple[str, set[int]]]:
+    """Return the file and the lines of each read_file() of the code.
+
+    A call whose arguments are not literals is left out, and code that is
+    not valid Python has no reads.
+    """
     try:
         tree = ast.parse(code)
     except (SyntaxError, ValueError):
         return []
-    return [
-        node for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-    ]
-
-
-def calls_function(code: str, name: str) -> bool:
-    """Tell whether the code calls the function of that name."""
-    return any(
-        isinstance(call.func, ast.Name) and call.func.id == name
-        for call in find_calls(code)
-    )
-
-
-def find_reads(code: str) -> list[tuple[str, set[int]]]:
-    """Return the file and the lines of each read_file() of the code.
-
-    A call whose arguments are not literals is left out.
-    """
     reads: list[tuple[str, set[int]]] = []
-    for call in find_calls(code):
+    for call in ast.walk(tree):
+        if not isinstance(call, ast.Call):
+            continue
         if not isinstance(call.func, ast.Name) or call.func.id != "read_file":
             continue
         arguments = dict(READ_DEFAULTS)
@@ -102,7 +89,8 @@ class SWEBenchReminders:
             output: What it printed.
         """
         parts = [f"[Reply {step} of {self.max_iterations} used."]
-        is_edit = calls_function(code, "edit_file")
+        is_edit = "edit_file(" in code
+        runs_tests = "run_tests(" in code
         if is_edit:
             # Even refused: edit_file then asks to read the file again.
             self._lines.clear()
@@ -113,11 +101,11 @@ class SWEBenchReminders:
         if is_edit and EDITED.search(output):
             self.edited = True
             # The prompt asks for the tests right after the edit.
-            self.tested = calls_function(code, "run_tests")
+            self.tested = runs_tests
             # The files changed: running the same thing again makes sense.
             self._codes.clear()
         else:
-            if calls_function(code, "run_tests"):
+            if runs_tests:
                 self.tested = True
             repeated = self._repetition(step, code, output)
             if repeated:

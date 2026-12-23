@@ -1,0 +1,4 @@
+task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
+django__django-11066,PASSED,PASSED,VALID,4,11.8,10443,306,gemini-3.5-flash-lite,,
+sympy__sympy-13480,PASSED,PASSED,VALID,4,9.1,8126,259,gemini-3.5-flash-lite,,
+sympy__sympy-18189,PASSED,PASSED,VALID,8,34.3,36413,567,gemini-3.5-flash-lite,,

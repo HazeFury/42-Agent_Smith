@@ -164,21 +164,24 @@ def server_environment(
 def with_container_patch(
     solution: SolutionOutput, docker: DockerManager
 ) -> SolutionOutput:
-    """Make the diff of the container the solution of the run.
+    """Fall back on the diff of the container if no patch was submitted.
 
-    The container is what the agent really changed. Reading it delivers
-    the partial work of a run that hit a limit, which may still pass, and
-    corrects a final answer that is not the exact patch.
+    A patch submitted by the agent is kept as it is. Otherwise, reading
+    the container delivers the work of a run that hit a limit before
+    calling final_answer(): it may still pass.
 
     Args:
         solution: Result of the agent loop.
         docker: The container of the task, still running.
 
     Returns:
-        The solution with the patch. ``success`` and ``error`` still say
-        how the loop ended, except when nothing was changed: that is never
-        a success. Unchanged if the patch cannot be read.
+        The solution, with a patch if there is one. ``success`` and
+        ``error`` still say how the loop ended, except when nothing was
+        changed: that is never a success. Unchanged if the patch cannot
+        be read.
     """
+    if solution.solution.startswith(PATCH_START):
+        return solution
     try:
         patch = get_patch(docker)
     except AgentSmithException as err:

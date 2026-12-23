@@ -2047,10 +2047,10 @@ le relire s'il en a besoin, au lieu de croire qu'il ne l'a jamais vu.
 
 ### ✅ 5.3 — `agent_swebench.py`
 
-> **Fait.** Après la boucle, le patch est relu dans le conteneur
-> (`with_container_patch()`). Un agent arrêté par une limite livre donc
-> quand même son travail : des tâches ont été réussies ainsi. Un patch
-> vide n'est jamais annoncé comme un succès.
+> **Fait.** Un patch soumis par l'agent est gardé tel quel. Sinon, il est
+> relu dans le conteneur (`with_container_patch()`) : un agent arrêté par
+> une limite livre donc quand même son travail, et des tâches ont été
+> réussies ainsi. Un patch vide n'est jamais annoncé comme un succès.
 
 Le squelette existe et gère déjà le plus difficile : `time_start` et
 `time_deadline` pris au début de `main()` (même convention que
@@ -2167,17 +2167,65 @@ observation :
 
 MBPP n'est pas concerné : `AgentLoop` n'ajoute rien par défaut.
 
-**Mesure** (6 tâches, une série chacune, `gemini-3.5-flash-lite` en
-premier, premier réglage du rappel au tour 10) :
+**Mesure.** Les rappels et les réglages qui ont suivi ont fait passer
+Gemini de 13 à 6,6 tours en moyenne. Le détail est dans l'étude
+d'ablation, en **6.3**.
 
-| | Avant | Après |
+#### `reminders.py`, en clair
+
+**L'idée.** Un coach qui tient un carnet. Le modèle oublie ce qu'il a
+fait, car ses anciennes observations sont effacées pour économiser des
+jetons. Après chaque tour, le coach note ce qui s'est passé et ajoute un
+court message. Ce sont des conseils : le modèle peut les ignorer.
+
+**Le carnet** (les variables de `SWEBenchReminders`) :
+
+| Variable | Ce qu'elle retient |
+|---|---|
+| `edited` | une modification a-t-elle réussi ? |
+| `tested` | les tests ont-ils été lancés depuis ? |
+| `_codes` | chaque code lancé, et à quel tour |
+| `_lines` | chaque ligne lue de chaque fichier, et à quel tour |
+
+**Les fonctions :**
+
+| Fonction | Son rôle |
+|---|---|
+| `note()` | chef d'orchestre : met le carnet à jour et assemble le message |
+| `_repetition()` | « l'a-t-il déjà fait ? » |
+| `_advice()` | « que lui manque-t-il ? » : corriger, tester ou soumettre |
+| `find_reads()` | trouve les fichiers et les lignes lus par un code |
+
+**`_codes` et `_lines` se complètent.** `_codes` repère n'importe quel
+code, mais seulement s'il est identique. `_lines` ne connaît que
+`read_file()`, mais repère une relecture écrite autrement :
+
+```python
+read_file("a.py", 50, 80)   # tour 2 : lignes 50 à 80 notées
+read_file("a.py", 55, 70)   # tour 5 : toutes déjà lues -> avertissement
+read_file("a.py", 75, 90)   # tour 6 : 81 à 90 sont nouvelles -> pas de répétition
+```
+
+**Quand le carnet est-il effacé ?** Après une modification réussie,
+`_codes` et `_lines` sont vidés : le code a changé, donc relire et
+relancer les tests redevient utile. Si la modification est refusée, seules
+les lectures sont oubliées : le modèle doit relire le fichier, mais
+relancer les tests ne lui apprendrait rien.
+
+**Pourquoi `ast` dans `find_reads()` ?** Il faut les arguments de l'appel,
+et le modèle peut les écrire de plusieurs façons (`50, 80` ou
+`start_line=50, end_line=80`). `ast` lit le code sans l'exécuter et gère
+les deux. Pour `edit_file` et `run_tests`, savoir si l'appel est présent
+suffit : une recherche de texte fait l'affaire.
+
+**Exemple :**
+
+| Tour | L'agent… | Le message ajouté |
 |---|---|---|
-| Tâches réussies | 5 / 6 | 6 / 6 |
-| Tours en moyenne | 13 | 8,8 |
-| Jetons d'entrée en moyenne | 54 473 | 26 837 |
-
-À nuancer : dans la série « après », nemotron a pris le relais de Gemini
-pour les 5 derniers tours de scikit-learn.
+| 1 | lit les lignes 50 à 80 | le compteur seul |
+| 2 | relit les lignes 55 à 70 | « tu as déjà lu ces lignes (tour 1) » |
+| 3 | modifie le fichier | « `run_tests()` n'a pas été lancé » |
+| 4 | lance les tests | « si les tests du bug passent, soumets » |
 
 ---
 
@@ -2215,12 +2263,82 @@ La première valide la plomberie ; la seconde valide le prompt.
 
 ### ⬜ 6.3 — `BENCHMARK_REPORT.md`
 
-> **À faire.** Les séries déjà lancées peuvent servir de données, mais
-> `evaluations/` est ignoré par git : les `solution.json` cités devront
-> être copiés dans un dossier suivi.
+> **À faire.** Les données sont dans `benchmark_artifacts/` : trois modèles
+> mesurés (`benchmark_*`, deux séries chacun) et deux ablations
+> (`ablation_*`). Il manque au moins deux modèles.
 
 5 modèles × 2 fournisseurs × 3 tâches. Pour chaque exécution :
 réussite, nombre d'itérations, jetons d'entrée et de sortie, durée.
+
+#### L'étude d'ablation, en clair
+
+**Le principe.** On change quelque chose dans l'agent, puis on compare
+avant et après, avec le **même modèle** et les **mêmes tâches**. On voit
+ainsi ce que le changement apporte.
+
+**Ce qu'on compare.** Trois versions de l'agent :
+
+| Version | Ce qui change | Dossiers |
+|---|---|---|
+| v1 | aucun rappel | `ablation_v1-*` |
+| v2 | compteur de tours, alerte de répétition, « lance les tests », « corrige » dès le tour 10, « soumets » dans les 5 derniers tours | `ablation_v2-*` |
+| finale | « soumets » dès que les tests ont tourné, « corrige » dès le tour 6, plusieurs appels par réponse, modification et tests ensemble | `benchmark_*` |
+
+Deux rappels à ne pas confondre : « **corrige** », quand l'agent lit sans
+rien modifier, et « **soumets** », quand il a fini mais vérifie encore.
+
+**Les résultats** (tâches réussies, puis tours en moyenne) :
+
+| Modèle | v1 | v2 | finale |
+|---|---|---|---|
+| Gemini 3.5 Flash-Lite | 5/6, 13 | 6/6, 8,8 | 12/12, 6,6 |
+| Nemotron 3 Ultra | 5/6, 23 | non mesuré | 12/12, 12,3 |
+| Laguna XS 2.1 | non mesuré | 6/6, 10,7 | 11/12, 7,4 |
+
+**Les limites, à écrire dans le rapport :**
+- chaque version change plusieurs choses à la fois : on mesure l'effet
+  d'un lot, pas celui d'un rappel précis ;
+- une seule série pour v1 et v2, deux pour la finale ;
+- en v2, nemotron a remplacé Gemini pour les 5 derniers tours de
+  scikit-learn.
+
+Pour isoler un rappel, il faudrait relancer la version finale en retirant
+seulement celui-là.
+
+#### Deuxième ablation : sans les hints
+
+**La question.** `hints_text` est un champ officiel de la tâche (« Optional
+hints about the issue »), et `build_task_prompt()` le donne au modèle. Mais
+sur trois tâches, il contient presque la correction : un diff pour
+`sympy-18189`, la réponse pour `sympy-13480`, une description pour
+`django-11066`. L'agent réussit-il sans cette aide ?
+
+**La mesure.** Gemini, version finale, deux séries sur ces trois tâches, en
+retirant **seulement** les hints
+(`ablation_sans-hints_gemini-3.5-flash-lite_run1` et `_run2`). Tours,
+série 1 / série 2 :
+
+| Tâche | Avec hints | Sans hints |
+|---|---|---|
+| django-11066 | 4 / 5 | 3 / 4 |
+| sympy-13480 | 3 / 5 | 4 / 4 |
+| sympy-18189 | 3 / 3 | 14 / 8 |
+| **Moyenne** | **3,8** | **6,2** |
+| Jetons d'entrée par tâche | 10 300 | 21 400 |
+| **Réussite** | **6/6** | **6/6** |
+
+**Ce qu'on en retient.** L'agent n'a pas besoin des hints pour réussir. Ils
+lui font surtout gagner du temps sur `sympy-18189`. On les garde, car ils
+font partie de l'entrée fournie, et on le dit dans le rapport.
+
+**Les limites :**
+- deux séries seulement ;
+- dans la série 1 de `sympy-18189`, laguna a remplacé Gemini pour les 3
+  derniers tours, dont la correction ;
+- `reminders.py` a été simplifié entre les deux mesures (1 message
+  différent sur 649 étapes rejouées) ;
+- l'ordre des modèles de secours a changé : laguna est passé devant
+  nemotron.
 
 ---
 
