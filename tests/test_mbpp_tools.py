@@ -66,12 +66,31 @@ def test_infinite_loop_times_out_quickly() -> None:
     """An infinite loop is killed after the timeout and reported."""
     start = time.monotonic()
     data = _decode(
-        run_tests("while True:\n    pass\n", ADD_TESTS, timeout_seconds=1.0)
+        run_tests(
+            "while True:\n    pass\n", ADD_TESTS, step_timeout_seconds=1.0
+        )
     )
     elapsed = time.monotonic() - start
     assert data["success"] is False
     assert "timeout" in data["output"].lower()
     assert elapsed < 5.0
+
+
+def test_total_budget_stops_slow_tests() -> None:
+    """Slow but finite tests stop at the total budget, not after all."""
+    slow = ["import time; time.sleep(2)"] * 5
+    start = time.monotonic()
+    data = _decode(
+        run_tests(
+            "x = 1",
+            slow,
+            step_timeout_seconds=5.0,
+            run_tests_timeout_seconds=3.0,
+        )
+    )
+    assert data["success"] is False
+    assert "TIMEOUT (total 3s)" in data["output"]
+    assert time.monotonic() - start < 8.0
 
 
 @pytest.mark.parametrize(
@@ -90,4 +109,4 @@ def test_output_is_always_json_with_exact_keys(
     code: str, tests: List[str]
 ) -> None:
     """Whatever the input, the result is JSON with exactly two keys."""
-    _decode(run_tests(code, tests, timeout_seconds=5.0))
+    _decode(run_tests(code, tests, step_timeout_seconds=5.0))

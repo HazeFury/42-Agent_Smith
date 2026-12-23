@@ -162,6 +162,7 @@ def test_the_printed_output_before_a_traceback_is_kept() -> None:
     assert kept.startswith("checking add\n")
     assert "exec(code, ns)" not in kept
 
+
 def test_system_prompt_without_manual_is_unchanged() -> None:
     assert PromptManager().build_system_prompt() == SYSTEM_PROMPT
 
@@ -192,3 +193,14 @@ def test_sandbox_manual_without_server_has_only_final_answer() -> None:
 
     assert "final_answer(answer)" in manual
     assert "mcp_" not in manual
+
+
+def test_observation_settings_can_be_changed() -> None:
+    manager = PromptManager("", 90, "(print something)")
+
+    assert manager.format_observation(" ") == (
+        "Observation:\n(print something)"
+    )
+    assert "[...10 characters removed...]" in manager.format_observation(
+        "x" * 100
+    )

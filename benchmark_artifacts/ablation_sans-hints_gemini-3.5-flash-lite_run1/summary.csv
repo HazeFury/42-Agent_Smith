@@ -1,0 +1,4 @@
+task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
+django__django-11066,PASSED,PASSED,VALID,3,12.3,7195,248,gemini-3.5-flash-lite,,
+sympy__sympy-13480,PASSED,PASSED,VALID,4,8.7,8049,275,gemini-3.5-flash-lite,,
+sympy__sympy-18189,PASSED,PASSED,VALID,14,65.2,58092,2328,gemini-3.5-flash-lite poolside/laguna-xs-2.1,,

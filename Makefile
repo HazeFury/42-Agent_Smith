@@ -54,6 +54,9 @@ eval:
 eval-regression:
 	@MOULINETTE=$(MOULINETTE) ./scripts/eval_mbpp.sh -i "$(REGRESSION_IDS)" $(ARGS)
 
+eval-swe:
+	@MOULINETTE=$(MOULINETTE) ./scripts/eval_swebench.sh $(if $(IDS),-i "$(IDS)") $(ARGS)
+
 run-agent:
 	@uv run python -m agent_mbpp --task-file $(TASK) --output $(OUTPUT)
 
@@ -93,4 +96,4 @@ test-file:
 	@uv run pytest $(ARGS) -v
 
 
-.PHONY: all install setup run eval eval-regression run-agent build debug clean fclean re lint lint-strict test test-file
+.PHONY: all install setup run eval eval-regression eval-swe run-agent build debug clean fclean re lint lint-strict test test-file

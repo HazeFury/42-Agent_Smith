@@ -40,6 +40,14 @@ class MCPCommunicationError(AgentSmithException):
     """Raised on connection failure, transport break, or RPC error in MCP."""
 
 
+class DockerError(AgentSmithException):
+    """Raised when a Docker operation fails (pull, start, exec, cleanup)."""
+
+
+class ToolError(AgentSmithException):
+    """Raised when a tool is called with arguments it must refuse."""
+
+
 class LLMQuotaExhaustedError(AgentSmithException):
     """Raised when a provider API key exhausted quota (429 rate limit)."""
 

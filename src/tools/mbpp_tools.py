@@ -8,6 +8,7 @@ the JSON string ``{"success": bool, "output": str}``.
 import ast
 import json
 import math
+import time
 from typing import List, Optional
 
 from src.core.logger import get_logger
@@ -22,8 +23,22 @@ MAX_OUTPUT_CHARS = 2000
 MAX_LINE_CHARS = 200
 """Cap on one error message or value shown in the report."""
 
-SANDBOX_TIMEOUT_TEXT = "hit the timeout"
+STEP_TIMEOUT_SECONDS = 10.0
+"""Default limit for ONE step of run_tests (the code, or one test)."""
+
+RUN_TESTS_TIMEOUT_SECONDS = 15.0
+"""Default limit for the WHOLE run_tests call (the code plus all the tests).
+
+The MCP client calling run_tests must wait longer than this (see
+MCP_REQUEST_TIMEOUT_SECONDS in agent_mbpp.py), so that the run ends here and
+not behind the caller's back."""
+
+SANDBOX_TIMEOUT_TEXT = "hit the sandbox timeout"
 """Text of the error SandboxRunner.execute() returns on a timeout."""
+
+TASK_TIMEOUT_TEXT = "ran out of time"
+"""Text of the error SandboxRunner.execute() returns when the time given
+to it (remaining_task_seconds) is used up."""
 
 
 def _result(success: bool, output: str) -> str:
@@ -73,7 +88,10 @@ def _failure_detail(sandbox: SandboxRunner, test: str, error: str) -> str:
 
 
 def run_tests(
-    code: str, test_list: List[str], timeout_seconds: float = 10.0
+    code: str,
+    test_list: List[str],
+    step_timeout_seconds: float = STEP_TIMEOUT_SECONDS,
+    run_tests_timeout_seconds: float = RUN_TESTS_TIMEOUT_SECONDS,
 ) -> str:
     """Execute ``code`` then each assertion of ``test_list``.
 
@@ -84,7 +102,13 @@ def run_tests(
     Args:
         code: Candidate solution source code.
         test_list: Assertions such as ``"assert f(2) == 4"``.
-        timeout_seconds: Time limit for the code and for each test.
+        step_timeout_seconds: Time limit for ONE step: the execution of
+            ``code``, or one test taken alone.
+        run_tests_timeout_seconds: Time limit for the WHOLE run (``code``
+            plus all the tests). It must stay under the request timeout of the
+            MCP client calling this function
+            (MCPClient.request_timeout_seconds), so that the run ends
+            here and not behind the caller's back.
 
     Returns:
         ``json.dumps({"success": bool, "output": str})``. ``success`` is
@@ -93,11 +117,19 @@ def run_tests(
     """
     if not test_list:
         return _result(False, "ERROR: test_list is empty.")
-    seconds = max(1, math.ceil(timeout_seconds))
-    config = SandboxConfig(max_execution_time_seconds=seconds)
+    # The sandbox takes whole seconds for its per-step limit.
+    step_timeout_whole_seconds = max(1, math.ceil(step_timeout_seconds))
+    # The sandbox cuts every step at this duration.
+    config = SandboxConfig(
+        max_execution_time_seconds=step_timeout_whole_seconds
+    )
+    # Instant (monotonic clock) at which the whole run must be over.
+    run_tests_deadline = time.monotonic() + run_tests_timeout_seconds
     try:
         with SandboxRunner(config) as sandbox:
-            res = sandbox.execute(code)
+            res = sandbox.execute(
+                code, remaining_task_seconds=run_tests_timeout_seconds
+            )
             if not res.success:
                 return _result(
                     False, f"ERROR in code: {_last_line(res.error)}"
@@ -105,7 +137,16 @@ def run_tests(
             lines: List[str] = []
             passed = 0
             for test in test_list:
-                res = sandbox.execute(test)
+                remaining_seconds = run_tests_deadline - time.monotonic()
+                if remaining_seconds <= 0:
+                    lines.append(
+                        f"TIMEOUT (total {run_tests_timeout_seconds:.0f}s): "
+                        f"{test}"
+                    )
+                    break
+                res = sandbox.execute(
+                    test, remaining_task_seconds=remaining_seconds
+                )
                 if res.success:
                     passed += 1
                     # The prompt asks the LLM to put prints in test_list:
@@ -116,7 +157,15 @@ def run_tests(
                         else f"PASS: {test}"
                     )
                 elif SANDBOX_TIMEOUT_TEXT in (res.error or ""):
-                    lines.append(f"TIMEOUT ({seconds}s): {test}")
+                    lines.append(
+                        f"TIMEOUT ({step_timeout_whole_seconds}s): {test}"
+                    )
+                    break
+                elif TASK_TIMEOUT_TEXT in (res.error or ""):
+                    lines.append(
+                        f"TIMEOUT (total {run_tests_timeout_seconds:.0f}s): "
+                        f"{test}"
+                    )
                     break
                 else:
                     detail = _failure_detail(sandbox, test, res.error or "")

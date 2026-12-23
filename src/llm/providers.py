@@ -78,12 +78,29 @@ PROVIDERS_AND_MODELS_MBPP = [
 # 900 s per task rule out entries that MBPP is happy with. Groq, for
 # one, caps at 8 000 tokens/min, so a single task exceeds what it will
 # serve in its whole window (documentation/steph_doc/
-# LLM_RANKING_CLAUDE_RESPONSE.md). Left empty on purpose rather than
-# guessed: an entry here claims a model measured against a 10 000-token
-# prompt, and none has been.
-# TODO: fill it before the first SWE-bench evaluation, with
-# scripts/check_keys.py and the quota table of the ranking document.
-PROVIDERS_AND_MODELS_SWEBENCH: list[ProviderAndModel] = []
+# LLM_RANKING_CLAUDE_RESPONSE.md).
+# Measured on 2026-12-23 on the 6 tasks of the exam pool, two runs each
+# with the same agent (benchmark_artifacts/benchmark_*):
+#   gemini-3.5-flash-lite  12/12 passed,  6.6 iterations on average
+#   laguna-xs-2.1          11/12 passed,  7.4
+#   nemotron-3-ultra       12/12 passed, 12.3
+# Laguna comes before nemotron for its iterations: one task apart is too
+# little to rank them on success. gemini-3.1-flash-lite passed 1 task out
+# of 2 with an earlier agent. Left out: gemini-3-flash-preview (1 out of
+# 2) and gemini-4-hydrogen (0 out of 2), which can burn the 10 000 output
+# tokens of a task, and gemini-3.5 to 3.8-flash, which answered 503.
+PROVIDERS_AND_MODELS_SWEBENCH = [
+    ProviderAndModel(PROVIDER_URL_DEFAULT, "gemini-3.5-flash-lite"),
+    ProviderAndModel(
+        "https://integrate.api.nvidia.com/v1",
+        "poolside/laguna-xs-2.1",
+    ),
+    ProviderAndModel(
+        "https://integrate.api.nvidia.com/v1",
+        "nvidia/nemotron-3-ultra-550b-a55b",
+    ),
+    ProviderAndModel(PROVIDER_URL_DEFAULT, "gemini-3.1-flash-lite"),
+]
 
 
 def chosen_providers(
@@ -131,7 +148,9 @@ def chosen_providers(
         for provider in providers_and_models
         if provider.url == url
     ]
-    return known or [ProviderAndModel(url)]
+    # A cascade may list a provider twice, with two models: the first wins,
+    # or a pinned model would get every key twice.
+    return known[:1] or [ProviderAndModel(url)]
 
 
 def build_clients(

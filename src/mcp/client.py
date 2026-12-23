@@ -23,6 +23,7 @@ the connection open between calls.
 import asyncio
 import concurrent.futures
 import threading
+import time
 from typing import (
     Any,
     Callable,
@@ -59,20 +60,31 @@ class MCPClient:
     """Synchronous facade over fastmcp.Client (one thread, one event loop).
 
     Usage:
-        with MCPClient(spec, timeout_seconds=30) as client:
+        with MCPClient(spec, request_timeout_seconds=30) as client:
             tools = client.list_tools()
             result = client.call_tool("run_tests", {"code": ..., ...})
     """
 
-    def __init__(self, spec: MCPServerSpec, timeout_seconds: float) -> None:
+    def __init__(
+        self, spec: MCPServerSpec, request_timeout_seconds: float
+    ) -> None:
         """Store the settings; nothing is started before connect().
 
         Args:
             spec: How to reach the server (stdio command or HTTP URL).
-            timeout_seconds: Limit for connecting and for each request.
+            request_timeout_seconds: Maximum duration of ONE operation:
+                the connection, or a single request (list_tools,
+                call_tool). It does not limit the whole task: for that,
+                see ``task_deadline``.
         """
         self.spec = spec
-        self.timeout_seconds = timeout_seconds
+        #: Duration limit of ONE operation (connection or request).
+        self.request_timeout_seconds = request_timeout_seconds
+        #: Optional instant (time.monotonic()) ending the WHOLE task: after
+        #: it no request may still be waiting. Unlike
+        #: request_timeout_seconds, it is an absolute instant, shared by all
+        #: the requests of the task, so a request never outlasts the task.
+        self.task_deadline: float | None = None
         self._thread: Optional[threading.Thread] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._client: Optional[Client[Any]] = None
@@ -137,10 +149,10 @@ class MCPClient:
         )
         self._thread.start()
 
-        if not self._ready.wait(self.timeout_seconds):
+        if not self._ready.wait(self.request_timeout_seconds):
             self.close()
             raise MCPCommunicationError(
-                f"MCP server not ready after {self.timeout_seconds}s"
+                f"MCP server not ready after {self.request_timeout_seconds}s"
             )
         if self._client is None:
             cause = self._error
@@ -174,12 +186,22 @@ class MCPClient:
         future = asyncio.run_coroutine_threadsafe(
             request(self._client), self._loop
         )
+        # The request gets its own limit, shortened if the task ends sooner.
+        effective_timeout_seconds = self.request_timeout_seconds
+        if self.task_deadline is not None:
+            effective_timeout_seconds = max(
+                0.0,
+                min(
+                    effective_timeout_seconds,
+                    self.task_deadline - time.monotonic(),
+                ),
+            )
         try:
-            return future.result(timeout=self.timeout_seconds)
+            return future.result(timeout=effective_timeout_seconds)
         except concurrent.futures.TimeoutError:
             future.cancel()
             raise MCPCommunicationError(
-                f"MCP request timed out after {self.timeout_seconds}s"
+                f"MCP request timed out after {effective_timeout_seconds:.1f}s"
             ) from None
         except Exception as exc:
             raise MCPCommunicationError(

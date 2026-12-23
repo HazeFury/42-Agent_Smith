@@ -2,8 +2,6 @@
 
 # Ce qui reste a faire sur le prompt systeme (section V.1 du sujet) :
 # - des exemples de raisonnement sur plusieurs tours ;
-# - la consigne finale de SWE-bench, qui attend final_answer(get_patch())
-#   et non le code d'une fonction ;
 # - l'annonce des imports autorises et des limites, le jour ou la sandbox
 #   les appliquera : SandboxConfig n'est pas encore honore, donc il n'y a
 #   rien a annoncer.
@@ -27,6 +25,11 @@ You only see what your code prints. When the task is solved and checked, \
 call final_answer(result). Never submit an unchecked result.'''
 
 MAX_OBSERVATION_CHARS = 1000
+EMPTY_OUTPUT_HINT = (
+    "(no output and nothing submitted: "
+    "reply with one block that tests your code "
+    "and calls final_answer)"
+)
 TRACEBACK_HEADER = "Traceback (most recent call last):"
 # How Python names a frame of the code the sandbox compiled.
 SANDBOX_FRAME = 'File "<sandbox>", line '
@@ -80,13 +83,23 @@ class PromptManager:
 
     # TODO: recevoir les regles de la sandbox et les integrer au prompt
     # systeme.
-    def __init__(self, manual: str = "") -> None:
-        """Store the manual of the sandbox functions.
+    def __init__(
+        self,
+        manual: str = "",
+        max_observation_chars: int = MAX_OBSERVATION_CHARS,
+        empty_output_hint: str = EMPTY_OUTPUT_HINT,
+    ) -> None:
+        """Store the manual and the settings of the observations.
 
         Args:
             manual: Text from SandboxRunner.manual; empty for no manual.
+            max_observation_chars: Length above which an observation loses
+                its middle.
+            empty_output_hint: Observation of a code that printed nothing.
         """
         self.manual = manual
+        self.max_observation_chars = max_observation_chars
+        self.empty_output_hint = empty_output_hint
 
     def build_system_prompt(self) -> str:
         """Return the system prompt, followed by the manual if any."""
@@ -114,13 +127,9 @@ class PromptManager:
         """
         sandbox_output = keep_sandbox_frames(sandbox_output)
         if not sandbox_output.strip():
-            sandbox_output = (
-                "(no output and nothing submitted: "
-                "reply with one block that tests your code "
-                "and calls final_answer)"
-            )
+            sandbox_output = self.empty_output_hint
         sandbox_output = self.shorten_long_observation(
-            sandbox_output, MAX_OBSERVATION_CHARS)
+            sandbox_output, self.max_observation_chars)
         observation = f"Observation:\n{sandbox_output}"
         if feedback:
             observation = f"{observation}\n{feedback}"

@@ -62,7 +62,7 @@ def test_each_renaming_logs_a_warning() -> None:
 @pytest.fixture
 def tools() -> Iterator[Dict[str, Callable[..., Any]]]:
     """Tools namespace built from the fake server (stdio)."""
-    with MCPClient(STDIO_SPEC, timeout_seconds=10) as client:
+    with MCPClient(STDIO_SPEC, request_timeout_seconds=10) as client:
         yield build_tools_namespace(client)
 
 

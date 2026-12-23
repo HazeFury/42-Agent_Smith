@@ -37,7 +37,8 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 MAX_IPC_BYTES = 5 * 1024 * 1024
-DEFAULT_MCP_TIMEOUT_SECONDS = 30.0
+DEFAULT_MCP_REQUEST_TIMEOUT_SECONDS = 30.0
+DEFAULT_MAX_OUTPUT_CHARS = 4000
 # A healthy spawn answers READY in well under a second. The ceiling only
 # ever bites on a pathological start, and it is paid out of the caller's
 # task budget, so it stays tight.
@@ -278,7 +279,10 @@ class SandboxRunner:
         config: SandboxConfig,
         tools_namespace: dict[str, Any] | None = None,
         mcp_spec: MCPServerSpec | None = None,
-        mcp_timeout_seconds: float = DEFAULT_MCP_TIMEOUT_SECONDS,
+        mcp_request_timeout_seconds: float = (
+            DEFAULT_MCP_REQUEST_TIMEOUT_SECONDS
+        ),
+        max_output_chars: int = DEFAULT_MAX_OUTPUT_CHARS,
     ) -> None:
         """Initialize SandboxRunner and start persistent worker process.
 
@@ -287,13 +291,17 @@ class SandboxRunner:
             tools_namespace: Parent-side tools callable from the sandbox.
             mcp_spec: Optional MCP server whose tools, resources and
                 prompts are added to the sandbox.
-            mcp_timeout_seconds: Limit for connecting and for each MCP
-                request.
+            mcp_request_timeout_seconds: Maximum duration of ONE MCP
+                operation: the connection, or a single request. It does not
+                limit the whole task.
+            max_output_chars: Length above which the output of an
+                execution loses its end.
 
         Raises:
             MCPCommunicationError: If the MCP server cannot be reached.
         """
         self.config = config
+        self.max_output_chars = max_output_chars
         self.tools_namespace = dict(tools_namespace) if tools_namespace else {}
         self._mp_context = multiprocessing.get_context("spawn")
         self._parent_conn: multiprocessing.connection.Connection | None = None
@@ -302,7 +310,7 @@ class SandboxRunner:
         self._mcp_client: MCPClient | None = None
         self._mcp_tools: list[mcp_types.Tool] | None = None
         if mcp_spec is not None:
-            self._connect_mcp(mcp_spec, mcp_timeout_seconds)
+            self._connect_mcp(mcp_spec, mcp_request_timeout_seconds)
         try:
             self._start_worker()
         except BaseException:
@@ -310,7 +318,7 @@ class SandboxRunner:
             raise
 
     def _connect_mcp(
-        self, spec: MCPServerSpec, timeout_seconds: float
+        self, spec: MCPServerSpec, request_timeout_seconds: float
     ) -> None:
         """Connect to the MCP server and add its functions to the namespace.
 
@@ -322,7 +330,9 @@ class SandboxRunner:
         from src.mcp.bridge import build_tools_namespace
         from src.mcp.client import MCPClient
 
-        client = MCPClient(spec, timeout_seconds)
+        client = MCPClient(
+            spec, request_timeout_seconds=request_timeout_seconds
+        )
         client.connect()
         try:
             mcp_namespace = build_tools_namespace(client)
@@ -453,7 +463,7 @@ class SandboxRunner:
     def _truncate_output(
         self,
         text: str,
-        max_chars: int = 4000,
+        max_chars: int = DEFAULT_MAX_OUTPUT_CHARS,
     ) -> tuple[str, bool]:
         """Truncate output if it exceeds max_chars and append an explicit note.
 
@@ -593,6 +603,10 @@ class SandboxRunner:
             else None
         )
 
+        if self._mcp_client is not None:
+            # A tool call must not outlast the task either.
+            self._mcp_client.task_deadline = task_deadline
+
         # Dispatch execution request to child process
         try:
             _send_json(self._parent_conn, {"cmd": "EXECUTE", "code": code})
@@ -711,7 +725,7 @@ class SandboxRunner:
 
                 raw_output = str(data.get("output", ""))
                 truncated_output, was_truncated = self._truncate_output(
-                    raw_output
+                    raw_output, self.max_output_chars
                 )
                 return ExecutionResult(
                     stdout=str(data.get("stdout", "")),

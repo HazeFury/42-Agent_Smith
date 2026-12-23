@@ -25,7 +25,7 @@ MBPP_SPEC = MCPServerSpec(
     args=[str(ROOT / "mcp_tools_mbpp.py")],
     cwd=str(ROOT),
 )
-MCP_TIMEOUT = 10.0
+MCP_REQUEST_TIMEOUT = 10.0
 
 
 def _sandbox(
@@ -34,7 +34,7 @@ def _sandbox(
     """Build a sandbox with a short timeout, connected to ``spec``."""
     config = SandboxConfig(max_execution_time_seconds=seconds)
     return SandboxRunner(
-        config, mcp_spec=spec, mcp_timeout_seconds=MCP_TIMEOUT
+        config, mcp_spec=spec, mcp_request_timeout_seconds=MCP_REQUEST_TIMEOUT
     )
 
 

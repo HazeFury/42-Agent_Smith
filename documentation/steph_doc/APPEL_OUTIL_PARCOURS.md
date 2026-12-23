@@ -183,7 +183,7 @@ Deux lignes, deux mondes :
   `mcp-client` — c'est la seule façon correcte de pousser du travail dans une
   boucle asyncio depuis un autre thread ;
 - `future.result(timeout=…)` **bloque le thread principal** jusqu'à la réponse.
-  Pas d'attente infinie : `MCP_TIMEOUT_SECONDS = 20.0`
+  Pas d'attente infinie : `MCP_REQUEST_TIMEOUT_SECONDS = 20.0`
   ([`agent_mbpp.py:50`](../../agent_mbpp.py#L50)), choisi parce qu'un `run_tests`
   fait au pire un run de code et un test de 10 s chacun.
 

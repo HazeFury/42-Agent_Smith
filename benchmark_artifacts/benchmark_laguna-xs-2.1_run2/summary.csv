@@ -1,0 +1,7 @@
+task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
+django__django-11066,PASSED,PASSED,VALID,4,6.9,19102,245,poolside/laguna-xs-2.1,,
+pydata__xarray-4629,PASSED,PASSED,VALID,5,16.4,26386,463,poolside/laguna-xs-2.1,,
+scikit-learn__scikit-learn-13439,PASSED,PASSED,VALID,7,22.0,30643,1068,poolside/laguna-xs-2.1,,
+sympy__sympy-13480,PASSED,PASSED,VALID,4,9.8,8260,252,poolside/laguna-xs-2.1,,
+sympy__sympy-18189,PASSED,PASSED,VALID,6,25.2,17680,440,poolside/laguna-xs-2.1,,
+sympy__sympy-14711,PASSED,PASSED,VALID,9,19.2,27176,778,poolside/laguna-xs-2.1,,

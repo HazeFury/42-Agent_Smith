@@ -8,18 +8,29 @@ This module guarantees:
 """
 
 import logging
+import os
 import sys
 
 
-def setup_agent_logging(level: str = "INFO") -> None:
+def setup_agent_logging(level: str | None = None) -> None:
     """Configure the root 'agent_smith' project logger to emit on sys.stderr.
 
     This function should be called once at application entry points
     (e.g., main.py, agent_mbpp.py, agent_swebench.py, sandbox CLI).
 
     Args:
-        level: Minimum log level string ('DEBUG', 'INFO', 'WARNING', 'ERROR').
+        level: Minimum log level string ('DEBUG', 'INFO', 'WARNING',
+            'ERROR'). None reads AGENT_SMITH_LOG_LEVEL, and falls back
+            to 'INFO'.
     """
+    # The level comes from the environment so that DEBUG can be turned on
+    # without editing any code. Details such as an ordinary non-zero exit
+    # are logged at DEBUG: printed on every run they would be noise for
+    # nothing, drowning the few messages that call for action, but they
+    # stay available for a run that needs diagnosing:
+    #     AGENT_SMITH_LOG_LEVEL=DEBUG python agent_swebench.py ...
+    level = level or os.environ.get("AGENT_SMITH_LOG_LEVEL", "INFO")
+
     logger = logging.getLogger("agent_smith")
 
     if not logger.handlers:

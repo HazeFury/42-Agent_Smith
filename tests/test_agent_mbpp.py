@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from agent_mbpp import check_output_path
+from src.core.agent_cli import check_output_path
 
 
 def test_a_file_path_is_accepted(tmp_path: Path) -> None:
@@ -34,7 +34,7 @@ def test_a_directory_is_refused(tmp_path: Path) -> None:
     message = str(info.value)
     assert "must be a file, not a directory" in message
     # The message shows what to type instead.
-    assert "mbpp_solution.json" in message
+    assert "<benchmark>_solution.json" in message
 
 
 def test_a_directory_given_with_a_slash_is_refused(tmp_path: Path) -> None:

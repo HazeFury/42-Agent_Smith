@@ -10,7 +10,7 @@ from src.core.exceptions import (
     TokenLimitExceededError,
 )
 from src.core.extraction import CodeExtractor
-from src.core.loop import AgentLoop
+from src.core.loop import AgentLoop, trim_history
 from src.core.prompt import PromptManager
 from src.models.models_private import (
     AgentLimits,
@@ -418,3 +418,44 @@ def test_attempts_of_a_failed_call_are_counted() -> None:
 
     assert output.total_requests == 3
     assert output.iterations == 0
+
+
+def test_old_exchanges_can_be_kept_without_their_observation() -> None:
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": "s"}, {"role": "user", "content": "t"},
+    ]
+    for n in range(1, 5):
+        messages += [
+            {"role": "assistant", "content": f"thought {n}"},
+            {"role": "user", "content": f"Observation:\n{n}\nend"},
+        ]
+        messages = trim_history(messages, 2, keep_old_exchanges=True)
+
+    removed = (
+        "Observation:\n[old output removed, 2 line(s): "
+        "call the tool again if you need it]"
+    )
+    assert [m["content"] for m in messages[2:]] == [
+        "thought 1", removed, "thought 2", removed,
+        "thought 3", "Observation:\n3\nend",
+        "thought 4", "Observation:\n4\nend",
+    ]
+
+
+def test_reminders_follow_the_observation_but_not_the_answer() -> None:
+    class Notes:
+        def note(self, step: int, code: str, output: str) -> str:
+            return f"[{step} {code.strip()} {output}]"
+
+    llm = FakeLLM(["```python\nprint(1)\n```", "no code", "```python\nx\n```"])
+    sandbox = FakeSandbox([ExecutionResult(output="one"), final("done")])
+    limits = AgentLimits(max_input_tokens=6000, max_output_tokens=1500)
+    loop = AgentLoop(
+        limits, llm, sandbox, CodeExtractor(), PromptManager(), Notes()
+    )
+
+    steps = loop.run("1", "swebench", "task").steps
+
+    assert steps[0].sandbox_output == "Observation:\none\n[1 print(1) one]"
+    assert steps[1].sandbox_output.endswith("\n[2  ]")
+    assert steps[2].sandbox_output == ""

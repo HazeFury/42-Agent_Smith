@@ -10,6 +10,7 @@ any directory. Never print() here: in stdio mode stdout is the protocol.
 
 import argparse
 import asyncio
+import os
 from typing import Dict, Union
 
 from fastmcp import FastMCP
@@ -34,6 +35,12 @@ async def slow_tool(seconds: float) -> str:
     """Sleep for ``seconds`` seconds, then answer."""
     await asyncio.sleep(seconds)
     return f"slept {seconds}s"
+
+
+@mcp.tool
+def read_env(name: str) -> str:
+    """Give the value of an environment variable of the server process."""
+    return os.environ.get(name, "<unset>")
 
 
 @mcp.tool
