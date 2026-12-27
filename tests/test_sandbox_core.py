@@ -1,6 +1,8 @@
 """Unit tests for SandboxRunner core execution engine."""
 
+import signal
 import time
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -237,3 +239,44 @@ def test_malformed_result_restarts_the_worker(
     assert result.success is False
     assert "Malformed" in (result.error or "")
     assert after.stdout == "alive\n"
+
+
+class Interruption(BaseException):
+    """Stands for a Ctrl+C or a signal received by the parent."""
+
+
+@pytest.fixture
+def interrupted_runner() -> Iterator[SandboxRunner]:
+    """Sandbox whose parent gets an exception from SIGALRM or a tool."""
+    def interrupt(*_: object) -> None:
+        raise Interruption
+
+    previous = signal.signal(signal.SIGALRM, interrupt)
+    config = SandboxConfig(max_execution_time_seconds=5)
+    with SandboxRunner(config, {"interrupted": interrupt}) as runner:
+        try:
+            yield runner
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, previous)
+
+
+@pytest.mark.parametrize("code", [
+    "for _ in range(10 ** 7):\n    pass\nprint('stale')",
+    # The worker waits for the answer of the tool, which never comes.
+    "interrupted()",
+])
+@pytest.mark.parametrize("reset", [False, True])
+def test_stale_result_is_never_returned(
+    interrupted_runner: SandboxRunner, code: str, reset: bool
+) -> None:
+    """An interrupted call must not give its result to the next one."""
+    signal.setitimer(signal.ITIMER_REAL, 0.1)
+    with pytest.raises(Interruption):
+        interrupted_runner.execute(code)
+    signal.setitimer(signal.ITIMER_REAL, 0)
+    time.sleep(0.6)  # the worker has time to send its late result
+    if reset:
+        interrupted_runner.reset()
+    result = interrupted_runner.execute("print('mine')")
+    assert result.stdout == "mine\n", result.error

@@ -140,7 +140,7 @@ def _truncate(text: str, max_chars: int) -> str:
         return text
     return text[:max_chars] + (
         f"\n... [Tool output was truncated due to size limits: "
-        f"showing first {max_chars} of {len(text)} characters] ..."
+        f"showing first {max_chars} of {len(text)} characters] ...\n"
     )
 
 
@@ -383,6 +383,9 @@ class SandboxRunner:
         self._parent_conn: multiprocessing.connection.Connection | None = None
         self._worker_process: multiprocessing.process.BaseProcess | None = None
         self._worker_pgid: int | None = None
+        # True while the worker owes us an answer. Still True at the next
+        # call if an exception (Ctrl+C...) interrupted the wait.
+        self._answer_pending = False
         self._mcp_client: MCPClient | None = None
         self._mcp_tools: list[mcp_types.Tool] | None = None
         if mcp_spec is not None:
@@ -444,6 +447,7 @@ class SandboxRunner:
     def _start_worker(self) -> None:
         """Start or restart persistent spawned worker and wait for READY."""
         self._terminate_worker()
+        self._answer_pending = False
         parent_conn, child_conn = self._mp_context.Pipe(duplex=True)
         self._parent_conn = parent_conn
 
@@ -660,7 +664,12 @@ class SandboxRunner:
         if refusal is not None:
             return self._failure_result(refusal)
 
-        if not self._worker_process or not self._worker_process.is_alive():
+        if (
+            not self._worker_process
+            or not self._worker_process.is_alive()
+            # Its late answer would be taken for the one of this code.
+            or self._answer_pending
+        ):
             self._start_worker()
 
         assert self._parent_conn is not None
@@ -682,6 +691,7 @@ class SandboxRunner:
             # A tool call must not outlast the task either.
             self._mcp_client.task_deadline = task_deadline
 
+        self._answer_pending = True
         # Dispatch execution request to child process
         try:
             _send_json(self._parent_conn, {"cmd": "EXECUTE", "code": code})
@@ -783,6 +793,8 @@ class SandboxRunner:
                     )
                 continue
 
+            # Any other message ends the execution.
+            self._answer_pending = False
             if cmd == "EXECUTION_RESULT":
                 if message.get("status") != "OK":
                     err = str(message.get("error", "Unknown worker error"))
@@ -836,6 +848,7 @@ class SandboxRunner:
             self._worker_process is not None
             and self._worker_process.is_alive()
             and self._parent_conn is not None
+            and not self._answer_pending
         ):
             try:
                 _send_json(self._parent_conn, {"cmd": "RESET"})

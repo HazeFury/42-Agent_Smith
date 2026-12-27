@@ -1066,7 +1066,7 @@ le défaut reste dans la sandbox.
 uv run pytest tests/test_sandbox_core.py -k "truncation_keeps_error" -v
 ```
 
-### ⬜ 9.3 — Réponses numérotées (bug 1)
+### ✅ 9.3 — Réponses numérotées (bug 1)
 
 **Problème.** Si une exception (signal…) sort de `execute()` pendant
 l'attente, le résultat du worker reste dans le tube, et l'appel suivant le
@@ -1083,6 +1083,14 @@ cas devient courant.
 
 **Choix.** Le numéro. Pour 8.2, le worker a déjà fini de répondre avant
 que le parent ne relance : on vérifie que rien ne reste dans le tube.
+
+> **Ajusté à l'écriture.** On a pris la première option, plus simple : un
+> booléen `_answer_pending` dit que le worker nous doit une réponse. S'il
+> est encore vrai à l'appel suivant, on redémarre le worker. Les numéros ne
+> suffisaient pas : un worker interrompu pendant un appel d'outil aurait
+> pris la requête suivante pour la réponse de son outil. Les variables ne
+> sont perdues que sur une vraie interruption (Ctrl+C, signal) : avec 8.2,
+> le worker a déjà répondu, donc rien n'est perdu.
 
 **Vérification.**
 ```bash
