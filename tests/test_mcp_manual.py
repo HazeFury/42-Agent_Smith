@@ -11,6 +11,7 @@ from src.mcp.dynamic_manual import (
     build_manual,
     estimate_tokens,
 )
+from src.models.models_public import SandboxConfig
 from tests.test_mcp_client import STDIO_SPEC
 
 HELPERS = (
@@ -144,3 +145,25 @@ def test_estimate_tokens_is_chars_divided_by_three() -> None:
     """The estimate uses CHARS_PER_TOKEN = 3, like the agent loop."""
     assert estimate_tokens("x" * 30) == 10
     assert estimate_tokens("") == 0
+
+
+def test_sandbox_rules_come_from_the_config() -> None:
+    """The LLM reads the real limits, whatever the config."""
+    config = SandboxConfig(
+        authorized_imports=["math", "math.*", "os.*"],
+        allowed_directories=["/data"],
+        max_execution_time_seconds=7,
+        max_memory_mb=99,
+    )
+    rules = build_manual(None, config).splitlines()[-1]
+    assert rules == (
+        "Sandbox rules: imports limited to math, os; open() only under "
+        "/data; no network, no eval/exec/input; 7 s and 99 MB per execution."
+    )
+
+
+def test_sandbox_rules_stay_short() -> None:
+    """They are sent at every turn, out of 6 000 input tokens on MBPP."""
+    rules = build_manual(None, SandboxConfig()).splitlines()[-1]
+    assert rules.startswith("Sandbox rules:")
+    assert estimate_tokens(rules) < 100

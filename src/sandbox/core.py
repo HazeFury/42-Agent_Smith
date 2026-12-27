@@ -431,12 +431,13 @@ class SandboxRunner:
         """Text manual of the functions the LLM can call in the sandbox.
 
         Generated from the tools of the connected MCP server; without a
-        server it only describes final_answer.
+        server it only describes final_answer. The last line gives the
+        rules of the sandbox, from its config.
         """
         # Imported here for the same reason as in _connect_mcp.
         from src.mcp.dynamic_manual import build_manual
 
-        return build_manual(self._mcp_tools)
+        return build_manual(self._mcp_tools, self.config)
 
     def _close_mcp(self) -> None:
         """Close the MCP client, if any. Never raises."""

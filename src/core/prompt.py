@@ -1,12 +1,10 @@
 """Messages sent to the LLM: system prompt, manual and observations."""
 
 # Ce qui reste a faire sur le prompt systeme (section V.1 du sujet) :
-# - des exemples de raisonnement sur plusieurs tours ;
-# - l'annonce des imports autorises et des limites, le jour ou la sandbox
-#   les appliquera : SandboxConfig n'est pas encore honore, donc il n'y a
-#   rien a annoncer.
-# Faits ailleurs, volontairement : les outils sont documentes par le
-# manuel genere depuis le serveur MCP (src/mcp/dynamic_manual.py), et
+# - des exemples de raisonnement sur plusieurs tours.
+# Faits ailleurs, volontairement : les outils, les imports autorises et les
+# limites de la sandbox sont annonces par le manuel genere depuis le
+# serveur MCP et SandboxConfig (src/mcp/dynamic_manual.py), et
 # l'exemple complet Thought/Code/Observation vit dans MBPP_INSTRUCTIONS,
 # du cote du benchmark.
 # Generic on purpose: no benchmark and no tool name. The tools come from the
@@ -81,8 +79,6 @@ MANUAL_END = "=== END OF FUNCTIONS MANUAL ==="
 class PromptManager:
     """Build the messages sent to the LLM."""
 
-    # TODO: recevoir les regles de la sandbox et les integrer au prompt
-    # systeme.
     def __init__(
         self,
         manual: str = "",

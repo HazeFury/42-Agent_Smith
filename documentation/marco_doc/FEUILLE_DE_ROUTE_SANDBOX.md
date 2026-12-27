@@ -1120,7 +1120,7 @@ uv run pytest tests/test_sandbox_core.py -k "circular_tool_result" -v
 
 ## Phase 10 — Le LLM connaît les règles
 
-### ⬜ 10.1 — Une ligne « Sandbox rules » dans le manuel 🤝 Steph
+### ✅ 10.1 — Une ligne « Sandbox rules » dans le manuel 🤝 Steph
 
 **Problème.** Le LLM découvre les interdits en se cognant dessus, ce qui
 coûte des itérations (10 au maximum pour MBPP). Le TODO de Steph dans
@@ -1136,7 +1136,11 @@ coûte des itérations (10 au maximum pour MBPP). Le TODO de Steph dans
 
 **Choix.** La ligne générée, courte, par exemple :
 `Sandbox rules: imports limited to math, re, …; files only under /testbed, /tmp/agent; no network; 30 s and 512 MB per execution.`
-Prévenir Steph pour qu'elle retire le point du TODO.
+Prévenir Steph : le point du TODO a été retiré de `prompt.py`.
+
+> **Mesuré à l'écriture.** La ligne coûte environ 90 tokens par tour
+> (estimation prudente), soit 900 sur 6 000 si un run MBPP va jusqu'à ses
+> 10 itérations. À surveiller lors des vrais runs (11.2).
 
 **Vérification.**
 ```bash
