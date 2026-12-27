@@ -437,7 +437,7 @@ Sans cette phase, les phases 1 et 2 se contournent en une ligne :
 `().__class__.__base__.__subclasses__()` donne accès à toutes les classes
 chargées, et `f.__globals__['__builtins__']` aux vrais builtins.
 
-### ⬜ 3.1 — Analyse AST : attributs et noms interdits
+### ✅ 3.1 — Analyse AST : attributs et noms interdits
 
 **Problème.** On veut refuser l'accès aux attributs qui permettent de
 remonter aux objets internes, sans casser `__init__`, `__len__`,

@@ -552,7 +552,6 @@ class TestMemoryLimit:
 class TestEscapes:
     """Python introspection must not bring back what was removed."""
 
-    @todo("3.1")
     @pytest.mark.parametrize("code", [
         "().__class__.__base__.__subclasses__()",
         "(lambda: 0).__globals__",
