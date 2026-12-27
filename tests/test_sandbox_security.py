@@ -568,13 +568,23 @@ class TestEscapes:
             result = sandbox.execute(f"{code}\nprint('{BREACH}')")
         assert_blocked(result, "PermissionError")
 
-    @todo("3.2")
     def test_dynamic_getattr(self) -> None:
         """The name is computed, so reading the code is not enough."""
         result = run(
             f"getattr(lambda: 0, '__glo' + 'bals__')\nprint('{BREACH}')"
         )
         assert_blocked(result, "PermissionError")
+
+    def test_dynamic_getattr_with_a_lying_string(self) -> None:
+        """A str subclass can pretend not to be the forbidden name."""
+        result = run(
+            "class Liar(str):\n"
+            "    def __eq__(self, other):\n        return False\n"
+            "    def __hash__(self):\n        return 0\n"
+            "getattr(lambda: 0, Liar('__glo' + 'bals__'))\n"
+            f"print('{BREACH}')"
+        )
+        assert_blocked(result, "TypeError")
 
     @todo("3.3")
     @pytest.mark.parametrize("gadget", [

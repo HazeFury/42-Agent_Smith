@@ -11,7 +11,11 @@ from types import ModuleType
 from typing import Any
 
 from src.models.models_public import SandboxConfig
-from src.sandbox.static_check import import_refusal
+from src.sandbox.static_check import (
+    FORBIDDEN_ATTRIBUTES,
+    attribute_refusal,
+    import_refusal,
+)
 
 # datetime.strptime() imports this module from its C code, which calls the
 # __import__ of the sandbox namespace as if the LLM had written the import.
@@ -22,10 +26,10 @@ INTERNAL_IMPORTS = {"_strptime"}
 SAFE_BUILTINS = """
     __build_class__ Ellipsis NotImplemented
     abs aiter all anext any ascii bin bool bytearray bytes callable chr
-    classmethod complex delattr dict dir divmod enumerate filter float
-    format frozenset getattr hasattr hash hex id int isinstance issubclass
+    classmethod complex dict dir divmod enumerate filter float
+    format frozenset hash hex id int isinstance issubclass
     iter len list map max memoryview min next object oct ord pow print
-    property range repr reversed round set setattr slice sorted
+    property range repr reversed round set slice sorted
     staticmethod str sum super tuple type zip
 """.split()
 
@@ -109,6 +113,26 @@ def make_safe_import(config: SandboxConfig) -> Callable[..., Any]:
     return safe_import
 
 
+def make_safe_attribute_function(
+    function: Callable[..., Any]
+) -> Callable[..., Any]:
+    """Wrap getattr, hasattr, setattr or delattr to check the name.
+
+    The static check reads x.__globals__ but not getattr(x, name), whose
+    name is only known while the code runs.
+    """
+
+    def safe_function(target: Any, name: str, *args: Any) -> Any:
+        # A subclass of str could lie when it is compared.
+        if type(name) is not str:
+            raise TypeError("attribute name must be string")
+        if name in FORBIDDEN_ATTRIBUTES:
+            raise PermissionError(attribute_refusal(name))
+        return function(target, name, *args)
+
+    return safe_function
+
+
 def make_disabled(name: str) -> Callable[..., Any]:
     """Build the replacement of a removed builtin, which only raises."""
 
@@ -135,6 +159,10 @@ def build_safe_builtins(config: SandboxConfig) -> dict[str, Any]:
         **exceptions,
         "__import__": make_safe_import(config),
         "open": open,
+        **{
+            function.__name__: make_safe_attribute_function(function)
+            for function in (getattr, hasattr, setattr, delattr)
+        },
     }
 
 

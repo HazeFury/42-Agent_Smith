@@ -470,7 +470,7 @@ printf '().__class__.__base__.__subclasses__()\nprint("x".__class__.__name__)\n'
   | uv run sandbox sandbox_template.json
 ```
 
-### ⬜ 3.2 — `getattr`, `setattr`, `delattr` et `hasattr` gardés
+### ✅ 3.2 — `getattr`, `setattr`, `delattr` et `hasattr` gardés
 
 **Problème.** L'AST ne voit pas `getattr(f, '__' + 'globals__')`, où le
 nom est calculé.
