@@ -586,6 +586,33 @@ class TestMemoryLimit:
         assert result.stdout == "104857600\n", result.error
 
 
+# --- Messages for the LLM ---------------------------------------------------
+
+
+@pytest.mark.parametrize("code, hint", [
+    ("import sys", "Authorized imports: math"),
+    ("eval('1')", "without it"),
+    ("(lambda: 0).__globals__", "without Python internals"),
+    ("getattr(int, '__ba' + 'se__')", "without Python internals"),
+    ("open('/etc/passwd')", "Allowed directories: /testbed, /tmp/agent"),
+    ("open(0)", "Give the path"),
+    ("import os\nos.listdir('/')", "Allowed directories: /testbed"),
+    ("import os\nos.system('true')", "no other process"),
+    ("import socket\nsocket.socket()", "no network"),
+    ("x = bytearray(10 ** 9)", "memory limit of 512 MB"),
+    ("while True:\n    pass", "timeout (1.0s)"),
+])
+def test_refusal_message_guides_the_llm(code: str, hint: str) -> None:
+    """Every refusal names the sandbox and says what to do instead.
+
+    Everything is on the last line, the only one that run_tests keeps.
+    """
+    config = make_config(extra_imports=["os", "socket"], seconds=1)
+    last_line = (run(code, config).error or "").strip().splitlines()[-1]
+    assert "sandbox" in last_line
+    assert hint in last_line
+
+
 # --- Ways around the protections --------------------------------------------
 
 

@@ -233,3 +233,24 @@ n'a pas changé, mais elle s'applique maintenant à l'affichage et à l'erreur
 **séparément**.
 
 **Fichiers modifiés :** `src/sandbox/core.py`, `tests/test_sandbox_core.py`
+
+## Phase 10 — Le LLM connaît les règles
+
+**Quoi ?** Deux choses :
+
+- une ligne « Sandbox rules » est ajoutée au manuel que lit le LLM :
+  imports autorisés, dossiers, pas de réseau, temps et mémoire. Elle est
+  **générée depuis la config**, donc toujours juste ;
+- chaque message de refus dit que c'est la sandbox qui bloque, **et quoi
+  faire à la place**. Un test le vérifie pour chaque type de refus.
+
+**Pourquoi ?** Un LLM qui ne connaît pas les règles les découvre en se
+cognant dedans, et chaque essai raté lui coûte une itération.
+
+**🤝 À voir avec Steph :** cette ligne s'ajoute au prompt des deux agents,
+pour environ 90 tokens par tour. Son TODO sur ce sujet a été retiré de
+`src/core/prompt.py`.
+
+**Fichiers modifiés :** `src/mcp/dynamic_manual.py`,
+`src/sandbox/core.py`, `src/sandbox/guards.py`, `src/core/prompt.py`,
+`tests/test_mcp_manual.py`, `tests/test_sandbox_security.py`

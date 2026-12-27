@@ -1151,7 +1151,7 @@ from src.models.models_public import SandboxConfig
 m = build_manual(None, SandboxConfig()); print(m); print(estimate_tokens(m), 'tokens')"
 ```
 
-### ⬜ 10.2 — Relecture de tous les messages de refus
+### ✅ 10.2 — Relecture de tous les messages de refus
 
 **Problème.** Au fil des étapes, les messages divergent (« blocked »,
 « not allowed », « disabled »…).

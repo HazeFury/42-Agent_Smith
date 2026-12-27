@@ -185,7 +185,8 @@ def make_safe_open(config: SandboxConfig) -> Callable[..., Any]:
         if isinstance(file, int):
             # An integer is a file that the worker already has open.
             raise PermissionError(
-                "open() on a file descriptor is blocked by the sandbox"
+                "open() on a file descriptor is blocked by the sandbox. "
+                "Give the path of a file"
             )
         path = os.fsdecode(file)
         if not config.is_path_authorized(path):
@@ -199,7 +200,9 @@ def make_disabled(name: str) -> Callable[..., Any]:
     """Build the replacement of a removed builtin, which only raises."""
 
     def disabled(*args: Any, **kwargs: Any) -> Any:
-        raise PermissionError(f"{name}() is disabled in the sandbox")
+        raise PermissionError(
+            f"{name}() is disabled in the sandbox. Write your code without it"
+        )
 
     return disabled
 
@@ -254,7 +257,10 @@ def install_audit_hook(config: SandboxConfig) -> None:
 
     def hook(event: str, args: tuple[Any, ...]) -> None:
         if event.startswith(FORBIDDEN_EVENTS):
-            raise PermissionError(f"{event} is blocked by the sandbox")
+            raise PermissionError(
+                f"{event} is blocked by the sandbox. Your code can only "
+                "compute: no other process, no network"
+            )
         if event == "open":
             path, _, flags = args
             check_path(path, read_only=not flags & WRITE_FLAGS)
