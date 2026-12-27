@@ -791,7 +791,7 @@ printf 'x = bytearray(600 * 1024 * 1024)\nprint("survived")\n' | uv run sandbox 
 # attendu : MemoryError expliquée, et le REPL reste utilisable
 ```
 
-### ⬜ 6.2 — Dépasser la mémoire « termine » le code, avec un message
+### ✅ 6.2 — Dépasser la mémoire « termine » le code, avec un message
 
 **Problème.** Le sujet dit « Terminate code exceeding allowed RAM ». Avec
 `RLIMIT_AS`, le code reçoit en général un `MemoryError`. Il peut

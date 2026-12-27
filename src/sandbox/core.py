@@ -158,8 +158,8 @@ def _execute_code_in_worker(
     except SystemExit as exc:
         success = False
         error_msg = f"SystemExit: {exc.code}"
-    except KeyboardInterrupt:
-        # Re-raise KeyboardInterrupt to respect control-flow signals
+    except (KeyboardInterrupt, MemoryError):
+        # Not ordinary errors: the loop of the worker handles them.
         raise
     except BaseException:
         success = False
@@ -250,6 +250,10 @@ def _worker_entrypoint(
                     )
                 except KeyboardInterrupt:
                     break
+                except MemoryError:
+                    # Free the variables first: sending needs some memory.
+                    worker_globals.clear()
+                    _send_json(conn, {"cmd": "MEMORY_LIMIT"})
                 except Exception as exc:
                     try:
                         _send_json(
@@ -692,7 +696,9 @@ class SandboxRunner:
                 elapsed_ms = (time.monotonic() - exec_start) * 1000.0
                 return self._failure_result(
                     "Sandbox worker process terminated unexpectedly during "
-                    "execution (e.g. fatal signal or memory exhaustion).",
+                    "execution (e.g. fatal signal or memory limit of "
+                    f"{self.config.max_memory_mb} MB). It was restarted: "
+                    "its variables are lost.",
                     execution_time_ms=elapsed_ms,
                 )
             except (OSError, ValueError, RecursionError) as exc:
@@ -745,6 +751,16 @@ class SandboxRunner:
                     result.output, self.max_output_chars
                 )
                 return result
+
+            if cmd == "MEMORY_LIMIT":
+                self._start_worker()
+                elapsed_ms = (time.monotonic() - exec_start) * 1000.0
+                return self._failure_result(
+                    "Execution exceeded the memory limit of "
+                    f"{self.config.max_memory_mb} MB. The sandbox was "
+                    "restarted: its variables are lost.",
+                    execution_time_ms=elapsed_ms,
+                )
 
             self._terminate_worker()
             self._start_worker()

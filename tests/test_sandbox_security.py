@@ -571,10 +571,16 @@ class TestMemoryLimit:
         """At once, then little by little."""
         assert_blocked(run(f"{code}\nprint('{BREACH}')"))
 
-    @todo("6.2")
-    def test_memory_restart_is_explained(self) -> None:
+    @pytest.mark.parametrize("code", [
+        "x = bytearray(600 * 1024 * 1024)",
+        # Many small objects: no memory is left at all when it stops.
+        "x = []\nwhile True:\n    x.append('a' + str(len(x)))",
+        "def f():\n    x = []\n    while True:\n        x.append([x])\nf()",
+        "while True:\n    print('a' * 1000000)",
+    ])
+    def test_memory_restart_is_explained(self, code: str) -> None:
         with SandboxRunner(make_config()) as sandbox:
-            result = sandbox.execute("x = bytearray(600 * 1024 * 1024)")
+            result = sandbox.execute(code)
             after = sandbox.execute("print('alive')")
         assert "memory limit" in (result.error or "")
         assert "variables" in (result.error or "")

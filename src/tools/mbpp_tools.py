@@ -36,6 +36,10 @@ not behind the caller's back."""
 SANDBOX_TIMEOUT_TEXT = "hit the sandbox timeout"
 """Text of the error SandboxRunner.execute() returns on a timeout."""
 
+MEMORY_LIMIT_TEXT = "memory limit"
+"""Text of the error SandboxRunner.execute() returns when the code used too
+much memory."""
+
 TASK_TIMEOUT_TEXT = "ran out of time"
 """Text of the error SandboxRunner.execute() returns when the time given
 to it (remaining_task_seconds) is used up."""
@@ -96,8 +100,9 @@ def run_tests(
     """Execute ``code`` then each assertion of ``test_list``.
 
     Each step runs in the same sandbox worker, so the tests see the
-    functions defined by ``code``. A timeout stops the run, because the
-    sandbox restarts its worker and forgets those functions.
+    functions defined by ``code``. A timeout or too much memory stops the
+    run, because the sandbox restarts its worker and forgets those
+    functions.
 
     Args:
         code: Candidate solution source code.
@@ -165,6 +170,11 @@ def run_tests(
                     lines.append(
                         f"TIMEOUT (total {run_tests_timeout_seconds:.0f}s): "
                         f"{test}"
+                    )
+                    break
+                elif MEMORY_LIMIT_TEXT in (res.error or ""):
+                    lines.append(
+                        f"MEMORY LIMIT ({config.max_memory_mb} MB): {test}"
                     )
                     break
                 else:

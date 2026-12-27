@@ -76,6 +76,17 @@ def test_infinite_loop_times_out_quickly() -> None:
     assert elapsed < 5.0
 
 
+def test_too_much_memory_stops_the_run() -> None:
+    """The next tests would fail only because f no longer exists."""
+    data = _decode(run_tests(
+        "def f(n):\n    return len(bytearray(n))",
+        ["assert f(1000 ** 3) == 1000 ** 3", "assert f(1) == 1"],
+    ))
+    assert data["success"] is False
+    assert "MEMORY LIMIT (512 MB)" in data["output"]
+    assert "NameError" not in data["output"]
+
+
 def test_total_budget_stops_slow_tests() -> None:
     """Slow but finite tests stop at the total budget, not after all."""
     slow = ["sum(range(5 * 10 ** 7))"] * 10
