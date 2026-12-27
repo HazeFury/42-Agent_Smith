@@ -84,6 +84,27 @@ def test_output_truncation() -> None:
         assert result.output.startswith("A" * 4000)
 
 
+def test_huge_print_keeps_the_worker() -> None:
+    """The output is cut before it is sent, so the variables survive."""
+    config = SandboxConfig(max_execution_time_seconds=5)
+    with SandboxRunner(config) as runner:
+        result = runner.execute("keep = 1\nprint('x' * 3_000_000)")
+        after = runner.execute("print(keep)")
+    assert result.success is True, result.error
+    assert result.truncated is True
+    assert "of 3000001 characters" in result.stdout
+    assert after.stdout == "1\n"
+
+
+def test_truncation_keeps_error() -> None:
+    """The LLM needs the error more than the end of a long stdout."""
+    config = SandboxConfig(max_execution_time_seconds=5)
+    with SandboxRunner(config) as runner:
+        result = runner.execute("print('A' * 5000)\n1 / 0")
+    assert "Tool output was truncated" in result.output
+    assert "ZeroDivisionError" in result.output
+
+
 def test_execution_timeout_and_worker_recovery() -> None:
     """Verify runaway loops trigger timeout and allow subsequent calls."""
     config = SandboxConfig(max_execution_time_seconds=1)

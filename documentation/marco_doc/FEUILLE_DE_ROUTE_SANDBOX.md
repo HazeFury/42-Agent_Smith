@@ -1014,7 +1014,7 @@ Ce ne sont pas des « verrous », mais un test de sécurité qui fait planter
 la sandbox échoue tout autant, et une sandbox qui perd ses variables gêne
 l'agent.
 
-### ⬜ 9.1 — Un gros `print` ne tue plus le worker
+### ✅ 9.1 — Un gros `print` ne tue plus le worker
 
 **Problème.** Mesuré : `print('x' * 3_000_000)` donne « bad message
 length ». La réponse contient la sortie **deux fois** (`stdout` et
@@ -1038,7 +1038,7 @@ uv run pytest tests/test_sandbox_core.py -k "huge_print" -v
 printf 'keep = 1\nprint("x" * 3_000_000)\nprint(keep)\n' | uv run sandbox   # dernière ligne : 1
 ```
 
-### ⬜ 9.2 — La troncature garde le message d'erreur 🤝 Steph
+### ✅ 9.2 — La troncature garde le message d'erreur 🤝 Steph
 
 **Problème.** `SANDBOX_REVIEW.md` (bug 3) : la sandbox garde le **début**
 et coupe la fin. Avec 4 000 caractères (MBPP), `print('A' * 5000); 1/0`
@@ -1055,6 +1055,11 @@ le défaut reste dans la sandbox.
 
 **Choix.** L'erreur toujours conservée, à montrer à Steph : son réglage de
 200 000 ne change pas.
+
+> **Ajusté à l'écriture.** 9.1 et 9.2 sont réglées par le même code : le
+> worker coupe `stdout`, `stderr` et l'erreur **séparément**, chacun à
+> `max_output_chars`. La troncature du parent n'a donc plus de raison
+> d'être et a été supprimée.
 
 **Vérification.**
 ```bash

@@ -134,6 +134,16 @@ def _build_worker_globals(
     return worker_globals
 
 
+def _truncate(text: str, max_chars: int) -> str:
+    """Keep the start of a long text, and say that it was cut."""
+    if len(text) <= max_chars:
+        return text
+    return text[:max_chars] + (
+        f"\n... [Tool output was truncated due to size limits: "
+        f"showing first {max_chars} of {len(text)} characters] ..."
+    )
+
+
 def _on_timer(signum: int, frame: Any) -> None:
     """Stop the generated code: called by Python when the timer ends."""
     raise ExecutionTimeoutSignal
@@ -143,6 +153,7 @@ def _execute_code_in_worker(
     code: str,
     worker_globals: dict[str, Any],
     timeout_seconds: float,
+    max_output_chars: int,
 ) -> dict[str, Any]:
     """Execute code snippet inside the worker process and return data.
 
@@ -150,6 +161,10 @@ def _execute_code_in_worker(
     detect task completion, and catches uncaught exceptions to format traces.
     After timeout_seconds a timer raises an exception in the code, so that
     what it already printed is returned.
+
+    stdout, stderr and the error are each cut at max_output_chars. Cutting
+    here keeps the message to the parent small, and cutting them one by
+    one never hides the error behind a long stdout.
     """
     stdout_buf = io.StringIO()
     stderr_buf = io.StringIO()
@@ -187,8 +202,10 @@ def _execute_code_in_worker(
         error_msg = traceback.format_exc()
 
     elapsed_ms = (time.monotonic() - start_time) * 1000.0
-    stdout_str = stdout_buf.getvalue()
-    stderr_str = stderr_buf.getvalue()
+    raw_texts = (stdout_buf.getvalue(), stderr_buf.getvalue(), error_msg or "")
+    stdout_str, stderr_str, error_str = (
+        _truncate(text, max_output_chars) for text in raw_texts
+    )
 
     # Compose output text for the caller / agent
     output_parts: list[str] = []
@@ -196,8 +213,8 @@ def _execute_code_in_worker(
         output_parts.append(stdout_str)
     if stderr_str:
         output_parts.append(f"[stderr]\n{stderr_str}")
-    if error_msg:
-        output_parts.append(f"[error]\n{error_msg}")
+    if error_str:
+        output_parts.append(f"[error]\n{error_str}")
 
     output_str = "\n".join(output_parts)
 
@@ -208,8 +225,9 @@ def _execute_code_in_worker(
         "success": success,
         "is_final_answer": is_final_answer,
         "final_answer_value": final_answer_value,
+        "truncated": any(len(text) > max_output_chars for text in raw_texts),
         "execution_time_ms": elapsed_ms,
-        "error": error_msg,
+        "error": error_str or None,
     }
 
 
@@ -217,6 +235,7 @@ def _worker_entrypoint(
     conn: multiprocessing.connection.Connection,
     config_json: str,
     tool_names: list[str],
+    max_output_chars: int,
 ) -> None:
     """Entrypoint executed in the isolated spawned child worker process.
 
@@ -263,7 +282,10 @@ def _worker_entrypoint(
                 code = str(message.get("code", ""))
                 try:
                     res = _execute_code_in_worker(
-                        code, worker_globals, timeout_seconds
+                        code,
+                        worker_globals,
+                        timeout_seconds,
+                        max_output_chars,
                     )
                     _send_json(
                         conn,
@@ -348,8 +370,8 @@ class SandboxRunner:
             mcp_request_timeout_seconds: Maximum duration of ONE MCP
                 operation: the connection, or a single request. It does not
                 limit the whole task.
-            max_output_chars: Length above which the output of an
-                execution loses its end.
+            max_output_chars: Length above which stdout, stderr or the
+                error of an execution loses its end.
 
         Raises:
             MCPCommunicationError: If the MCP server cannot be reached.
@@ -430,7 +452,9 @@ class SandboxRunner:
 
         process = self._mp_context.Process(
             target=_worker_entrypoint,
-            args=(child_conn, config_json, tool_names),
+            args=(
+                child_conn, config_json, tool_names, self.max_output_chars
+            ),
             daemon=True,
         )
         process.start()
@@ -520,30 +544,6 @@ class SandboxRunner:
 
         self._worker_process = None
         self._worker_pgid = None
-
-    def _truncate_output(
-        self,
-        text: str,
-        max_chars: int = DEFAULT_MAX_OUTPUT_CHARS,
-    ) -> tuple[str, bool]:
-        """Truncate output if it exceeds max_chars and append an explicit note.
-
-        Args:
-            text: Raw output string to inspect and potentially truncate.
-            max_chars: Maximum allowed character length before truncation.
-
-        Returns:
-            tuple[str, bool]: (processed_text, was_truncated)
-        """
-        if len(text) <= max_chars:
-            return text, False
-
-        notice = (
-            f"\n... [Tool output was truncated due to size limits: "
-            f"showing first {max_chars} of {len(text)} characters] ..."
-        )
-        truncated_text = text[:max_chars] + notice
-        return truncated_text, True
 
     def _failure_result(
         self,
@@ -793,7 +793,7 @@ class SandboxRunner:
 
                 # The worker ran untrusted code: its answer is validated.
                 try:
-                    result = ExecutionResult.model_validate(
+                    return ExecutionResult.model_validate(
                         message.get("data")
                     )
                 except ValidationError:
@@ -804,11 +804,6 @@ class SandboxRunner:
                         "Malformed EXECUTION_RESULT data from worker.",
                         execution_time_ms=elapsed_ms,
                     )
-
-                result.output, result.truncated = self._truncate_output(
-                    result.output, self.max_output_chars
-                )
-                return result
 
             if cmd == "CONTROL_FLOW":
                 # Both must reach the agent loop. The worker is still
