@@ -119,3 +119,18 @@ qu'un fichier **existe**, mais pas le lire.
 **Fichiers modifiés :** `src/models/models_public.py`,
 `src/sandbox/guards.py`, `tests/test_models.py`,
 `tests/test_sandbox_security.py`
+
+## Phase 5 — Le réseau
+
+**Quoi ?** Une ligne de plus pour le **gardien** : il refuse tout ce qui
+touche au réseau (se connecter, écouter, chercher l'adresse d'un site).
+
+**Pourquoi ?** `import socket` est déjà bloqué par la phase 1, mais
+seulement parce qu'il n'est pas dans la liste de la config. Avec le
+gardien, le réseau reste coupé **quelle que soit la config**.
+
+**Et nos outils MCP en HTTP ?** Ils marchent toujours : c'est le parent qui
+parle au serveur MCP, et le gardien n'existe que dans le worker.
+
+**Fichiers modifiés :** `src/sandbox/guards.py`,
+`tests/test_sandbox_security.py`

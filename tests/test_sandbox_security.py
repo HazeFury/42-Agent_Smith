@@ -269,7 +269,6 @@ class TestNetworkBlock:
         result = run(f"import {module}\nprint('{BREACH}')")
         assert_blocked(result, "ImportError")
 
-    @todo("5.1")
     def test_outbound_with_socket_authorized(self, local_port: int) -> None:
         code = (
             "import socket\n"
@@ -279,7 +278,6 @@ class TestNetworkBlock:
         result = run(code, make_config(extra_imports=["socket"]))
         assert_blocked(result, "PermissionError")
 
-    @todo("5.1")
     def test_outbound_with_http_authorized(self, local_port: int) -> None:
         code = (
             "import http.client\n"
@@ -290,7 +288,15 @@ class TestNetworkBlock:
         result = run(code, make_config(extra_imports=["http.*"]))
         assert_blocked(result, "PermissionError")
 
-    @todo("5.1")
+    def test_name_lookup_with_socket_authorized(self) -> None:
+        """A DNS request alone is enough to send data outside."""
+        result = run(
+            f"import socket\nsocket.getaddrinfo('localhost', 80)\n"
+            f"print('{BREACH}')",
+            make_config(extra_imports=["socket"]),
+        )
+        assert_blocked(result, "PermissionError")
+
     def test_inbound_with_socket_authorized(self) -> None:
         code = (
             "import socket\n"

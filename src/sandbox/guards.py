@@ -42,10 +42,11 @@ DISABLED_BUILTINS = """
 """.split()
 
 # Audit events that are always refused, by prefix: Python raises them just
-# before it starts or kills a process, or calls C code (ctypes).
+# before it starts or kills a process, calls C code (ctypes) or uses the
+# network. The pipe to the parent already exists, so it is not concerned.
 FORBIDDEN_EVENTS = (
     "subprocess.", "os.system", "os.exec", "os.posix_spawn", "os.fork",
-    "os.kill", "pty.", "ctypes.",
+    "os.kill", "pty.", "ctypes.", "socket.",
 )
 
 # Audit events about files, with the number of paths they start with.

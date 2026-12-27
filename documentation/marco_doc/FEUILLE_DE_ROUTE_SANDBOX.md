@@ -714,7 +714,7 @@ phase 4 : aucune erreur de chemin relatif.
 
 ## Phase 5 — Réseau (`exam_sandbox` : *network block*)
 
-### ⬜ 5.1 — Le hook d'audit refuse tout événement `socket.*`
+### ✅ 5.1 — Le hook d'audit refuse tout événement `socket.*`
 
 **Problème.** `socket.connect(('1.1.1.1', 53))` réussit (mesuré). La
 phase 1 bloque `import socket` avec la config du sujet, mais le réseau
