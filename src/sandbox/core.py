@@ -28,6 +28,8 @@ from src.core.exceptions import FinalAnswerSignal
 from src.core.logger import get_logger
 from src.models.models_private import ExecutionResult, MCPServerSpec
 from src.models.models_public import SandboxConfig
+from src.sandbox.guards import harden_worker
+from src.sandbox.static_check import check_code
 
 if TYPE_CHECKING:
     import mcp.types as mcp_types
@@ -194,8 +196,9 @@ def _worker_entrypoint(
     """Entrypoint executed in the isolated spawned child worker process.
 
     Immediately clears inherited environment variables, isolates the worker
-    into its own POSIX session/process group, initializes a persistent
-    namespace, signals readiness, and processes JSON IPC commands.
+    into its own POSIX session/process group, installs the protections,
+    initializes a persistent namespace, signals readiness, and processes
+    JSON IPC commands.
     """
     # Wipe inherited secrets/API keys before loading config or running code
     os.environ.clear()
@@ -207,7 +210,8 @@ def _worker_entrypoint(
             pass
 
     # Validate sandbox configuration received as raw JSON
-    SandboxConfig.model_validate_json(config_json)
+    config = SandboxConfig.model_validate_json(config_json)
+    harden_worker(config)
     worker_globals = _build_worker_globals(conn, tool_names)
 
     try:
@@ -587,6 +591,10 @@ class SandboxRunner:
         Returns:
             ExecutionResult with stdout, stderr, execution time, and status.
         """
+        refusal = check_code(code, self.config)
+        if refusal is not None:
+            return self._failure_result(refusal)
+
         if not self._worker_process or not self._worker_process.is_alive():
             self._start_worker()
 

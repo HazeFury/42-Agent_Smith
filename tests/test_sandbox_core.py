@@ -2,7 +2,10 @@
 
 import time
 
+import pytest
+
 from src.models.models_public import SandboxConfig
+from src.sandbox import core
 from src.sandbox.core import SandboxRunner
 
 
@@ -163,3 +166,20 @@ def test_reset_clears_namespace() -> None:
         res = runner.execute("print(temp_var)")
         assert res.success is False
         assert "NameError" in (res.error or "")
+
+
+def test_refused_code_never_reaches_the_worker(
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refusal of the static check is returned and nothing is executed."""
+    config = SandboxConfig(max_execution_time_seconds=5)
+    with SandboxRunner(config) as runner:
+        runner.execute("value = 'unchanged'")
+        with monkeypatch.context() as patch:
+            patch.setattr(core, "check_code", lambda *_: "refused: reason")
+            refused = runner.execute("value = 'changed'")
+        after = runner.execute("print(value)")
+    assert refused.success is False
+    assert refused.error == "refused: reason"
+    assert "refused: reason" in refused.output
+    assert after.stdout == "unchanged\n"
