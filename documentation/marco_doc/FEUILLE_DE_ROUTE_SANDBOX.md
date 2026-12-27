@@ -579,7 +579,7 @@ uv run pytest tests/test_sandbox_core.py -k "malformed_result" -v
 
 ## Phase 4 — Fichiers (`exam_sandbox` : *path restrict*)
 
-### ⬜ 4.1 — `SandboxConfig.is_path_authorized(path)`
+### ✅ 4.1 — `SandboxConfig.is_path_authorized(path)`
 
 **Problème.** Savoir si un chemin est dans la liste est plus subtil qu'un
 `startswith` : `/tmp/agent-evil` commence par `/tmp/agent`, `..` remonte,

@@ -34,6 +34,39 @@ class TestSandboxConfigDefaults:
         assert not SandboxConfig().is_import_authorized("os")
 
 
+class TestSandboxConfigPathAuthorization:
+    """Test suite for SandboxConfig.is_path_authorized."""
+
+    @pytest.mark.parametrize("path, expected", [
+        ("agent", True),
+        ("agent/a.py", True),
+        ("agent/new/dir/b.py", True),
+        ("agent/../agent/a.py", True),
+        ("agent/../secret.txt", False),
+        ("agent-evil/a.py", False),
+        ("agent/link", False),
+        ("agent/link/passwd", False),
+        ("secret.txt", False),
+        ("", False),
+    ])
+    def test_is_path_authorized(
+        self, tmp_path: Path, path: str, expected: bool
+    ) -> None:
+        """'..', links and look-alike names do not leave the directory."""
+        (tmp_path / "agent").mkdir()
+        (tmp_path / "agent" / "link").symlink_to("/etc")
+        config = SandboxConfig(allowed_directories=[str(tmp_path / "agent")])
+        assert config.is_path_authorized(tmp_path / path) is expected
+
+    def test_relative_path_depends_on_the_current_directory(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        config = SandboxConfig(allowed_directories=[str(tmp_path)])
+        assert not config.is_path_authorized("a.py")
+        monkeypatch.chdir(tmp_path)
+        assert config.is_path_authorized("a.py")
+
+
 class TestSandboxConfigImportAuthorization:
     """Test suite for SandboxConfig.is_import_authorized."""
 
