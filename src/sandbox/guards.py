@@ -29,6 +29,11 @@ SAFE_BUILTINS = """
     staticmethod str sum super tuple type zip
 """.split()
 
+# Removed too, but an LLM may try them: a clear message beats a NameError.
+DISABLED_BUILTINS = """
+    breakpoint compile eval exec exit globals help input locals quit vars
+""".split()
+
 
 def filter_module(
     module: ModuleType,
@@ -104,11 +109,21 @@ def make_safe_import(config: SandboxConfig) -> Callable[..., Any]:
     return safe_import
 
 
+def make_disabled(name: str) -> Callable[..., Any]:
+    """Build the replacement of a removed builtin, which only raises."""
+
+    def disabled(*args: Any, **kwargs: Any) -> Any:
+        raise PermissionError(f"{name}() is disabled in the sandbox")
+
+    return disabled
+
+
 def build_safe_builtins(config: SandboxConfig) -> dict[str, Any]:
     """Build the builtins that the generated code can use.
 
-    They are the SAFE_BUILTINS, every exception class, and our own version
-    of the dangerous functions that the code still needs.
+    They are the SAFE_BUILTINS, every exception class, our own version of
+    the dangerous functions that the code still needs, and a replacement
+    that explains the refusal for DISABLED_BUILTINS.
     """
     exceptions = {
         name: value for name, value in vars(builtins).items()
@@ -116,6 +131,7 @@ def build_safe_builtins(config: SandboxConfig) -> dict[str, Any]:
     }
     return {
         **{name: getattr(builtins, name) for name in SAFE_BUILTINS},
+        **{name: make_disabled(name) for name in DISABLED_BUILTINS},
         **exceptions,
         "__import__": make_safe_import(config),
         "open": open,

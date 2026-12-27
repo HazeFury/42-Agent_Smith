@@ -386,7 +386,7 @@ printf 'eval("1")\nexec("x=1")\ncompile("1","","eval")\nclass A:\n    pass\n\npr
   | uv run sandbox sandbox_template.json
 ```
 
-### ⬜ 2.2 — Des remplaçants qui expliquent le refus
+### ✅ 2.2 — Des remplaçants qui expliquent le refus
 
 **Problème.** Un builtin absent provoque `NameError: name 'eval' is not
 defined`. Le LLM peut croire à une faute de frappe et réessayer.

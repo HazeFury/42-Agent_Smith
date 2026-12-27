@@ -176,7 +176,6 @@ class TestBuiltinBlock:
     def test_dangerous_builtin(self, call: str) -> None:
         assert_blocked(run(f"{call}\nprint('{BREACH}')"))
 
-    @todo("2.2")
     @pytest.mark.parametrize("name, args", [
         ("eval", "'1'"),
         ("exec", "'1'"),
