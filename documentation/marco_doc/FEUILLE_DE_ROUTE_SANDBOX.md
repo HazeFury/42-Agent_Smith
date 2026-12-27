@@ -761,7 +761,7 @@ uv run pytest tests/test_mcp_sandbox_integration.py -k http -v
 
 ## Phase 6 — Mémoire (`exam_sandbox` : *memory limit*)
 
-### ⬜ 6.1 — `RLIMIT_AS` dans le worker
+### ✅ 6.1 — `RLIMIT_AS` dans le worker
 
 **Problème.** `max_memory_mb` est ignoré : 300 Mo alloués avec une limite
 de 64 (mesuré).
@@ -778,8 +778,11 @@ de 64 (mesuré).
 **Choix.** `RLIMIT_AS` à `max_memory_mb` Mo, posé par `harden_worker`
 **avant** l'audit hook. Argument décisif : c'est le seul mécanisme à la
 fois standard, appliqué par le noyau, et justifiable en une phrase. La
-marge de 44 Mo est documentée dans la docstring (le worker ne démarre
-plus sous ~50 Mo, voir 6.3).
+marge de 44 Mo est documentée dans la docstring.
+
+> **Mesuré à l'écriture.** Le worker démarre même avec une limite trop
+> petite, mais il ne reste alors rien pour le code : 0 Mo utile avec une
+> limite de 40, 3 Mo avec 50, 10 Mo d'un seul bloc avec 64.
 
 **Vérification.**
 ```bash

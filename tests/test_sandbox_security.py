@@ -563,7 +563,6 @@ class TestTimeout:
 class TestMemoryLimit:
     """Code that uses more than max_memory_mb (512 here) is stopped."""
 
-    @todo("6.1")
     @pytest.mark.parametrize("code", [
         "x = bytearray(600 * 1024 * 1024)",
         "x = [bytearray(10 * 1024 * 1024) for _ in range(60)]",

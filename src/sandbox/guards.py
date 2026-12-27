@@ -7,6 +7,7 @@ runs, and also catch what the static check cannot see.
 import builtins
 import operator
 import os
+import resource
 import sys
 import sysconfig
 from collections.abc import Callable, Mapping, Sequence
@@ -260,6 +261,18 @@ def install_audit_hook(config: SandboxConfig) -> None:
     sys.addaudithook(hook)
 
 
+def limit_memory(config: SandboxConfig) -> None:
+    """Make Linux refuse any memory above max_memory_mb.
+
+    An allocation over the limit raises MemoryError. The limit counts the
+    whole address space of the worker, Python and its libraries included:
+    about 45 MB are used before the generated code starts.
+    """
+    limit = config.max_memory_mb * 1024 * 1024
+    # Soft and hard limits: the hard one cannot be raised afterwards.
+    resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+
+
 def harden_worker(config: SandboxConfig) -> None:
     """Restrict the current process, for good.
 
@@ -269,9 +282,9 @@ def harden_worker(config: SandboxConfig) -> None:
 
     1. die with the parent process (step 7.1): needs ctypes, which the
        audit hook forbids;
-    2. memory limit (step 6.1);
-    3. audit hook (steps 3.4, 4.3 and 5.1): last, since it cannot be
-       removed and also applies to the code of the worker.
+    2. memory limit;
+    3. audit hook: last, since it cannot be removed and also applies to
+       the code of the worker.
 
     An exception raised here stops the worker before it is ready: the
     sandbox does not start rather than running without its protections.
@@ -279,4 +292,5 @@ def harden_worker(config: SandboxConfig) -> None:
     Args:
         config: Sandbox limits to apply.
     """
+    limit_memory(config)
     install_audit_hook(config)
