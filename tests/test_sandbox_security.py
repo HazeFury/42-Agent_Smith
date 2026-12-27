@@ -165,7 +165,6 @@ class TestImportBlock:
 class TestBuiltinBlock:
     """Dangerous builtins are removed or replaced."""
 
-    @todo("2.1")
     @pytest.mark.parametrize("call", [
         "eval('1 + 1')",
         "exec('x = 1')",

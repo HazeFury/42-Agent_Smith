@@ -17,6 +17,18 @@ from src.sandbox.static_check import import_refusal
 # __import__ of the sandbox namespace as if the LLM had written the import.
 INTERNAL_IMPORTS = {"_strptime"}
 
+# Everything else is absent, so that a forgotten or new builtin is blocked
+# rather than allowed. __build_class__ is what runs a "class" statement.
+SAFE_BUILTINS = """
+    __build_class__ Ellipsis NotImplemented
+    abs aiter all anext any ascii bin bool bytearray bytes callable chr
+    classmethod complex delattr dict dir divmod enumerate filter float
+    format frozenset getattr hasattr hash hex id int isinstance issubclass
+    iter len list map max memoryview min next object oct ord pow print
+    property range repr reversed round set setattr slice sorted
+    staticmethod str sum super tuple type zip
+""".split()
+
 
 def filter_module(
     module: ModuleType,
@@ -93,10 +105,20 @@ def make_safe_import(config: SandboxConfig) -> Callable[..., Any]:
 
 
 def build_safe_builtins(config: SandboxConfig) -> dict[str, Any]:
-    """Build the builtins that the generated code can use."""
+    """Build the builtins that the generated code can use.
+
+    They are the SAFE_BUILTINS, every exception class, and our own version
+    of the dangerous functions that the code still needs.
+    """
+    exceptions = {
+        name: value for name, value in vars(builtins).items()
+        if isinstance(value, type) and issubclass(value, BaseException)
+    }
     return {
-        **vars(builtins),
+        **{name: getattr(builtins, name) for name in SAFE_BUILTINS},
+        **exceptions,
         "__import__": make_safe_import(config),
+        "open": open,
     }
 
 

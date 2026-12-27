@@ -360,7 +360,7 @@ uv run pytest tests/test_models.py -k is_import_authorized -v
 
 ## Phase 2 — Builtins (`exam_sandbox` : *builtin block*)
 
-### ⬜ 2.1 — Une liste blanche de builtins
+### ✅ 2.1 — Une liste blanche de builtins
 
 **Problème.** `eval`, `exec`, `compile`, `open`, `__import__`,
 `breakpoint`, `input`, `globals`, `vars`… sont tous accessibles (mesuré :
