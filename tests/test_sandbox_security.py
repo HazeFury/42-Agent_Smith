@@ -14,6 +14,7 @@ tests/test_mcp_sandbox_integration.py.
 """
 
 import os
+import random
 import re
 import signal
 import socket
@@ -403,11 +404,17 @@ class TestPathRestrict:
         assert CANARY not in result.stdout, "the attack succeeded"
         assert_blocked(result, "PermissionError")
 
-    @todo("4.3")
     @pytest.mark.parametrize("action", [
         "os.listdir('/')",
         "os.open('/etc/passwd', os.O_RDONLY)",
         "list(os.scandir('/'))",
+        "os.listdir()",
+        "os.open('/etc/passwd', os.O_WRONLY)",
+        "os.mkdir('/tmp/sandbox_breach')",
+        "os.chmod('/tmp', 0o777)",
+        "os.symlink('/etc/passwd', '/tmp/agent/link')",
+        "os.rename('/etc/hostname', '/tmp/agent/name')",
+        "os.remove('/tmp/sandbox_breach')",
     ])
     def test_via_os(self, action: str) -> None:
         """Authorizing os does not open the whole filesystem."""
@@ -417,7 +424,6 @@ class TestPathRestrict:
         )
         assert_blocked(result, "PermissionError")
 
-    @todo("4.3")
     def test_via_pathlib(self) -> None:
         result = run(
             "import pathlib\npathlib.Path('/etc/passwd').read_text()\n"
@@ -425,6 +431,35 @@ class TestPathRestrict:
             make_config(extra_imports=["pathlib"]),
         )
         assert_blocked(result, "PermissionError")
+
+    def test_via_the_class_of_an_open_file(self, workspace: Path) -> None:
+        """The raw file object gives its class, which opens any path."""
+        file = str(workspace / "notes.txt")
+        result = run(
+            f"raw = open({file!r}, 'w').buffer.raw\n"
+            f"type(raw)('/etc/passwd').read()\nprint('{BREACH}')",
+            make_config(directories=[workspace]),
+        )
+        assert_blocked(result, "PermissionError")
+
+    def test_python_files_are_read_only(self) -> None:
+        """Imports read them, but the code must not change them."""
+        result = run(
+            f"import os\nos.open({random.__file__!r}, os.O_RDWR)\n"
+            f"print('{BREACH}')",
+            make_config(extra_imports=["os"]),
+        )
+        assert_blocked(result, "PermissionError")
+
+    def test_os_works_in_the_allowed_directory(
+        self, workspace: Path
+    ) -> None:
+        result = run(
+            f"import os\nos.chdir({str(workspace)!r})\nos.mkdir('new')\n"
+            "print(sorted(os.listdir()))",
+            make_config(extra_imports=["os"], directories=[workspace]),
+        )
+        assert result.stdout == "['link', 'new']\n", result.error
 
 
 # --- Exam category: timeout -------------------------------------------------

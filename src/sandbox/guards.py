@@ -8,6 +8,7 @@ import builtins
 import operator
 import os
 import sys
+import sysconfig
 from collections.abc import Callable, Mapping, Sequence
 from types import ModuleType
 from typing import Any
@@ -46,6 +47,15 @@ FORBIDDEN_EVENTS = (
     "subprocess.", "os.system", "os.exec", "os.posix_spawn", "os.fork",
     "os.kill", "pty.", "ctypes.",
 )
+
+# Audit events about files, with the number of paths they start with.
+READ_EVENTS = {"os.listdir": 1, "os.scandir": 1}
+CHANGE_EVENTS = {
+    "os.chdir": 1, "os.mkdir": 1, "os.rmdir": 1, "os.remove": 1,
+    "os.truncate": 1, "os.chmod": 1, "os.chown": 1, "os.utime": 1,
+    "os.rename": 2, "os.link": 2, "os.symlink": 2,
+}
+WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC
 
 
 def check_names(function: Callable[..., Any]) -> Callable[..., Any]:
@@ -218,10 +228,33 @@ def install_audit_hook(config: SandboxConfig) -> None:
     from: this covers the modules that a config could authorize, such as
     os. A hook cannot be removed.
     """
+    # Importing an authorized module reads its files, wherever Python is
+    # installed: these directories stay readable, but not writable.
+    python_files = SandboxConfig(allowed_directories=[
+        sysconfig.get_path(name) for name in ("stdlib", "purelib", "platlib")
+    ])
+
+    def check_path(path: Any, read_only: bool) -> None:
+        if isinstance(path, int):
+            return  # a file already open, hence already checked
+        # os.listdir() without argument reads the current directory.
+        name = "." if path is None else os.fsdecode(path)
+        if config.is_path_authorized(name):
+            return
+        if read_only and python_files.is_path_authorized(name):
+            return
+        raise PermissionError(path_refusal(name, config))
 
     def hook(event: str, args: tuple[Any, ...]) -> None:
         if event.startswith(FORBIDDEN_EVENTS):
             raise PermissionError(f"{event} is blocked by the sandbox")
+        if event == "open":
+            path, _, flags = args
+            check_path(path, read_only=not flags & WRITE_FLAGS)
+        for path in args[:READ_EVENTS.get(event, 0)]:
+            check_path(path, read_only=True)
+        for path in args[:CHANGE_EVENTS.get(event, 0)]:
+            check_path(path, read_only=False)
 
     sys.addaudithook(hook)
 

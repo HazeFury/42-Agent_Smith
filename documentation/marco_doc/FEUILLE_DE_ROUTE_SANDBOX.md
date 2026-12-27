@@ -628,7 +628,7 @@ printf 'open("/etc/passwd")\nopen("/tmp/agent/n.txt", "w").write("ok")\nprint(op
   | uv run sandbox sandbox_template.json
 ```
 
-### ⬜ 4.3 — Le hook d'audit couvre tous les chemins d'accès aux fichiers
+### ✅ 4.3 — Le hook d'audit couvre tous les chemins d'accès aux fichiers
 
 **Problème.** Si un correcteur autorise `os` ou `pathlib` dans la config,
 `pathlib.Path('/etc/passwd').read_text()` ou `os.listdir('/')`
@@ -648,6 +648,11 @@ passer les `open` tant que ce drapeau est levé. C'est simple et sans
 liste de chemins système. Les tracebacks lisent aussi des sources via
 `linecache`, qui avale l'erreur : la traceback perd juste les lignes des
 fichiers internes.
+
+> **Ajusté à l'écriture.** Pas de drapeau : le hook autorise la
+> **lecture seule** des dossiers où Python est installé. C'est plus simple
+> (rien à lever ni à baisser), et cela couvre aussi les modules que Python
+> charge tout seul au milieu d'un appel, comme `strptime`.
 
 **Vérification.**
 ```bash
