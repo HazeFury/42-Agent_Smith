@@ -927,7 +927,7 @@ uv run pytest tests/test_mcp_sandbox_integration.py -k slow_tool -v
 
 ## Phase 8 — `SystemExit` et `KeyboardInterrupt`
 
-### ⬜ 8.1 — Le worker signale l'exception au lieu de l'avaler
+### ✅ 8.1 — Le worker signale l'exception au lieu de l'avaler
 
 **Problème.** Le sujet : « KeyboardInterrupt and SystemExit must not be
 silently caught — they need to reach the agent loop ». Aujourd'hui,
@@ -950,7 +950,7 @@ parent qui décide de la suite.
 uv run pytest tests/test_sandbox_security.py -k "TestControlFlow and worker" -v
 ```
 
-### ⬜ 8.2 — `execute()` relance la même exception dans le parent
+### ✅ 8.2 — `execute()` relance la même exception dans le parent
 
 **Problème.** Pour « atteindre la boucle », l'exception doit **sortir**
 de `execute()`.

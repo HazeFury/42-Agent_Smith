@@ -180,6 +180,12 @@ def run_tests(
                 else:
                     detail = _failure_detail(sandbox, test, res.error or "")
                     lines.append(f"FAIL: {test} -> {detail}")
+    except (SystemExit, KeyboardInterrupt) as exc:
+        # The sandbox passes on the ones raised by the tested code. For
+        # run_tests it is only a failure: the MCP server must go on.
+        return _result(
+            False, f"ERROR: the code raised {type(exc).__name__}: {exc}"
+        )
     except Exception as exc:
         logger.exception("run_tests: unexpected error")
         return _result(False, f"ERROR in run_tests: {exc}")

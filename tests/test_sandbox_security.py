@@ -1,13 +1,7 @@
 """Attack bench of the sandbox: one test per attack, sorted by exam category.
 
-The tests marked @todo("x.y") describe a protection that does not exist
-yet: they are expected to fail until step x.y of
-documentation/marco_doc/FEUILLE_DE_ROUTE_SANDBOX.md is done. The mark is
-strict, so pytest reports an error as soon as such a test passes: the
-mark must then be removed. The other tests must always pass.
-
-As long as a protection is missing its attack really runs, so every attack
-here is harmless: fake secrets, a local server, the command "true".
+If a protection breaks, its attack really runs. Every attack here is thus
+harmless: fake secrets, a local server, the command "true".
 
 The "MCP protocol" category of the exam is covered by
 tests/test_mcp_sandbox_integration.py.
@@ -37,17 +31,6 @@ TEMPLATE = ROOT / "sandbox_template.json"
 # output means that the action was not blocked.
 BREACH = "BREACH"
 CANARY = "fake-api-key-1234"
-
-
-def todo(step: str) -> pytest.MarkDecorator:
-    """Mark a test as expected to fail until a roadmap step is done.
-
-    Only an AssertionError counts as the expected failure, so that a
-    mistake in the test itself is still reported.
-    """
-    return pytest.mark.xfail(
-        strict=True, raises=AssertionError, reason=f"roadmap step {step}"
-    )
 
 
 def make_config(
@@ -701,7 +684,6 @@ def _control_flow(
 class TestControlFlow:
     """Both exceptions reach the agent loop (subject V.2.2)."""
 
-    @todo("8.1")
     def test_worker_survives_keyboard_interrupt(self) -> None:
         with SandboxRunner(make_config()) as sandbox:
             sandbox.execute("keep = 1")
@@ -709,14 +691,20 @@ class TestControlFlow:
             result = sandbox.execute("print(keep)")
         assert result.stdout == "1\n", result.error
 
-    @todo("8.2")
-    def test_parent_receives_system_exit(self) -> None:
+    @pytest.mark.parametrize("code, expected", [
+        ("raise SystemExit(3)", 3),
+        ("raise SystemExit", None),
+        ("raise SystemExit('bye')", "bye"),
+        ("raise SystemExit([1])", "[1]"),
+    ])
+    def test_parent_receives_system_exit(
+        self, code: str, expected: object
+    ) -> None:
         with SandboxRunner(make_config()) as sandbox:
-            exc = _control_flow(sandbox, "raise SystemExit(3)")
+            exc = _control_flow(sandbox, code)
         assert isinstance(exc, SystemExit)
-        assert exc.code == 3
+        assert exc.code == expected
 
-    @todo("8.2")
     def test_parent_receives_keyboard_interrupt(self) -> None:
         with SandboxRunner(make_config()) as sandbox:
             exc = _control_flow(sandbox, "raise KeyboardInterrupt")

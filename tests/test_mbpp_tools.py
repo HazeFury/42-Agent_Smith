@@ -76,6 +76,14 @@ def test_infinite_loop_times_out_quickly() -> None:
     assert elapsed < 5.0
 
 
+@pytest.mark.parametrize("name", ["SystemExit", "KeyboardInterrupt"])
+def test_exit_in_the_tested_code_is_a_failure(name: str) -> None:
+    """It must not stop the MCP server that runs run_tests."""
+    data = _decode(run_tests(f"def add(a, b):\n    raise {name}", ADD_TESTS))
+    assert data["success"] is False
+    assert name in data["output"]
+
+
 def test_too_much_memory_stops_the_run() -> None:
     """The next tests would fail only because f no longer exists."""
     data = _decode(run_tests(

@@ -179,10 +179,7 @@ def _execute_code_in_worker(
             f"Execution hit the sandbox timeout ({timeout_seconds}s) and was "
             "stopped: its output is partial. The variables are kept."
         )
-    except SystemExit as exc:
-        success = False
-        error_msg = f"SystemExit: {exc.code}"
-    except (KeyboardInterrupt, MemoryError):
+    except (SystemExit, KeyboardInterrupt, MemoryError):
         # Not ordinary errors: the loop of the worker handles them.
         raise
     except BaseException:
@@ -276,8 +273,23 @@ def _worker_entrypoint(
                             "data": res,
                         },
                     )
-                except KeyboardInterrupt:
-                    break
+                except (SystemExit, KeyboardInterrupt) as raised:
+                    # The parent raises the same exception on its side.
+                    exit_code = getattr(raised, "code", None)
+                    if not isinstance(exit_code, (int, str, type(None))):
+                        exit_code = str(exit_code)
+                    _send_json(
+                        conn,
+                        {
+                            "cmd": "CONTROL_FLOW",
+                            "type": (
+                                "SystemExit"
+                                if isinstance(raised, SystemExit)
+                                else "KeyboardInterrupt"
+                            ),
+                            "code": exit_code,
+                        },
+                    )
                 except MemoryError:
                     # Free the variables first: sending needs some memory.
                     worker_globals.clear()
@@ -638,6 +650,11 @@ class SandboxRunner:
 
         Returns:
             ExecutionResult with stdout, stderr, execution time, and status.
+
+        Raises:
+            SystemExit: If the code raised it, with the same exit code.
+            KeyboardInterrupt: If the code raised it. It then has a
+                message, unlike the one of a real Ctrl+C.
         """
         refusal = check_code(code, self.config)
         if refusal is not None:
@@ -792,6 +809,13 @@ class SandboxRunner:
                     result.output, self.max_output_chars
                 )
                 return result
+
+            if cmd == "CONTROL_FLOW":
+                # Both must reach the agent loop. The worker is still
+                # alive: the caller decides what to do next.
+                if message.get("type") == "KeyboardInterrupt":
+                    raise KeyboardInterrupt("raised by the sandboxed code")
+                raise SystemExit(message.get("code"))
 
             if cmd == "MEMORY_LIMIT":
                 self._start_worker()
