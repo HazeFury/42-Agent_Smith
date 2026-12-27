@@ -604,7 +604,7 @@ uv run pytest tests/test_models.py -k is_path_authorized -v
 # cas : /testbed/a.py ✅  /testbed/../etc ❌  /tmp/agent-evil ❌  lien /tmp/agent/x -> /etc ❌  chemin relatif ❌ (hors liste)
 ```
 
-### ⬜ 4.2 — `open` gardé
+### ✅ 4.2 — `open` gardé
 
 **Problème.** `open('/etc/passwd')` passe (mesuré).
 

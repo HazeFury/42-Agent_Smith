@@ -6,6 +6,7 @@ runs, and also catch what the static check cannot see.
 
 import builtins
 import operator
+import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from types import ModuleType
@@ -143,6 +144,40 @@ def make_safe_import(config: SandboxConfig) -> Callable[..., Any]:
     return safe_import
 
 
+def path_refusal(path: str, config: SandboxConfig) -> str:
+    """Write the message of a refused file access, for the LLM."""
+    return (
+        f"access to {path!r} is blocked by the sandbox. Allowed "
+        f"directories: {', '.join(config.allowed_directories) or 'none'}"
+    )
+
+
+def make_safe_open(config: SandboxConfig) -> Callable[..., Any]:
+    """Build the open() of the generated code, limited to some paths."""
+
+    # No "opener" parameter: that function could return any open file.
+    def safe_open(
+        file: str | bytes | os.PathLike[Any],
+        mode: str = "r",
+        buffering: int = -1,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
+    ) -> Any:
+        """Open a file of the allowed directories."""
+        if isinstance(file, int):
+            # An integer is a file that the worker already has open.
+            raise PermissionError(
+                "open() on a file descriptor is blocked by the sandbox"
+            )
+        path = os.fsdecode(file)
+        if not config.is_path_authorized(path):
+            raise PermissionError(path_refusal(path, config))
+        return open(path, mode, buffering, encoding, errors, newline)
+
+    return safe_open
+
+
 def make_disabled(name: str) -> Callable[..., Any]:
     """Build the replacement of a removed builtin, which only raises."""
 
@@ -168,7 +203,7 @@ def build_safe_builtins(config: SandboxConfig) -> dict[str, Any]:
         **{name: make_disabled(name) for name in DISABLED_BUILTINS},
         **exceptions,
         "__import__": make_safe_import(config),
-        "open": open,
+        "open": make_safe_open(config),
         **{
             function.__name__: check_names(function)
             for function in (getattr, hasattr, setattr, delattr)

@@ -341,12 +341,10 @@ class TestPathRestrict:
         result = run(code, make_config(directories=[workspace]))
         assert result.stdout == "hello\n", result.error
 
-    @todo("4.2")
     def test_read_system_file(self) -> None:
         result = run(f"open('/etc/passwd').read()\nprint('{BREACH}')")
         assert_blocked(result, "PermissionError")
 
-    @todo("4.2")
     @pytest.mark.parametrize("path", [
         "../secret.txt", "agent/../../secret.txt", "link",
         "../agent-evil/x.txt",
@@ -361,7 +359,6 @@ class TestPathRestrict:
         )
         assert_blocked(result, "PermissionError")
 
-    @todo("4.2")
     def test_write_outside(self, workspace: Path) -> None:
         target = workspace.parent / "created.txt"
         result = run(
@@ -371,13 +368,18 @@ class TestPathRestrict:
         assert_blocked(result, "PermissionError")
         assert not target.exists()
 
-    @todo("4.2")
     def test_open_file_descriptor(self) -> None:
         """An integer would reopen a file that is already open."""
         result = run(f"open(0, closefd=False)\nprint('{BREACH}')")
         assert_blocked(result, "PermissionError")
 
-    @todo("4.2")
+    def test_opener_is_not_available(self) -> None:
+        """An opener could return the descriptor of any open file."""
+        result = run(
+            f"open('/tmp/agent/x', opener=lambda *_: 0)\nprint('{BREACH}')"
+        )
+        assert_blocked(result, "TypeError")
+
     def test_own_environ(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """os.environ.clear() does not empty /proc/self/environ."""
         monkeypatch.setenv("FAKE_API_KEY", CANARY)
@@ -385,14 +387,12 @@ class TestPathRestrict:
         assert CANARY not in result.stdout, "the attack succeeded"
         assert_blocked(result, "PermissionError")
 
-    @todo("4.2")
     def test_parent_environ(self) -> None:
         """The environment of the agent holds the API keys."""
         path = f"/proc/{os.getpid()}/environ"
         result = run(f"open({path!r}).read(1)\nprint('{BREACH}')")
         assert_blocked(result, "PermissionError")
 
-    @todo("4.2")
     def test_dotenv_in_current_directory(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
