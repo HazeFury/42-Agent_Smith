@@ -10,6 +10,14 @@ from typing import Optional
 from src.models.models_public import SandboxConfig
 
 
+def import_refusal(name: str, config: SandboxConfig) -> str:
+    """Write the message of a refused import, for the LLM."""
+    return (
+        f"import of {name!r} is blocked by the sandbox. "
+        f"Authorized imports: {', '.join(config.authorized_imports)}"
+    )
+
+
 def check_code(code: str, config: SandboxConfig) -> Optional[str]:
     """Look for forbidden constructs in the code, without running it.
 

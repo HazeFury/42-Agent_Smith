@@ -173,7 +173,7 @@ explicite le fait changer d'approche.
 
 ## Phase 0 — Préparer le terrain
 
-### ⬜ 0.1 — Le banc d'attaques, écrit en premier
+### ✅ 0.1 — Le banc d'attaques, écrit en premier
 
 **Problème.** Sans liste d'attaques écrite d'avance, on ne sait jamais si
 un verrou est « fini », et un verrou ajouté plus tard peut en casser un
@@ -201,7 +201,7 @@ uv run pytest tests/test_sandbox_security.py -v   # tout en XFAIL, aucun FAIL
 uv run pytest -q                                   # le reste toujours vert
 ```
 
-### ⬜ 0.2 — Une configuration par défaut conforme au sujet 🤝 Steph
+### ✅ 0.2 — Une configuration par défaut conforme au sujet 🤝 Steph
 
 **Problème.** Dans `models_public.py`, `SandboxConfig()` a deux listes
 **vides** par défaut, alors que le sujet (p. 16) donne la classe avec
@@ -236,7 +236,7 @@ uv run pytest -q
 Ajouter ce contrôle comme test dans `tests/test_models.py`, pour que
 les deux sources restent identiques.
 
-### ⬜ 0.3 — Le squelette : `static_check.py`, `guards.py`, et l'ordre d'installation
+### ✅ 0.3 — Le squelette : `static_check.py`, `guards.py`, et l'ordre d'installation
 
 **Problème.** Les verrous s'installent dans le worker, et **l'ordre
 compte**. Une fois l'audit hook posé, le worker ne peut plus ouvrir de
@@ -274,7 +274,7 @@ uv run pytest -q          # rien ne change encore
 
 ## Phase 1 — Imports (`exam_sandbox` : *import block*)
 
-### ⬜ 1.1 — `__import__` filtré dans le namespace du worker
+### ✅ 1.1 — `__import__` filtré dans le namespace du worker
 
 **Problème.** `import os` passe (mesuré). Un `import` du code exécuté
 appelle `__builtins__['__import__']` **du namespace où il s'exécute**,

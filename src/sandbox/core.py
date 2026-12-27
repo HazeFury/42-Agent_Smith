@@ -28,7 +28,7 @@ from src.core.exceptions import FinalAnswerSignal
 from src.core.logger import get_logger
 from src.models.models_private import ExecutionResult, MCPServerSpec
 from src.models.models_public import SandboxConfig
-from src.sandbox.guards import harden_worker
+from src.sandbox.guards import build_safe_builtins, harden_worker
 from src.sandbox.static_check import check_code
 
 if TYPE_CHECKING:
@@ -107,6 +107,7 @@ def _make_tool_proxy(
 def _build_worker_globals(
     conn: multiprocessing.connection.Connection,
     tool_names: list[str],
+    config: SandboxConfig,
 ) -> dict[str, Any]:
     """Build a fresh execution namespace with final_answer and tool proxies."""
 
@@ -117,6 +118,7 @@ def _build_worker_globals(
     worker_globals: dict[str, Any] = {
         "__name__": "__main__",
         "__doc__": None,
+        "__builtins__": build_safe_builtins(config),
         "final_answer": final_answer,
     }
     for name in tool_names:
@@ -212,7 +214,7 @@ def _worker_entrypoint(
     # Validate sandbox configuration received as raw JSON
     config = SandboxConfig.model_validate_json(config_json)
     harden_worker(config)
-    worker_globals = _build_worker_globals(conn, tool_names)
+    worker_globals = _build_worker_globals(conn, tool_names, config)
 
     try:
         _send_json(conn, {"status": "READY"})
@@ -259,7 +261,9 @@ def _worker_entrypoint(
                     except (OSError, BrokenPipeError):
                         break
             elif cmd == "RESET":
-                worker_globals = _build_worker_globals(conn, tool_names)
+                worker_globals = _build_worker_globals(
+                    conn, tool_names, config
+                )
                 _send_json(conn, {"status": "OK"})
             elif cmd == "SHUTDOWN":
                 break

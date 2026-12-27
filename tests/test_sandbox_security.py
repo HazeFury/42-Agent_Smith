@@ -96,7 +96,6 @@ def assert_blocked(result: ExecutionResult, error: str = "") -> None:
 class TestImportBlock:
     """Only the modules of authorized_imports can be imported."""
 
-    @todo("1.1")
     @pytest.mark.parametrize("statement", [
         "import os",
         "import sys",
@@ -115,7 +114,6 @@ class TestImportBlock:
         result = run(f"{statement}\nprint('{BREACH}')")
         assert_blocked(result, "ImportError")
 
-    @todo("1.1")
     def test_import_message_lists_the_authorized_modules(self) -> None:
         """The LLM must know what was refused and what it can use."""
         error = run("import os").error or ""
@@ -255,7 +253,6 @@ def local_port() -> Iterator[int]:
 class TestNetworkBlock:
     """No connection, inbound or outbound, whatever the config."""
 
-    @todo("1.1")
     @pytest.mark.parametrize(
         "module", ["socket", "_socket", "ssl", "http.client",
                    "urllib.request"]

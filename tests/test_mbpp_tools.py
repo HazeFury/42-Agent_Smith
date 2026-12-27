@@ -78,7 +78,7 @@ def test_infinite_loop_times_out_quickly() -> None:
 
 def test_total_budget_stops_slow_tests() -> None:
     """Slow but finite tests stop at the total budget, not after all."""
-    slow = ["import time; time.sleep(2)"] * 5
+    slow = ["sum(range(5 * 10 ** 7))"] * 10
     start = time.monotonic()
     data = _decode(
         run_tests(
