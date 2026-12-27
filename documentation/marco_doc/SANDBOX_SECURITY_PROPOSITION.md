@@ -50,3 +50,18 @@ n'importe quel fichier.
 `src/sandbox/static_check.py`, `src/sandbox/core.py`,
 `tests/test_sandbox_security.py`, `tests/test_models.py`,
 `tests/test_mbpp_tools.py`
+
+## Phase 2 — Les fonctions de base de Python
+
+**Quoi ?** Python offre des fonctions disponibles sans import (`print`,
+`len`…), appelées **builtins**. Certaines sont dangereuses, comme `eval`
+qui exécute n'importe quel texte. On ne donne au LLM qu'une **liste de
+fonctions sûres**. S'il essaie `eval`, il lit « eval() is disabled in the
+sandbox ».
+
+**Pourquoi une liste de ce qui est permis, plutôt que de ce qui est
+interdit ?** Si on oublie une fonction, elle est bloquée au lieu d'être
+ouverte. L'oubli ne crée pas de trou.
+
+**Fichiers modifiés :** `src/sandbox/guards.py`,
+`tests/test_sandbox_security.py`, `tests/test_mbpp_tools.py`

@@ -407,7 +407,7 @@ defined`. Le LLM peut croire à une faute de frappe et réessayer.
 uv run pytest tests/test_sandbox_security.py -k "disabled_message" -v
 ```
 
-### ⬜ 2.3 — Rien de légitime n'est cassé
+### ✅ 2.3 — Rien de légitime n'est cassé
 
 **Problème.** Une liste blanche trop courte casse des solutions MBPP
 normales : classes, `super().__init__()`, `__name__ == "__main__"`,

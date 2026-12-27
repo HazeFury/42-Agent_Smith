@@ -110,3 +110,57 @@ def test_output_is_always_json_with_exact_keys(
 ) -> None:
     """Whatever the input, the result is JSON with exactly two keys."""
     _decode(run_tests(code, tests, step_timeout_seconds=5.0))
+
+
+@pytest.mark.parametrize(
+    ("code", "test"),
+    [
+        (
+            "import re\nfrom collections import Counter\n"
+            "def top(text):\n"
+            "    words = re.findall(r'\\w+', text.lower())\n"
+            "    return Counter(words).most_common(1)[0][0]",
+            "assert top('a b A') == 'a'",
+        ),
+        (
+            "import heapq as hq\nfrom typing import List\n"
+            "def smallest(nums: List[int], k: int) -> List[int]:\n"
+            "    hq.heapify(nums)\n"
+            "    return [hq.heappop(nums) for _ in range(k)]",
+            "assert smallest([3, 1, 2], 2) == [1, 2]",
+        ),
+        (
+            "from functools import lru_cache, reduce\n"
+            "@lru_cache(maxsize=None)\n"
+            "def fib(n):\n    return n if n < 2 else fib(n - 1) + fib(n - 2)",
+            "assert fib(30) == 832040",
+        ),
+        (
+            "from typing import NamedTuple\n"
+            "class P(NamedTuple):\n    x: int\n    y: int = 2\n"
+            "class Node:\n"
+            "    __slots__ = ('v',)\n"
+            "    def __init__(self, v): self.v = v\n"
+            "    def __eq__(self, o): return self.v == o.v\n"
+            "    def __hash__(self): return hash(self.v)\n"
+            "    def __repr__(self): return f'Node({self.v!r})'\n"
+            "    @property\n    def double(self): return self.v * 2\n"
+            "    @staticmethod\n    def of(v): return Node(v)",
+            "assert repr({Node(1), Node.of(1)}) == '{Node(1)}' "
+            "and Node(2).double == 4 and P(1).y == 2",
+        ),
+        (
+            "import math, itertools, string, bisect, operator\n"
+            "def f(xs):\n"
+            "    xs = sorted(xs, key=operator.itemgetter(1))\n"
+            "    total = math.prod(x for _, x in xs)\n"
+            "    pairs = list(itertools.combinations(string.digits, 2))\n"
+            "    return total, len(pairs), bisect.bisect([1, 3], 2)",
+            "assert f([(0, 3), (0, 2)]) == (6, 45, 1)",
+        ),
+    ],
+)
+def test_legitimate_solutions_are_not_blocked(code: str, test: str) -> None:
+    """Typical MBPP solutions pass under the restrictions of the sandbox."""
+    data = _decode(run_tests(code, [test]))
+    assert data["success"] is True, data["output"]
