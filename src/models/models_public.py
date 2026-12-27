@@ -159,10 +159,12 @@ class SandboxConfig(BaseModel):
     )
     max_execution_time_seconds: int = Field(
         default=30,
+        gt=0,
         description="Maximum wall-clock time for a single sandbox execution",
     )
     max_memory_mb: int = Field(
         default=512,
+        gt=0,
         description="Maximum memory in megabytes for sandbox execution",
     )
 

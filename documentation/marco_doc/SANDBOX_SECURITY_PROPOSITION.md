@@ -134,3 +134,27 @@ parle au serveur MCP, et le gardien n'existe que dans le worker.
 
 **Fichiers modifiés :** `src/sandbox/guards.py`,
 `tests/test_sandbox_security.py`
+
+## Phase 6 — La mémoire
+
+**Quoi ?** On demande à **Linux** de refuser toute mémoire au-delà de
+`max_memory_mb` (512 Mo par défaut). Quand le code dépasse :
+
+1. il est arrêté ;
+2. le worker redémarre, tout propre ;
+3. le LLM lit « Execution exceeded the memory limit of 512 MB. The sandbox
+   was restarted: its variables are lost ».
+
+`run_tests` (MBPP) s'arrête aussi à ce moment-là, comme pour un timeout. Et
+une config avec une limite à 0 ou négative est refusée dès le départ.
+
+**Pourquoi redémarrer ?** Après un manque de mémoire, on ne sait plus dans
+quel état est le worker. Repartir de zéro est plus sûr.
+
+**À savoir :** Python occupe déjà environ 45 Mo à lui seul. Une limite de
+64 Mo ne laisse donc presque rien au code.
+
+**Fichiers modifiés :** `src/sandbox/guards.py`, `src/sandbox/core.py`,
+`src/models/models_public.py`, `src/tools/mbpp_tools.py`,
+`tests/test_sandbox_security.py`, `tests/test_mbpp_tools.py`,
+`tests/test_models.py`, `tests/test_sandbox_core.py`

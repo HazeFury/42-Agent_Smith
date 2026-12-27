@@ -34,6 +34,18 @@ class TestSandboxConfigDefaults:
         assert not SandboxConfig().is_import_authorized("os")
 
 
+class TestSandboxConfigLimits:
+    """A limit of zero or less has no meaning."""
+
+    @pytest.mark.parametrize("field", [
+        "max_memory_mb", "max_execution_time_seconds",
+    ])
+    @pytest.mark.parametrize("value", [0, -1])
+    def test_limits_are_positive(self, field: str, value: int) -> None:
+        with pytest.raises(ValidationError, match=field):
+            SandboxConfig.model_validate({field: value})
+
+
 class TestSandboxConfigPathAuthorization:
     """Test suite for SandboxConfig.is_path_authorized."""
 

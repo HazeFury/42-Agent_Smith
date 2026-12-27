@@ -169,6 +169,13 @@ def test_reset_clears_namespace() -> None:
         assert "NameError" in (res.error or "")
 
 
+def test_startup_failure_is_explained() -> None:
+    """Without its protections the worker does not start at all."""
+    config = SandboxConfig(max_memory_mb=10 ** 18)  # refused by Linux
+    with pytest.raises(RuntimeError, match="max_memory_mb"):
+        SandboxRunner(config)
+
+
 def test_refused_code_never_reaches_the_worker(
     monkeypatch: pytest.MonkeyPatch
 ) -> None:

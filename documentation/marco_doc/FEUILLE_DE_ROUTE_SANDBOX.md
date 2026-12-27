@@ -814,7 +814,7 @@ limit) » dans son message.
 uv run pytest tests/test_sandbox_security.py -k "memory_restart" -v
 ```
 
-### ⬜ 6.3 — Valider les limites de la config
+### ✅ 6.3 — Valider les limites de la config
 
 **Problème.** `max_memory_mb=0`, `-1` ou `10` (sous les 44 Mo de base)
 empêche le worker de démarrer, avec une erreur obscure.

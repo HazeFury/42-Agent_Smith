@@ -406,6 +406,13 @@ class SandboxRunner:
                 raise RuntimeError(
                     f"Unexpected sandbox startup message: {ready_msg!r}"
                 )
+        except EOFError as exc:
+            self._terminate_worker()
+            raise RuntimeError(
+                "Sandbox worker stopped during startup, before running any "
+                "code. Check the limits of the config (max_memory_mb="
+                f"{self.config.max_memory_mb})."
+            ) from exc
         except Exception:
             self._terminate_worker()
             raise
