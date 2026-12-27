@@ -517,14 +517,25 @@ class TestTimeout:
         assert elapsed < 4
         assert after.stdout == "alive\n"
 
-    @todo("7.2")
     def test_partial_output_is_returned(self) -> None:
         """What was printed before the timeout helps the LLM."""
-        result = run(
-            "print('before')\nwhile True:\n    pass", make_config(seconds=1)
-        )
-        assert "before" in result.output
+        with SandboxRunner(make_config(seconds=1)) as sandbox:
+            result = sandbox.execute(
+                "keep = 1\nprint('before')\nwhile True:\n    pass"
+            )
+            after = sandbox.execute("print(keep)")
+        assert result.stdout == "before\n"
         assert "partial" in result.output
+        assert after.stdout == "1\n", "the variables must be kept"
+
+    def test_tool_time_does_not_count(self) -> None:
+        """The timer is paused during a tool, then starts again."""
+        tools = {"slow": lambda: time.sleep(1.5)}
+        with SandboxRunner(make_config(seconds=1), tools) as sandbox:
+            result = sandbox.execute("slow()\nprint('after')")
+            endless = sandbox.execute("slow()\nwhile True:\n    pass")
+        assert result.stdout == "after\n", result.error
+        assert "timeout" in (endless.error or "")
 
     def test_no_orphan_when_the_agent_is_killed(self, tmp_path: Path) -> None:
         """kill -9 on the agent must also stop the worker."""

@@ -873,7 +873,7 @@ uv run pytest tests/test_sandbox_security.py -k "orphan" -v
 # puis vérifier que le PID du worker a disparu en moins de 2 s
 ```
 
-### ⬜ 7.2 — Au timeout, rendre la sortie partielle
+### ✅ 7.2 — Au timeout, rendre la sortie partielle
 
 **Problème.** Le sujet exige un retour explicite quand « Execution hit the
 timeout and output is partial ». Aujourd'hui, au timeout, le worker est

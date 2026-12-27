@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
-from src.core.exceptions import FinalAnswerSignal
+from src.core.exceptions import ExecutionTimeoutSignal, FinalAnswerSignal
 from src.core.logger import get_logger
 from src.models.models_private import ExecutionResult, MCPServerSpec
 from src.models.models_public import SandboxConfig
@@ -48,6 +48,9 @@ DEFAULT_MAX_OUTPUT_CHARS = 4000
 # task budget, so it stays tight.
 WORKER_STARTUP_TIMEOUT_SECONDS = 5.0
 WORKER_TERMINATE_GRACE_SECONDS = 0.5
+# On a timeout the worker stops the code by itself and returns what was
+# printed. The parent waits this much longer before it kills the worker.
+TIMEOUT_GRACE_SECONDS = 1.0
 
 
 def _send_json(
@@ -92,8 +95,11 @@ def _make_tool_proxy(
                 f"JSON-serializable: {exc}"
             ) from exc
 
+        # The time spent in a tool does not count: pause the timer.
+        remaining, _ = signal.setitimer(signal.ITIMER_REAL, 0)
         conn.send_bytes(encoded)
         response = _recv_json(conn, max_bytes=None)
+        signal.setitimer(signal.ITIMER_REAL, remaining)
         if response.get("status") == "OK":
             return response.get("result")
         error_msg = response.get(
@@ -128,14 +134,22 @@ def _build_worker_globals(
     return worker_globals
 
 
+def _on_timer(signum: int, frame: Any) -> None:
+    """Stop the generated code: called by Python when the timer ends."""
+    raise ExecutionTimeoutSignal
+
+
 def _execute_code_in_worker(
     code: str,
     worker_globals: dict[str, Any],
+    timeout_seconds: float,
 ) -> dict[str, Any]:
     """Execute code snippet inside the worker process and return data.
 
     Captures stdout and stderr via StringIO, intercepts FinalAnswerSignal to
     detect task completion, and catches uncaught exceptions to format traces.
+    After timeout_seconds a timer raises an exception in the code, so that
+    what it already printed is returned.
     """
     stdout_buf = io.StringIO()
     stderr_buf = io.StringIO()
@@ -150,11 +164,21 @@ def _execute_code_in_worker(
         compiled_code = compile(code, "<sandbox>", "exec")
         with contextlib.redirect_stdout(stdout_buf):
             with contextlib.redirect_stderr(stderr_buf):
-                exec(compiled_code, worker_globals)
+                signal.setitimer(signal.ITIMER_REAL, timeout_seconds)
+                try:
+                    exec(compiled_code, worker_globals)
+                finally:
+                    signal.setitimer(signal.ITIMER_REAL, 0)
     except FinalAnswerSignal as sig:
         is_final_answer = True
         final_answer_value = sig.answer
         success = True
+    except ExecutionTimeoutSignal:
+        success = False
+        error_msg = (
+            f"Execution hit the sandbox timeout ({timeout_seconds}s) and was "
+            "stopped: its output is partial. The variables are kept."
+        )
     except SystemExit as exc:
         success = False
         error_msg = f"SystemExit: {exc.code}"
@@ -216,6 +240,8 @@ def _worker_entrypoint(
     # Validate sandbox configuration received as raw JSON
     config = SandboxConfig.model_validate_json(config_json)
     harden_worker(config)
+    signal.signal(signal.SIGALRM, _on_timer)
+    timeout_seconds = float(config.max_execution_time_seconds)
     worker_globals = _build_worker_globals(conn, tool_names, config)
 
     try:
@@ -239,7 +265,9 @@ def _worker_entrypoint(
             if cmd == "EXECUTE":
                 code = str(message.get("code", ""))
                 try:
-                    res = _execute_code_in_worker(code, worker_globals)
+                    res = _execute_code_in_worker(
+                        code, worker_globals, timeout_seconds
+                    )
                     _send_json(
                         conn,
                         {
@@ -592,7 +620,10 @@ class SandboxRunner:
         charged only while the generated code runs: time spent in a
         parent-side MCP tool is deliberately not subtracted from it, since
         a tool action happens outside the sandbox and is not subject to
-        the sandbox timeout.
+        the sandbox timeout. The worker normally stops the code by itself
+        at the ceiling; this clock is slightly longer, for the code that
+        cannot be interrupted (one long C operation) or that catches the
+        interruption.
 
         ``task_deadline`` is an instant, not a counter, so nothing can
         suspend it. It is the caller's own deadline, and it is what keeps
@@ -621,7 +652,9 @@ class SandboxRunner:
         max_execution_time_seconds = float(
             self.config.max_execution_time_seconds
         )
-        execution_time_remaining = max_execution_time_seconds
+        execution_time_remaining = (
+            max_execution_time_seconds + TIMEOUT_GRACE_SECONDS
+        )
         task_deadline = (
             time.monotonic() + remaining_task_seconds
             if remaining_task_seconds is not None
@@ -670,7 +703,8 @@ class SandboxRunner:
                     reason = (
                         f"Execution hit the sandbox timeout "
                         f"({max_execution_time_seconds}s) and was "
-                        "terminated."
+                        "terminated: its output is lost. The sandbox was "
+                        "restarted: its variables are lost."
                     )
                     # The task still has time, so another execute() is
                     # likely: a warm worker spares it the spawn. A startup

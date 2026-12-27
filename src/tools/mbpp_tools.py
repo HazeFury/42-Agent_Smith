@@ -101,7 +101,7 @@ def run_tests(
 
     Each step runs in the same sandbox worker, so the tests see the
     functions defined by ``code``. A timeout or too much memory stops the
-    run, because the sandbox restarts its worker and forgets those
+    run, because the sandbox may restart its worker and forget those
     functions.
 
     Args:
