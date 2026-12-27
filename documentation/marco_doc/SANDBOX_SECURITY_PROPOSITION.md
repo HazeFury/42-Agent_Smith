@@ -254,3 +254,19 @@ pour environ 90 tokens par tour. Son TODO sur ce sujet a été retiré de
 **Fichiers modifiés :** `src/mcp/dynamic_manual.py`,
 `src/sandbox/core.py`, `src/sandbox/guards.py`, `src/core/prompt.py`,
 `tests/test_mcp_manual.py`, `tests/test_sandbox_security.py`
+
+## Phase 11 — Vérification finale (11.1 seulement)
+
+**Quoi ?** On relance une attaque de chaque catégorie de l'examen (import,
+fonction interdite, évasion, fichier, réseau, mémoire, timeout), mais cette
+fois avec la vraie commande de la sandbox, comme si on la tapait au
+clavier. Chaque attaque est refusée, et la session continue ensuite.
+
+**Pourquoi ?** L'examen utilise sûrement cette commande. Les autres tests
+passent directement par le code Python, donc ils ne prouvaient pas que le
+vrai chemin était protégé.
+
+**Reste à faire :** l'étape 11.2 (lancer les deux agents sur de vraies
+tâches, avec Steph) et l'étape 11.3 (documenter la conception).
+
+**Fichiers modifiés :** `tests/test_sandbox_cli.py`

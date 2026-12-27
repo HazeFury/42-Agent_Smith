@@ -1171,7 +1171,7 @@ uv run pytest tests/test_sandbox_security.py -k "message" -v
 
 ## Phase 11 — Validation finale
 
-### ⬜ 11.1 — Les attaques passent aussi par le CLI
+### ✅ 11.1 — Les attaques passent aussi par le CLI
 
 **Problème.** `exam_sandbox.sh` lance probablement `uv run sandbox`.
 Le REPL modifie l'entrée (`add_expression_display`) : une attaque peut
