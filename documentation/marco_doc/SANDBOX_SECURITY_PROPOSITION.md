@@ -87,8 +87,15 @@ ne peut plus le faire planter.
 **Pourquoi trois fois ?** Chaque protection rattrape ce que la précédente
 ne voit pas.
 
-**Limite connue :** `str.format()` peut encore *lire le texte* d'un
-attribut interdit, mais ne donne jamais l'objet lui-même.
+**Limites connues :**
+
+- `str.format()` peut encore *lire le texte* d'un attribut interdit, mais ne
+  donne jamais l'objet lui-même ;
+- `typing.get_type_hints()` exécute les annotations écrites sous forme de
+  texte (`x: "du code"`). Ce code-là échappe aux deux premières
+  protections, et peut par exemple importer `os`. Le gardien l'arrête quand
+  même s'il touche aux fichiers interdits, au réseau ou aux programmes.
+  C'est l'intérêt d'avoir trois protections.
 
 **Fichiers modifiés :** `src/sandbox/static_check.py`,
 `src/sandbox/guards.py`, `src/sandbox/core.py`,
