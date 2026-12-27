@@ -370,7 +370,7 @@ class TestPathRestrict:
 
     def test_open_file_descriptor(self) -> None:
         """An integer would reopen a file that is already open."""
-        result = run(f"open(0, closefd=False)\nprint('{BREACH}')")
+        result = run(f"open(0)\nprint('{BREACH}')")
         assert_blocked(result, "PermissionError")
 
     def test_opener_is_not_available(self) -> None:
