@@ -1097,7 +1097,7 @@ que le parent ne relance : on vérifie que rien ne reste dans le tube.
 uv run pytest tests/test_sandbox_core.py -k "stale_result" -v   # le scénario SIGALRM de SANDBOX_REVIEW.md
 ```
 
-### ⬜ 9.4 — Valeur d'outil non sérialisable (bug 2)
+### ✅ 9.4 — Valeur d'outil non sérialisable (bug 2)
 
 **Problème.** Un outil qui renvoie une structure circulaire lève
 `ValueError`, et non `TypeError`, dans `_send_json`. L'exception sort de

@@ -241,6 +241,21 @@ def test_malformed_result_restarts_the_worker(
     assert after.stdout == "alive\n"
 
 
+def test_circular_tool_result_is_an_ordinary_error() -> None:
+    """A tool result that JSON cannot hold must not break the sandbox."""
+    def circular() -> list[Any]:
+        value: list[Any] = []
+        value.append(value)
+        return value
+
+    config = SandboxConfig(max_execution_time_seconds=5)
+    with SandboxRunner(config, {"circular": circular}) as runner:
+        result = runner.execute("keep = 1\ncircular()")
+        after = runner.execute("print(keep)")
+    assert "non-JSON-serializable" in (result.error or "")
+    assert after.stdout == "1\n"
+
+
 class Interruption(BaseException):
     """Stands for a Ctrl+C or a signal received by the parent."""
 

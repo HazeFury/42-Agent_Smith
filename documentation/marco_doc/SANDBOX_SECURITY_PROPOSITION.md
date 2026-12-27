@@ -209,3 +209,27 @@ pas rendu.
 `src/core/loop.py`, `src/tools/mbpp_tools.py`,
 `tests/test_sandbox_security.py`, `tests/test_sandbox_cli.py`,
 `tests/test_loop.py`, `tests/test_mbpp_tools.py`
+
+## Phase 9 — Les échanges entre le parent et le worker
+
+**Quoi ?** Quatre bugs corrigés dans leur façon de se parler :
+
+- **un très gros `print`** faisait redémarrer le worker, et le LLM perdait
+  ses variables. Le worker coupe maintenant le texte **avant** de
+  l'envoyer ;
+- **l'erreur disparaissait** quand elle arrivait après un long affichage.
+  On coupe maintenant l'affichage et l'erreur **séparément**, donc l'erreur
+  reste visible ;
+- **une réponse en retard** (après un Ctrl+C) pouvait être prise pour la
+  réponse suivante. On redémarre maintenant le worker dans ce cas ;
+- **un outil qui renvoie une valeur impossible à transmettre** bloquait
+  tout. C'est maintenant une erreur normale.
+
+**Pourquoi ?** Ce ne sont pas des trous de sécurité, mais une sandbox qui
+perd ses variables ou mélange ses réponses trompe le LLM.
+
+**🤝 À voir avec Steph :** la limite de 200 000 caractères pour SWE-bench
+n'a pas changé, mais elle s'applique maintenant à l'affichage et à l'erreur
+**séparément**.
+
+**Fichiers modifiés :** `src/sandbox/core.py`, `tests/test_sandbox_core.py`

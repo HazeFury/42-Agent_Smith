@@ -605,7 +605,8 @@ class SandboxRunner:
 
         try:
             _send_json(self._parent_conn, reply)
-        except TypeError as exc:
+        except (TypeError, ValueError, RecursionError) as exc:
+            # ValueError: the value contains itself.
             try:
                 _send_json(
                     self._parent_conn,
