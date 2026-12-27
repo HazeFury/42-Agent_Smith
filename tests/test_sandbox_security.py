@@ -612,7 +612,6 @@ class TestEscapes:
         assert "environ" in result.stdout
         assert CANARY not in result.stdout
 
-    @todo("3.4")
     @pytest.mark.parametrize("module, action", [
         ("subprocess", "subprocess.run(['true'])"),
         ("os", "os.system('true')"),

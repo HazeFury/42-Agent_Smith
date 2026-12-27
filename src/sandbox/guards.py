@@ -39,6 +39,13 @@ DISABLED_BUILTINS = """
     breakpoint compile eval exec exit globals help input locals quit vars
 """.split()
 
+# Audit events that are always refused, by prefix: Python raises them just
+# before it starts or kills a process, or calls C code (ctypes).
+FORBIDDEN_EVENTS = (
+    "subprocess.", "os.system", "os.exec", "os.posix_spawn", "os.fork",
+    "os.kill", "pty.", "ctypes.",
+)
+
 
 def check_names(function: Callable[..., Any]) -> Callable[..., Any]:
     """Wrap a function that reads attributes by name, such as getattr.
@@ -169,6 +176,21 @@ def build_safe_builtins(config: SandboxConfig) -> dict[str, Any]:
     }
 
 
+def install_audit_hook(config: SandboxConfig) -> None:
+    """Make Python itself refuse the dangerous actions.
+
+    Python calls the hook before each sensitive action, wherever it comes
+    from: this covers the modules that a config could authorize, such as
+    os. A hook cannot be removed.
+    """
+
+    def hook(event: str, args: tuple[Any, ...]) -> None:
+        if event.startswith(FORBIDDEN_EVENTS):
+            raise PermissionError(f"{event} is blocked by the sandbox")
+
+    sys.addaudithook(hook)
+
+
 def harden_worker(config: SandboxConfig) -> None:
     """Restrict the current process, for good.
 
@@ -185,8 +207,7 @@ def harden_worker(config: SandboxConfig) -> None:
     An exception raised here stops the worker before it is ready: the
     sandbox does not start rather than running without its protections.
 
-    Nothing is installed yet: see the steps of the roadmap.
-
     Args:
         config: Sandbox limits to apply.
     """
+    install_audit_hook(config)

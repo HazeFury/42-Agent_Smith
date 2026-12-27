@@ -514,7 +514,7 @@ jamais l'objet lui-même. Sans objet, pas d'appel possible.
 uv run pytest tests/test_sandbox_security.py -k "attrgetter or format_leak" -v
 ```
 
-### ⬜ 3.4 — Le hook d'audit, socle de la couche 3
+### ✅ 3.4 — Le hook d'audit, socle de la couche 3
 
 **Problème.** Une liste noire peut être incomplète. Il faut un filet que
 le code ne peut **ni retirer ni contourner** par le langage.
@@ -539,6 +539,12 @@ Les étapes 4.3 et 5.1 ajoutent les fichiers et le réseau. Le hook lève
 `PermissionError` avec un message clair. **Attention :** le worker
 lui-même appelle `compile` et `exec`. Ces deux événements restent donc
 permis : le LLM ne peut de toute façon plus y accéder (2.1).
+
+> **Ajusté à l'écriture.** Le hook ne refuse ni `object.__getattr__` ni
+> `sys._getframe` : le worker en a besoin pour afficher ses erreurs, et
+> `namedtuple` et `TypeVar` pour fonctionner. Les couches 1 et 2 ferment
+> déjà ces accès. Le hook se limite aux actions : processus, puis fichiers
+> (4.3) et réseau (5.1).
 
 **Vérification.**
 ```bash
