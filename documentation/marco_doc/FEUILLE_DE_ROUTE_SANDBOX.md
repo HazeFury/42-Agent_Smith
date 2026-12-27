@@ -489,7 +489,7 @@ nom est calculé.
 uv run pytest tests/test_sandbox_security.py -k "dynamic_getattr" -v
 ```
 
-### ⬜ 3.3 — Les gadgets des modules autorisés
+### ✅ 3.3 — Les gadgets des modules autorisés
 
 **Problème.** Certains modules de la liste du sujet lisent des attributs
 à partir d'une chaîne, sans passer par `getattr` :

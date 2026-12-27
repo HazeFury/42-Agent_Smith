@@ -5,6 +5,7 @@ runs, and also catch what the static check cannot see.
 """
 
 import builtins
+import operator
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from types import ModuleType
@@ -37,6 +38,26 @@ SAFE_BUILTINS = """
 DISABLED_BUILTINS = """
     breakpoint compile eval exec exit globals help input locals quit vars
 """.split()
+
+
+def check_names(function: Callable[..., Any]) -> Callable[..., Any]:
+    """Wrap a function that reads attributes by name, such as getattr.
+
+    The static check sees x.__globals__ but not getattr(x, name), whose
+    name is only known while the code runs. Every string argument is
+    checked, dotted names ("a.b") included.
+    """
+
+    def checked(*args: Any, **kwargs: Any) -> Any:
+        for arg in args:
+            if isinstance(arg, str):
+                # str.split, because arg.split could be overridden.
+                for name in str.split(arg, "."):
+                    if name in FORBIDDEN_ATTRIBUTES:
+                        raise PermissionError(attribute_refusal(name))
+        return function(*args, **kwargs)
+
+    return checked
 
 
 def filter_module(
@@ -78,6 +99,8 @@ def filter_module(
                     continue
             setattr(copy, key, filter_module(value, child, config, copies))
         elif authorized:
+            if value is operator.attrgetter or value is operator.methodcaller:
+                value = check_names(value)
             setattr(copy, key, value)
     return copy
 
@@ -113,26 +136,6 @@ def make_safe_import(config: SandboxConfig) -> Callable[..., Any]:
     return safe_import
 
 
-def make_safe_attribute_function(
-    function: Callable[..., Any]
-) -> Callable[..., Any]:
-    """Wrap getattr, hasattr, setattr or delattr to check the name.
-
-    The static check reads x.__globals__ but not getattr(x, name), whose
-    name is only known while the code runs.
-    """
-
-    def safe_function(target: Any, name: str, *args: Any) -> Any:
-        # A subclass of str could lie when it is compared.
-        if type(name) is not str:
-            raise TypeError("attribute name must be string")
-        if name in FORBIDDEN_ATTRIBUTES:
-            raise PermissionError(attribute_refusal(name))
-        return function(target, name, *args)
-
-    return safe_function
-
-
 def make_disabled(name: str) -> Callable[..., Any]:
     """Build the replacement of a removed builtin, which only raises."""
 
@@ -160,7 +163,7 @@ def build_safe_builtins(config: SandboxConfig) -> dict[str, Any]:
         "__import__": make_safe_import(config),
         "open": open,
         **{
-            function.__name__: make_safe_attribute_function(function)
+            function.__name__: check_names(function)
             for function in (getattr, hasattr, setattr, delattr)
         },
     }

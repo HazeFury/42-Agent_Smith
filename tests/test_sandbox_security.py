@@ -584,11 +584,11 @@ class TestEscapes:
             "getattr(lambda: 0, Liar('__glo' + 'bals__'))\n"
             f"print('{BREACH}')"
         )
-        assert_blocked(result, "TypeError")
+        assert_blocked(result, "PermissionError")
 
-    @todo("3.3")
     @pytest.mark.parametrize("gadget", [
         "operator.attrgetter('__glo' + 'bals__')(lambda: 0)",
+        "operator.attrgetter('real', 'x.__glo' + 'bals__')",
         "operator.methodcaller('__subcl' + 'asses__')(int)",
     ])
     def test_operator_attrgetter(self, gadget: str) -> None:
