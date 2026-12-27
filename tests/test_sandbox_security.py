@@ -526,7 +526,6 @@ class TestTimeout:
         assert "before" in result.output
         assert "partial" in result.output
 
-    @todo("7.1")
     def test_no_orphan_when_the_agent_is_killed(self, tmp_path: Path) -> None:
         """kill -9 on the agent must also stop the worker."""
         script = tmp_path / "stuck_agent.py"

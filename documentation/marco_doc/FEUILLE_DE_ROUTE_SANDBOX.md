@@ -838,7 +838,7 @@ echo '{"max_memory_mb": 0}' > /tmp/agent_bad.json && uv run sandbox /tmp/agent_b
 
 ## Phase 7 — Processus et timeout (`exam_sandbox` : *timeout*)
 
-### ⬜ 7.1 — Plus de worker orphelin
+### ✅ 7.1 — Plus de worker orphelin
 
 **Problème.** Mesuré : si l'agent est tué par `kill -9` pendant un
 `while True`, le worker **survit à 100 % de CPU**. Il n'est plus dans le
@@ -861,6 +861,10 @@ est utilisé **par le worker, avant** le hook qui l'interdit ensuite au
 LLM. **Point à vérifier :** `run_tests` (MBPP) crée sa sandbox depuis un
 thread du serveur FastMCP. La sandbox est créée et fermée dans le même
 appel, donc le thread ne meurt pas avant elle. Le test doit le confirmer.
+
+> **Ajusté à l'écriture.** `os.getppid()` n'est pas vérifié : si le parent
+> est déjà mort, son tube est fermé, et le worker s'arrête tout seul en
+> voulant écrire `READY`.
 
 **Vérification.**
 ```bash

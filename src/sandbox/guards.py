@@ -5,9 +5,11 @@ runs, and also catch what the static check cannot see.
 """
 
 import builtins
+import ctypes
 import operator
 import os
 import resource
+import signal
 import sys
 import sysconfig
 from collections.abc import Callable, Mapping, Sequence
@@ -57,6 +59,9 @@ CHANGE_EVENTS = {
     "os.truncate": 1, "os.chmod": 1, "os.chown": 1, "os.utime": 1,
     "os.rename": 2, "os.link": 2, "os.symlink": 2,
 }
+# From <linux/prctl.h>: "send me this signal when my parent dies".
+PR_SET_PDEATHSIG = 1
+
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC
 
 
@@ -261,6 +266,19 @@ def install_audit_hook(config: SandboxConfig) -> None:
     sys.addaudithook(hook)
 
 
+def die_with_parent() -> None:
+    """Ask Linux to kill the worker as soon as the agent dies.
+
+    Even "kill -9" on the agent then leaves nothing behind. Python has no
+    function for it, hence the direct call to the C function prctl().
+    Linux watches the thread that started the worker: that thread must
+    live as long as the sandbox.
+    """
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(PR_SET_PDEATHSIG, signal.SIGKILL) != 0:
+        raise OSError(ctypes.get_errno(), "prctl() failed")
+
+
 def limit_memory(config: SandboxConfig) -> None:
     """Make Linux refuse any memory above max_memory_mb.
 
@@ -280,8 +298,8 @@ def harden_worker(config: SandboxConfig) -> None:
     order matters, because each step takes away something that the
     previous ones need:
 
-    1. die with the parent process (step 7.1): needs ctypes, which the
-       audit hook forbids;
+    1. die with the parent process: needs ctypes, which the audit hook
+       forbids;
     2. memory limit;
     3. audit hook: last, since it cannot be removed and also applies to
        the code of the worker.
@@ -292,5 +310,6 @@ def harden_worker(config: SandboxConfig) -> None:
     Args:
         config: Sandbox limits to apply.
     """
+    die_with_parent()
     limit_memory(config)
     install_audit_hook(config)
