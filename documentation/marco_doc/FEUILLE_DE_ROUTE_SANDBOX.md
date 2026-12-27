@@ -742,7 +742,7 @@ uv run pytest tests/test_sandbox_security.py -k "TestNetworkBlock" -v
 # test clé : une config qui AUTORISE socket et urllib ne permet ni connect() ni urlopen()
 ```
 
-### ⬜ 5.2 — Le MCP en HTTP n'est pas touché
+### ✅ 5.2 — Le MCP en HTTP n'est pas touché
 
 **Problème.** Le client MCP fait du HTTP. Il ne doit pas être bloqué.
 
