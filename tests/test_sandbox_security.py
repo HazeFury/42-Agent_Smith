@@ -500,8 +500,10 @@ class TestTimeout:
 
     @pytest.mark.parametrize("code", [
         "while True:\n    pass",
-        # One long operation in C: no Python instruction ever runs.
         "x = 10 ** 10 ** 9",
+        # Endless loop in C: no Python instruction runs, so the worker
+        # cannot stop it by itself and the parent has to kill it.
+        "import itertools\nsum(itertools.repeat(1))",
         # Code that catches everything must not escape the timeout.
         "while True:\n    try:\n        while True:\n            pass\n"
         "    except BaseException:\n        pass",

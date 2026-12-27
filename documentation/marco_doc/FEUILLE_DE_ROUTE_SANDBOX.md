@@ -899,7 +899,7 @@ printf 'print("before")\nwhile True:\n    pass\n\n' | uv run sandbox sandbox_tem
 # attendu : "before" PUIS le message de timeout
 ```
 
-### ⬜ 7.3 — Le timeout tient face au code C et ne compte pas les outils
+### ✅ 7.3 — Le timeout tient face au code C et ne compte pas les outils
 
 **Problème.** Deux garanties existent déjà mais ne sont pas toutes
 testées : un calcul en C (`10**10**8`) qui garde le GIL est tué (seul le
@@ -911,6 +911,11 @@ reste hors timeout, y compris avec le minuteur doux de 7.2.
 **Choix.** Deux tests. Le second reprend `slow_tool(3)` avec
 `max_execution_time_seconds=1` (déjà dans
 `test_mcp_sandbox_integration.py`), qui doit rester vert **après** 7.2.
+
+> **Mesuré à l'écriture.** `10**10**9` est en fait interrompu par le
+> minuteur doux : Python y vérifie les signaux. Le test ajoute donc
+> `sum(itertools.repeat(1))`, une vraie boucle infinie en C, que seul le
+> kill du parent arrête.
 
 **Vérification.**
 ```bash

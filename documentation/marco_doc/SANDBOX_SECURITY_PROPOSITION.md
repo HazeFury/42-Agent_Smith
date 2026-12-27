@@ -158,3 +158,28 @@ quel état est le worker. Repartir de zéro est plus sûr.
 `src/models/models_public.py`, `src/tools/mbpp_tools.py`,
 `tests/test_sandbox_security.py`, `tests/test_mbpp_tools.py`,
 `tests/test_models.py`, `tests/test_sandbox_core.py`
+
+## Phase 7 — Le timeout et les processus
+
+**Quoi ?** Deux choses :
+
+- **Un timeout en deux temps.** À la fin du temps autorisé, un minuteur
+  arrête le code *de l'intérieur* : le LLM récupère ce qui a déjà été
+  affiché, et garde ses variables. Si le code résiste, le parent tue le
+  worker une seconde plus tard.
+- **Plus de worker oublié.** Si l'agent est tué brutalement, Linux tue
+  aussi le worker.
+
+Le temps passé dans un outil MCP ne compte pas : le minuteur est mis en
+pause pendant l'appel.
+
+**Pourquoi ?** Avant, un timeout effaçait tout, et le LLM ne savait pas où
+son code bloquait. Et un agent tué laissait derrière lui un worker qui
+tournait à 100 % du processeur, ce qui ralentissait les tâches suivantes.
+
+**À savoir :** la protection contre les workers oubliés utilise une
+fonction propre à Linux. La sandbox ne démarre donc que sous Linux.
+
+**Fichiers modifiés :** `src/sandbox/guards.py`, `src/sandbox/core.py`,
+`src/core/exceptions.py`, `src/tools/mbpp_tools.py`,
+`tests/test_sandbox_security.py`
