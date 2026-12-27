@@ -301,8 +301,21 @@ def run_entry(runner: SandboxRunner, source: str) -> None:
     Args:
         runner: The sandbox to run the entry in.
         source: The entry, as typed.
+
+    Raises:
+        SystemExit: If the entry raised it. Nothing catches it here: the
+            session ends with its exit code, as in the Python REPL.
+        KeyboardInterrupt: On Ctrl+C.
     """
-    result = runner.execute(add_expression_display(source))
+    try:
+        result = runner.execute(add_expression_display(source))
+    except KeyboardInterrupt as exc:
+        # With a message, it was raised by the entry itself: the session
+        # goes on. A real Ctrl+C has no message.
+        if not exc.args:
+            raise
+        print(f"KeyboardInterrupt: {exc}", flush=True)
+        return
     if result.stdout:
         sys.stdout.write(result.stdout)
         sys.stdout.flush()

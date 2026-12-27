@@ -970,7 +970,7 @@ changer.
 uv run pytest tests/test_sandbox_security.py -k "TestControlFlow and parent" -v
 ```
 
-### ⬜ 8.3 — Ce que font les appelants 🤝 Steph
+### ✅ 8.3 — Ce que font les appelants 🤝 Steph
 
 **Problème.** Trois appelants reçoivent maintenant ces exceptions :
 
@@ -991,6 +991,14 @@ uv run pytest tests/test_sandbox_security.py -k "TestControlFlow and parent" -v
 
 **Choix.** Les deux lignes en gras. Pour les agents, la décision revient à
 l'équipe : en parler avec Steph avant d'écrire.
+
+> **Ajusté à l'écriture (à valider avec Steph).** L'exception est traitée
+> dans `AgentLoop`, pas dans `main()`. Dans `main()`, il serait trop tard :
+> les métriques des étapes sont perdues et le conteneur est déjà supprimé,
+> donc le patch aussi. Dans la boucle, le run s'arrête, `solution.json` est
+> écrit avec l'erreur, et `with_container_patch` récupère le patch. Un vrai
+> `SIGTERM` (`ShutdownRequested`) traverse toujours la boucle. Les deux
+> `main()` n'ont pas changé.
 
 **Vérification.**
 ```bash

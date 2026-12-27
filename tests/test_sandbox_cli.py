@@ -153,6 +153,24 @@ def test_ctrl_c_while_typing_drops_the_entry(
     assert "KeyboardInterrupt" in captured.err
 
 
+def test_system_exit_ends_the_session(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as info:
+        run_cli(monkeypatch, capsys, "raise SystemExit(3)\nprint('no')\n")
+    assert info.value.code == 3
+    assert capsys.readouterr().out == ""
+
+
+def test_keyboard_interrupt_of_the_code_keeps_the_session(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    session = "x = 42\nraise KeyboardInterrupt\nx\n"
+    code, out, _ = run_cli(monkeypatch, capsys, session)
+    assert code == 0
+    assert out == "KeyboardInterrupt: raised by the sandboxed code\n42\n"
+
+
 def test_unreachable_mcp_server_fails_cleanly(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

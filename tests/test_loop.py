@@ -1,7 +1,10 @@
 """Tests for the agent loop, with a fake LLM and a fake sandbox."""
 
+import signal
 import time
 from typing import Any
+
+import pytest
 
 from src.core.exceptions import (
     AgentSmithException,
@@ -12,6 +15,7 @@ from src.core.exceptions import (
 from src.core.extraction import CodeExtractor
 from src.core.loop import AgentLoop, trim_history
 from src.core.prompt import PromptManager
+from src.core.shutdown import ShutdownRequested
 from src.models.models_private import (
     AgentLimits,
     ExecutionResult,
@@ -55,7 +59,9 @@ class FakeLLM:
 class FakeSandbox:
     """Return the scripted results in order and record the code."""
 
-    def __init__(self, results: list[ExecutionResult]) -> None:
+    def __init__(
+        self, results: list[ExecutionResult | BaseException]
+    ) -> None:
         self.results = list(results)
         self.executed: list[str] = []
         self.remaining_task_seconds: list[float | None] = []
@@ -65,7 +71,10 @@ class FakeSandbox:
     ) -> ExecutionResult:
         self.executed.append(code)
         self.remaining_task_seconds.append(remaining_task_seconds)
-        return self.results.pop(0)
+        result = self.results.pop(0)
+        if isinstance(result, BaseException):
+            raise result
+        return result
 
 
 def final(value: str) -> ExecutionResult:
@@ -459,3 +468,27 @@ def test_reminders_follow_the_observation_but_not_the_answer() -> None:
     assert steps[0].sandbox_output == "Observation:\none\n[1 print(1) one]"
     assert steps[1].sandbox_output.endswith("\n[2  ]")
     assert steps[2].sandbox_output == ""
+
+
+@pytest.mark.parametrize("exc", [SystemExit(0), KeyboardInterrupt()])
+def test_exit_in_the_generated_code_stops_the_loop(
+    exc: BaseException
+) -> None:
+    """The run ends properly: the solution and its metrics are returned."""
+    llm = FakeLLM([CODE, CODE])
+
+    output = run(llm, FakeSandbox([exc]))
+
+    assert output.success is False
+    assert type(exc).__name__ in (output.error or "")
+    assert output.iterations == 1
+    assert output.total_input_tokens == 10
+    assert output.steps[0].sandbox_input == "print(1)\n"
+
+
+def test_shutdown_signal_is_not_taken_for_the_generated_code() -> None:
+    """SIGTERM during an execution must still stop the whole agent."""
+    sandbox = FakeSandbox([ShutdownRequested(signal.SIGTERM)])
+
+    with pytest.raises(ShutdownRequested):
+        run(FakeLLM([CODE]), sandbox)

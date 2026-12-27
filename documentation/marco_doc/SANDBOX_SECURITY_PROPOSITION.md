@@ -183,3 +183,29 @@ fonction propre à Linux. La sandbox ne démarre donc que sous Linux.
 **Fichiers modifiés :** `src/sandbox/guards.py`, `src/sandbox/core.py`,
 `src/core/exceptions.py`, `src/tools/mbpp_tools.py`,
 `tests/test_sandbox_security.py`
+
+## Phase 8 — `SystemExit` et `KeyboardInterrupt`
+
+**Quoi ?** Ces deux exceptions veulent dire « on arrête tout ». Le sujet
+interdit de les avaler en silence. Quand le code du LLM en lève une, le
+worker prévient le parent, et `execute()` lève **la même** :
+
+- **dans un agent**, la boucle s'arrête proprement et `solution.json` est
+  quand même écrit, avec l'erreur et les métriques ;
+- **dans le REPL**, `SystemExit` ferme la session avec son code de sortie,
+  et `KeyboardInterrupt` revient au prompt ;
+- **dans `run_tests`**, c'est simplement un test raté.
+
+**Pourquoi ?** Avant, `SystemExit` devenait une erreur banale, et
+`KeyboardInterrupt` tuait le worker sans explication.
+
+**Limite connue :** ce que le code a affiché juste avant l'exception n'est
+pas rendu.
+
+**🤝 À voir avec Steph :** une petite modification dans `AgentLoop`
+(`src/core/loop.py`), donc dans les deux agents.
+
+**Fichiers modifiés :** `src/sandbox/core.py`, `src/sandbox/cli.py`,
+`src/core/loop.py`, `src/tools/mbpp_tools.py`,
+`tests/test_sandbox_security.py`, `tests/test_sandbox_cli.py`,
+`tests/test_loop.py`, `tests/test_mbpp_tools.py`
