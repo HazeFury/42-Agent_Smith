@@ -328,9 +328,8 @@ def workspace(tmp_path: Path) -> Path:
 class TestPathRestrict:
     """File access is limited to allowed_directories.
 
-    The secrets (environ, .env) have no protection of their own: they are
-    files outside the allowed directories, hence blocked by step 4.2 too.
-    Step 4.4 checks it.
+    The secrets (environ, .env) need no protection of their own: they are
+    files outside the allowed directories.
     """
 
     def test_allowed_directory_is_usable(self, workspace: Path) -> None:

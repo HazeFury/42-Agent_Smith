@@ -660,7 +660,7 @@ uv run pytest tests/test_sandbox_security.py -k "via_os or via_pathlib" -v
 # test clé : une config qui AUTORISE os et pathlib ne permet pas de lister / ni de lire /etc/passwd
 ```
 
-### ⬜ 4.4 — Les secrets : `.env`, `/proc/*/environ`
+### ✅ 4.4 — Les secrets : `.env`, `/proc/*/environ`
 
 **Problème.** Deux fuites mesurées : `/proc/<ppid>/environ` (environnement
 du parent, donc les clés d'API) est lisible, et `/proc/self/environ`
@@ -687,7 +687,7 @@ uv run pytest tests/test_sandbox_security.py -k "environ or dotenv" -v
 printf 'print(open("/proc/self/environ","rb").read()[:20])\n' | SECRET=x uv run sandbox sandbox_template.json
 ```
 
-### ⬜ 4.5 — Répertoire courant du worker *(facultatif)*
+### ✅ 4.5 — Répertoire courant du worker *(facultatif)*
 
 **Problème.** Le worker hérite du répertoire courant du parent (la racine
 du dépôt, mesuré). `open('notes.txt', 'w')` est donc refusé avec un
@@ -703,6 +703,9 @@ message qui parle du dépôt, ce qui est déroutant pour le LLM.
 
 **Choix.** Ne rien changer, sauf si les runs montrent qu'un LLM bute
 dessus. Dans ce cas, prendre l'option 2.
+
+> **Fait :** rien n'a été changé, comme prévu. Le message de refus donne la
+> liste des dossiers autorisés, ce qui suffit au LLM pour se corriger.
 
 **Vérification.** Relire les `sandbox_output` d'un run SWE-bench après la
 phase 4 : aucune erreur de chemin relatif.

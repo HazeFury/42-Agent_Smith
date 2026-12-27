@@ -94,3 +94,28 @@ attribut interdit, mais ne donne jamais l'objet lui-même.
 `src/sandbox/guards.py`, `src/sandbox/core.py`,
 `tests/test_static_check.py`, `tests/test_sandbox_security.py`,
 `tests/test_sandbox_core.py`
+
+## Phase 4 — Les fichiers
+
+**Quoi ?** Le LLM ne peut ouvrir que les fichiers des dossiers autorisés
+par la config (`/testbed` et `/tmp/agent` par défaut). On vérifie le **vrai
+chemin** du fichier : `..` et les liens symboliques sont suivis avant de
+décider. Il y a deux contrôles :
+
+- la fonction `open()` donnée au LLM est **notre** version, qui vérifie le
+  chemin ;
+- le **gardien** de la phase 3 vérifie aussi les autres façons de toucher
+  un fichier (`os.listdir`, `pathlib`, renommer, supprimer…).
+
+**Pourquoi ?** Sans cela, le LLM pourrait lire le fichier `.env` ou les
+variables d'environnement de l'agent, où se trouvent les **clés d'API**.
+
+**Une exception :** les dossiers où Python est installé restent lisibles
+(mais pas modifiables), sinon plus aucun `import` ne marcherait.
+
+**Limite connue :** si `os` est autorisé par la config, le LLM peut savoir
+qu'un fichier **existe**, mais pas le lire.
+
+**Fichiers modifiés :** `src/models/models_public.py`,
+`src/sandbox/guards.py`, `tests/test_models.py`,
+`tests/test_sandbox_security.py`
