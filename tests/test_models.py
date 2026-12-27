@@ -66,6 +66,17 @@ class TestSandboxConfigImportAuthorization:
         assert not config.is_import_authorized("collections_extended")
         assert not config.is_import_authorized("collections_utils")
 
+    @pytest.mark.parametrize("name", [
+        "mat", "mathematics", "os.math", "",
+        ".", ".*", "*", "json.decoder", "Math", " math",
+    ])
+    def test_is_import_authorized_edge_cases(self, name: str) -> None:
+        """Names close to an authorized one must still be rejected."""
+        config = SandboxConfig(
+            authorized_imports=["math", "math.*", "collections.*", "json"]
+        )
+        assert not config.is_import_authorized(name)
+
     def test_mixed_rules_allowlist(self) -> None:
         """Ensure mixed exact and wildcard rules work simultaneously."""
         config = SandboxConfig(

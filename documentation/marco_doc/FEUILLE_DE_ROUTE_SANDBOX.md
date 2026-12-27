@@ -334,7 +334,7 @@ printf 'import typing\nprint(typing.sys)\nimport random\nprint(random._os)\nprin
 # attendu : AttributeError, AttributeError, 1
 ```
 
-### ⬜ 1.3 — Cas limites de `is_import_authorized`
+### ✅ 1.3 — Cas limites de `is_import_authorized`
 
 **Problème.** La règle `x.*` a des pièges : `collections.*` doit
 autoriser `collections` **et** `collections.abc`, mais pas
