@@ -24,6 +24,8 @@ import traceback
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from pydantic import ValidationError
+
 from src.core.exceptions import FinalAnswerSignal
 from src.core.logger import get_logger
 from src.models.models_private import ExecutionResult, MCPServerSpec
@@ -693,7 +695,7 @@ class SandboxRunner:
                     "execution (e.g. fatal signal or memory exhaustion).",
                     execution_time_ms=elapsed_ms,
                 )
-            except (OSError, json.JSONDecodeError, ValueError) as exc:
+            except (OSError, ValueError, RecursionError) as exc:
                 self._terminate_worker()
                 self._start_worker()
                 elapsed_ms = (time.monotonic() - exec_start) * 1000.0
@@ -725,8 +727,12 @@ class SandboxRunner:
                         err, execution_time_ms=elapsed_ms
                     )
 
-                data = message.get("data")
-                if not isinstance(data, dict):
+                # The worker ran untrusted code: its answer is validated.
+                try:
+                    result = ExecutionResult.model_validate(
+                        message.get("data")
+                    )
+                except ValidationError:
                     self._terminate_worker()
                     self._start_worker()
                     elapsed_ms = (time.monotonic() - exec_start) * 1000.0
@@ -735,23 +741,10 @@ class SandboxRunner:
                         execution_time_ms=elapsed_ms,
                     )
 
-                raw_output = str(data.get("output", ""))
-                truncated_output, was_truncated = self._truncate_output(
-                    raw_output, self.max_output_chars
+                result.output, result.truncated = self._truncate_output(
+                    result.output, self.max_output_chars
                 )
-                return ExecutionResult(
-                    stdout=str(data.get("stdout", "")),
-                    stderr=str(data.get("stderr", "")),
-                    output=truncated_output,
-                    success=bool(data.get("success", True)),
-                    is_final_answer=bool(data.get("is_final_answer", False)),
-                    final_answer_value=data.get("final_answer_value"),
-                    truncated=was_truncated,
-                    execution_time_ms=float(
-                        data.get("execution_time_ms", 0.0)
-                    ),
-                    error=data.get("error"),
-                )
+                return result
 
             self._terminate_worker()
             self._start_worker()

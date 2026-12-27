@@ -65,3 +65,32 @@ ouverte. L'oubli ne crée pas de trou.
 
 **Fichiers modifiés :** `src/sandbox/guards.py`,
 `tests/test_sandbox_security.py`, `tests/test_mbpp_tools.py`
+
+## Phase 3 — Les chemins détournés
+
+**Quoi ?** En Python, on peut partir de n'importe quel objet et remonter
+jusqu'aux entrailles du langage : `f.__globals__` donne par exemple toutes
+les variables d'un module. Un attaquant s'en sert pour retrouver ce qu'on a
+retiré. On ferme ces chemins à trois endroits :
+
+- **le parent lit le code avant de le lancer** et refuse ces attributs. Le
+  code refusé n'a rien exécuté du tout ;
+- **`getattr` est surveillé**, car il permet de cacher le nom interdit
+  (`"__glo" + "bals__"`) ;
+- **un « gardien » est installé dans Python** (le hook d'audit). Python le
+  prévient avant chaque action sensible, et il peut dire non. On ne peut
+  plus l'enlever. Il interdit ici de lancer des programmes.
+
+Le parent vérifie aussi la forme des réponses du worker : un faux message
+ne peut plus le faire planter.
+
+**Pourquoi trois fois ?** Chaque protection rattrape ce que la précédente
+ne voit pas.
+
+**Limite connue :** `str.format()` peut encore *lire le texte* d'un
+attribut interdit, mais ne donne jamais l'objet lui-même.
+
+**Fichiers modifiés :** `src/sandbox/static_check.py`,
+`src/sandbox/guards.py`, `src/sandbox/core.py`,
+`tests/test_static_check.py`, `tests/test_sandbox_security.py`,
+`tests/test_sandbox_core.py`

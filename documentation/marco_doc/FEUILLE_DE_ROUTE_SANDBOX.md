@@ -552,7 +552,7 @@ uv run pytest tests/test_sandbox_security.py -k "audit" -v
 # test clé : une config qui AUTORISE subprocess ne permet quand même pas de lancer `id`
 ```
 
-### ⬜ 3.5 — Ne plus faire confiance aux messages du worker
+### ✅ 3.5 — Ne plus faire confiance aux messages du worker
 
 **Problème.** `SANDBOX_REVIEW.md` (bug 5) : la connexion IPC est
 atteignable par `proxy.__closure__`, ce qui permet d'écrire un faux

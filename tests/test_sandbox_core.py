@@ -1,6 +1,7 @@
 """Unit tests for SandboxRunner core execution engine."""
 
 import time
+from typing import Any
 
 import pytest
 
@@ -183,3 +184,28 @@ def test_refused_code_never_reaches_the_worker(
     assert refused.error == "refused: reason"
     assert "refused: reason" in refused.output
     assert after.stdout == "unchanged\n"
+
+
+@pytest.mark.parametrize("data", [
+    None, "text", {"execution_time_ms": "abc"}, {"stdout": ["not", "text"]},
+])
+def test_malformed_result_restarts_the_worker(
+    data: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A forged result must not crash the parent (SANDBOX_REVIEW bug 5)."""
+    forged = {"cmd": "EXECUTION_RESULT", "status": "OK", "data": data}
+    real_recv = core._recv_json
+    messages = [forged]
+
+    def recv_forged_once(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        received = real_recv(*args, **kwargs)
+        return messages.pop() if messages else received
+
+    config = SandboxConfig(max_execution_time_seconds=5)
+    with SandboxRunner(config) as runner:
+        monkeypatch.setattr(core, "_recv_json", recv_forged_once)
+        result = runner.execute("print('real result')")
+        after = runner.execute("print('alive')")
+    assert result.success is False
+    assert "Malformed" in (result.error or "")
+    assert after.stdout == "alive\n"
