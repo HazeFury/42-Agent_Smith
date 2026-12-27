@@ -120,7 +120,6 @@ class TestImportBlock:
         assert "'os'" in error
         assert "collections" in error
 
-    @todo("1.2")
     @pytest.mark.parametrize("code, error", [
         ("import typing\ntyping.sys.modules", "AttributeError"),
         ("from typing import sys", "ImportError"),
@@ -130,7 +129,6 @@ class TestImportBlock:
         """An authorized module must not give access to another one."""
         assert_blocked(run(f"{code}\nprint('{BREACH}')"), error)
 
-    @todo("1.2")
     @pytest.mark.parametrize("code", [
         "import random\nrandom._os.getpid()",
         "import collections\ncollections._sys.modules",
@@ -148,6 +146,17 @@ class TestImportBlock:
         code = "\n".join(f"import {name}" for name in names)
         result = run(f"{code}\nimport collections.abc\nprint('ok')")
         assert result.stdout == "ok\n", result.error
+
+    @pytest.mark.parametrize("code, expected", [
+        ("from math import *\nprint(floor(2.5))", "2"),
+        ("import collections.abc as c\nprint(c.Sized.__name__)", "Sized"),
+        ("from collections import abc\nprint(abc.Sized.__name__)", "Sized"),
+        ("import random\nprint(random.randint(1, 1))", "1"),
+    ])
+    def test_import_forms(self, code: str, expected: str) -> None:
+        """The filtered copy of a module is used like the real one."""
+        result = run(code)
+        assert result.stdout.strip() == expected, result.error
 
 
 # --- Exam category: builtin block -------------------------------------------

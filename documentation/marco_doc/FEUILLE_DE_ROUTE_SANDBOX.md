@@ -305,7 +305,7 @@ printf 'import os\nimport math\nprint(math.pi)\nimport collections.abc\nfrom os 
 # attendu : ImportError pour os et os.path, 3.14159…, rien pour collections.abc
 ```
 
-### ⬜ 1.2 — Filtrer ce qu'un module autorisé laisse voir
+### ✅ 1.2 — Filtrer ce qu'un module autorisé laisse voir
 
 **Problème.** Un module autorisé donne accès à des modules interdits par
 ses attributs : `import typing; typing.sys.modules['os']`, ou

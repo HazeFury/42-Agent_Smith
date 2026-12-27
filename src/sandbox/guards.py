@@ -5,7 +5,9 @@ runs, and also catch what the static check cannot see.
 """
 
 import builtins
+import sys
 from collections.abc import Callable, Mapping, Sequence
+from types import ModuleType
 from typing import Any
 
 from src.models.models_public import SandboxConfig
@@ -14,6 +16,49 @@ from src.sandbox.static_check import import_refusal
 # datetime.strptime() imports this module from its C code, which calls the
 # __import__ of the sandbox namespace as if the LLM had written the import.
 INTERNAL_IMPORTS = {"_strptime"}
+
+
+def filter_module(
+    module: ModuleType,
+    name: str,
+    config: SandboxConfig,
+    copies: dict[str, ModuleType],
+) -> ModuleType:
+    """Copy a module without what it lets see of the forbidden ones.
+
+    Many modules hold others in their attributes: typing.sys and
+    random._os would give access to sys and os without any import. The
+    copy has no private name and no module that is not authorized. Its
+    functions are the original ones, so they work as usual.
+
+    Args:
+        module: The real module.
+        name: Its dotted name, as written in an import.
+        config: Sandbox limits, for the authorized imports.
+        copies: Copies already made, because modules can hold each other.
+    """
+    if name in copies:
+        return copies[name]
+    copy = copies[name] = ModuleType(name, module.__doc__)
+    authorized = (
+        config.is_import_authorized(name) or name in INTERNAL_IMPORTS
+    )
+    for key, value in vars(module).items():
+        if key.startswith("_"):
+            continue
+        if isinstance(value, ModuleType):
+            # A real submodule (collections.abc) is copied in turn, and
+            # stays empty if it is not authorized. Any other module is
+            # known by its own name: typing.sys is sys.
+            child = f"{name}.{key}"
+            if sys.modules.get(child) is not value:
+                child = value.__name__
+                if not config.is_import_authorized(child):
+                    continue
+            setattr(copy, key, filter_module(value, child, config, copies))
+        elif authorized:
+            setattr(copy, key, value)
+    return copy
 
 
 def make_safe_import(config: SandboxConfig) -> Callable[..., Any]:
@@ -38,7 +83,11 @@ def make_safe_import(config: SandboxConfig) -> Callable[..., Any]:
             config.is_import_authorized(name) or name in INTERNAL_IMPORTS
         ):
             raise ImportError(import_refusal(name, config))
-        return builtins.__import__(name, None, None, fromlist or ())
+        module = builtins.__import__(name, None, None, fromlist or ())
+        # "import a.b" returns a, but "from a.b import c" returns a.b.
+        if not fromlist:
+            name = name.partition(".")[0]
+        return filter_module(module, name, config, {})
 
     return safe_import
 
