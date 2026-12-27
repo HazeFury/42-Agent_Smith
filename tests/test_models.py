@@ -18,12 +18,28 @@ from src.models import (
 )
 
 
+class TestSandboxConfigDefaults:
+    """Test suite for the default values of SandboxConfig."""
+
+    def test_defaults_match_the_template_file(self) -> None:
+        """Both hold the values of the subject and must stay identical."""
+        template = Path(__file__).parent.parent / "sandbox_template.json"
+        assert SandboxConfig() == SandboxConfig.model_validate_json(
+            template.read_text(encoding="utf-8")
+        )
+
+    def test_default_lists_are_not_shared(self) -> None:
+        """Changing one config must not change the next ones."""
+        SandboxConfig().authorized_imports.append("os")
+        assert not SandboxConfig().is_import_authorized("os")
+
+
 class TestSandboxConfigImportAuthorization:
     """Test suite for SandboxConfig.is_import_authorized."""
 
     def test_empty_allowlist_rejects_all(self) -> None:
         """Ensure an empty allowlist denies any import attempt."""
-        config = SandboxConfig()
+        config = SandboxConfig(authorized_imports=[])
         assert not config.is_import_authorized("math")
         assert not config.is_import_authorized("os")
         assert not config.is_import_authorized("sys")

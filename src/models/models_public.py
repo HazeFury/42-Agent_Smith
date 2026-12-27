@@ -134,14 +134,26 @@ class SandboxConfig(BaseModel):
     """Configuration for the secure code execution sandbox.
 
     Uses an allowlist approach: only authorized_imports are permitted.
+    The default values are the ones given by the subject (V.2), and
+    sandbox_template.json holds the same ones.
     """
 
     authorized_imports: List[str] = Field(
-        default_factory=list,
+        default_factory=lambda: [
+            "math", "math.*",
+            "collections", "collections.*",
+            "itertools", "re", "json",
+            "typing", "typing.*",
+            "functools", "operator",
+            "heapq", "bisect", "copy",
+            "string", "random",
+            "datetime", "datetime.*",
+            "array", "cmath",
+        ],
         description="List of allowed import names (e.g., ['math', 'json'])",
     )
     allowed_directories: List[str] = Field(
-        default_factory=list,
+        default_factory=lambda: ["/testbed", "/tmp/agent"],
         description="List of filesystem paths sandbox can access",
     )
     max_execution_time_seconds: int = Field(
