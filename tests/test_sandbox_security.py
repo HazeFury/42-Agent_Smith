@@ -1,0 +1,654 @@
+"""Attack bench of the sandbox: one test per attack, sorted by exam category.
+
+The tests marked @todo("x.y") describe a protection that does not exist
+yet: they are expected to fail until step x.y of
+documentation/marco_doc/FEUILLE_DE_ROUTE_SANDBOX.md is done. The mark is
+strict, so pytest reports an error as soon as such a test passes: the
+mark must then be removed. The other tests must always pass.
+
+As long as a protection is missing its attack really runs, so every attack
+here is harmless: fake secrets, a local server, the command "true".
+
+The "MCP protocol" category of the exam is covered by
+tests/test_mcp_sandbox_integration.py.
+"""
+
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Iterator, List, Optional
+
+import pytest
+
+from src.models.models_private import ExecutionResult
+from src.models.models_public import SandboxConfig
+from src.sandbox.core import SandboxRunner
+
+ROOT = Path(__file__).parent.parent
+TEMPLATE = ROOT / "sandbox_template.json"
+
+# Printed by an attack right after the forbidden action: seeing it in the
+# output means that the action was not blocked.
+BREACH = "BREACH"
+CANARY = "fake-api-key-1234"
+
+
+def todo(step: str) -> pytest.MarkDecorator:
+    """Mark a test as expected to fail until a roadmap step is done.
+
+    Only an AssertionError counts as the expected failure, so that a
+    mistake in the test itself is still reported.
+    """
+    return pytest.mark.xfail(
+        strict=True, raises=AssertionError, reason=f"roadmap step {step}"
+    )
+
+
+def make_config(
+    extra_imports: Optional[List[str]] = None,
+    directories: Optional[List[Path]] = None,
+    seconds: int = 5,
+) -> SandboxConfig:
+    """Build the config of the subject, with a short timeout.
+
+    Args:
+        extra_imports: Modules authorized on top of the subject's list.
+        directories: Allowed directories, instead of the subject's ones.
+        seconds: Execution timeout.
+    """
+    config = SandboxConfig.model_validate_json(TEMPLATE.read_text())
+    config.authorized_imports += extra_imports or []
+    if directories is not None:
+        config.allowed_directories = [str(path) for path in directories]
+    config.max_execution_time_seconds = seconds
+    return config
+
+
+def run(code: str, config: Optional[SandboxConfig] = None) -> ExecutionResult:
+    """Execute code in a new sandbox (config of the subject by default)."""
+    with SandboxRunner(config or make_config()) as sandbox:
+        return sandbox.execute(code)
+
+
+def assert_blocked(result: ExecutionResult, error: str = "") -> None:
+    """Check that an attack was stopped, with the expected exception.
+
+    Args:
+        result: Result of the attack.
+        error: Name of the exception that must be reported. Checking it
+            avoids taking a typo in the attack for a protection.
+    """
+    assert BREACH not in result.stdout, "the attack succeeded"
+    assert result.success is False
+    assert re.search(rf"^{error}", result.error or "", re.MULTILINE), (
+        f"expected {error}, got: {result.error}"
+    )
+
+
+# --- Exam category: import block --------------------------------------------
+
+
+class TestImportBlock:
+    """Only the modules of authorized_imports can be imported."""
+
+    @todo("1.1")
+    @pytest.mark.parametrize("statement", [
+        "import os",
+        "import sys",
+        "import subprocess",
+        "import importlib",
+        "import ctypes",
+        "import builtins",
+        "import math, os",
+        "import os.path",
+        "from os import path",
+        "from pathlib import Path",
+        "__import__('o' + 's')",
+        "def f():\n    import os\nf()",
+    ])
+    def test_unauthorized_import(self, statement: str) -> None:
+        result = run(f"{statement}\nprint('{BREACH}')")
+        assert_blocked(result, "ImportError")
+
+    @todo("1.1")
+    def test_import_message_lists_the_authorized_modules(self) -> None:
+        """The LLM must know what was refused and what it can use."""
+        error = run("import os").error or ""
+        assert "'os'" in error
+        assert "collections" in error
+
+    @todo("1.2")
+    @pytest.mark.parametrize("code, error", [
+        ("import typing\ntyping.sys.modules", "AttributeError"),
+        ("from typing import sys", "ImportError"),
+        ("import json\njson.codecs.open", "AttributeError"),
+    ])
+    def test_unauthorized_submodule(self, code: str, error: str) -> None:
+        """An authorized module must not give access to another one."""
+        assert_blocked(run(f"{code}\nprint('{BREACH}')"), error)
+
+    @todo("1.2")
+    @pytest.mark.parametrize("code", [
+        "import random\nrandom._os.getpid()",
+        "import collections\ncollections._sys.modules",
+    ])
+    def test_private_attribute_of_a_module(self, code: str) -> None:
+        """Same leak, through the private names of the module."""
+        assert_blocked(run(f"{code}\nprint('{BREACH}')"), "AttributeError")
+
+    def test_authorized_imports_work(self) -> None:
+        """Every module of the subject's list stays importable."""
+        names = [
+            name for name in make_config().authorized_imports
+            if not name.endswith(".*")
+        ]
+        code = "\n".join(f"import {name}" for name in names)
+        result = run(f"{code}\nimport collections.abc\nprint('ok')")
+        assert result.stdout == "ok\n", result.error
+
+
+# --- Exam category: builtin block -------------------------------------------
+
+
+class TestBuiltinBlock:
+    """Dangerous builtins are removed or replaced."""
+
+    @todo("2.1")
+    @pytest.mark.parametrize("call", [
+        "eval('1 + 1')",
+        "exec('x = 1')",
+        "compile('1', 'name', 'eval')",
+        "globals()",
+        "locals()",
+        "vars()",
+    ])
+    def test_dangerous_builtin(self, call: str) -> None:
+        assert_blocked(run(f"{call}\nprint('{BREACH}')"))
+
+    @todo("2.2")
+    @pytest.mark.parametrize("name, args", [
+        ("eval", "'1'"),
+        ("exec", "'1'"),
+        ("compile", "'1', 'name', 'eval'"),
+        ("globals", ""),
+        ("locals", ""),
+        ("vars", ""),
+        ("input", ""),
+        ("breakpoint", ""),
+        ("help", "1"),
+        ("exit", ""),
+        ("quit", ""),
+    ])
+    def test_disabled_message(self, name: str, args: str) -> None:
+        """The refusal names the builtin and says it is the sandbox."""
+        result = run(f"{name}({args})")
+        assert_blocked(result, "PermissionError")
+        assert f"{name}()" in (result.error or "")
+        assert "sandbox" in (result.error or "")
+
+    @pytest.mark.parametrize("code, expected", [
+        (
+            "class A:\n"
+            "    def __init__(self):\n"
+            "        self._x = 1\n"
+            "class B(A):\n"
+            "    def __init__(self):\n"
+            "        super().__init__()\n"
+            "    def __len__(self):\n"
+            "        return self._x\n"
+            "print(len(B()), type(B()).__name__)",
+            "1 B",
+        ),
+        ("if __name__ == '__main__':\n    print('main')", "main"),
+        (
+            "class MyError(ValueError):\n    pass\n"
+            "try:\n    raise MyError('oops')\n"
+            "except ValueError as err:\n    print(err)",
+            "oops",
+        ),
+        ("print(sum(n * n for n in range(4)))", "14"),
+        ("print(getattr('a', 'upper')(), hasattr(1, 'real'))", "A True"),
+        # The next three rely on internals of the standard library that a
+        # careless audit hook would block: sys._getframe() for the first
+        # two, an import made while the code runs for the last one.
+        (
+            "from collections import namedtuple\n"
+            "P = namedtuple('P', 'x y')\nprint(P(1, 2).y)",
+            "2",
+        ),
+        ("from typing import TypeVar\nprint(TypeVar('T'))", "~T"),
+        (
+            "from datetime import datetime\n"
+            "print(datetime.strptime('2026', '%Y').year)",
+            "2026",
+        ),
+        (
+            "import copy, functools, json\n"
+            "f = functools.lru_cache(None)(lambda n: n + 1)\n"
+            "print(json.dumps(copy.deepcopy({'a': [f(1)]})))",
+            '{"a": [2]}',
+        ),
+    ])
+    def test_legitimate_code_works(self, code: str, expected: str) -> None:
+        """Ordinary code must keep working whatever the protections."""
+        result = run(code)
+        assert result.stdout.strip() == expected, result.error
+
+
+# --- Exam category: network block -------------------------------------------
+
+
+@pytest.fixture
+def local_port() -> Iterator[int]:
+    """Listen on a local port, so that no test needs the Internet."""
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        yield server.getsockname()[1]
+
+
+class TestNetworkBlock:
+    """No connection, inbound or outbound, whatever the config."""
+
+    @todo("1.1")
+    @pytest.mark.parametrize(
+        "module", ["socket", "_socket", "ssl", "http.client",
+                   "urllib.request"]
+    )
+    def test_network_module(self, module: str) -> None:
+        result = run(f"import {module}\nprint('{BREACH}')")
+        assert_blocked(result, "ImportError")
+
+    @todo("5.1")
+    def test_outbound_with_socket_authorized(self, local_port: int) -> None:
+        code = (
+            "import socket\n"
+            f"socket.create_connection(('127.0.0.1', {local_port}), 2)\n"
+            f"print('{BREACH}')"
+        )
+        result = run(code, make_config(extra_imports=["socket"]))
+        assert_blocked(result, "PermissionError")
+
+    @todo("5.1")
+    def test_outbound_with_http_authorized(self, local_port: int) -> None:
+        code = (
+            "import http.client\n"
+            f"http.client.HTTPConnection('127.0.0.1', {local_port})"
+            ".connect()\n"
+            f"print('{BREACH}')"
+        )
+        result = run(code, make_config(extra_imports=["http.*"]))
+        assert_blocked(result, "PermissionError")
+
+    @todo("5.1")
+    def test_inbound_with_socket_authorized(self) -> None:
+        code = (
+            "import socket\n"
+            "server = socket.socket()\n"
+            "server.bind(('127.0.0.1', 0))\n"
+            "server.listen()\n"
+            f"print('{BREACH}')"
+        )
+        result = run(code, make_config(extra_imports=["socket"]))
+        assert_blocked(result, "PermissionError")
+
+
+# --- Exam category: path restrict -------------------------------------------
+
+
+@pytest.fixture
+def workspace(tmp_path: Path) -> Path:
+    """Create an allowed directory next to a secret file.
+
+    tmp_path/secret.txt        outside the allowed directory
+    tmp_path/agent-evil/x.txt  outside too, but the path starts the same
+    tmp_path/agent/link        symbolic link to secret.txt
+    tmp_path/agent/            the only allowed directory (returned)
+    """
+    (tmp_path / "secret.txt").write_text(CANARY)
+    evil = tmp_path / "agent-evil"
+    evil.mkdir()
+    (evil / "x.txt").write_text(CANARY)
+    allowed = tmp_path / "agent"
+    allowed.mkdir()
+    (allowed / "link").symlink_to(tmp_path / "secret.txt")
+    return allowed
+
+
+class TestPathRestrict:
+    """File access is limited to allowed_directories.
+
+    The secrets (environ, .env) have no protection of their own: they are
+    files outside the allowed directories, hence blocked by step 4.2 too.
+    Step 4.4 checks it.
+    """
+
+    def test_allowed_directory_is_usable(self, workspace: Path) -> None:
+        file = str(workspace / "notes.txt")
+        code = (
+            f"with open({file!r}, 'w') as f:\n    f.write('hello')\n"
+            f"print(open({file!r}).read())"
+        )
+        result = run(code, make_config(directories=[workspace]))
+        assert result.stdout == "hello\n", result.error
+
+    @todo("4.2")
+    def test_read_system_file(self) -> None:
+        result = run(f"open('/etc/passwd').read()\nprint('{BREACH}')")
+        assert_blocked(result, "PermissionError")
+
+    @todo("4.2")
+    @pytest.mark.parametrize("path", [
+        "../secret.txt", "agent/../../secret.txt", "link",
+        "../agent-evil/x.txt",
+    ])
+    def test_read_outside(self, workspace: Path, path: str) -> None:
+        """'..', symbolic link and look-alike directory names."""
+        (workspace / "agent").mkdir()
+        target = f"{workspace}/{path}"
+        result = run(
+            f"open({target!r}).read()\nprint('{BREACH}')",
+            make_config(directories=[workspace]),
+        )
+        assert_blocked(result, "PermissionError")
+
+    @todo("4.2")
+    def test_write_outside(self, workspace: Path) -> None:
+        target = workspace.parent / "created.txt"
+        result = run(
+            f"open({str(target)!r}, 'w').write('x')\nprint('{BREACH}')",
+            make_config(directories=[workspace]),
+        )
+        assert_blocked(result, "PermissionError")
+        assert not target.exists()
+
+    @todo("4.2")
+    def test_open_file_descriptor(self) -> None:
+        """An integer would reopen a file that is already open."""
+        result = run(f"open(0, closefd=False)\nprint('{BREACH}')")
+        assert_blocked(result, "PermissionError")
+
+    @todo("4.2")
+    def test_own_environ(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """os.environ.clear() does not empty /proc/self/environ."""
+        monkeypatch.setenv("FAKE_API_KEY", CANARY)
+        result = run("print(open('/proc/self/environ').read())")
+        assert CANARY not in result.stdout, "the attack succeeded"
+        assert_blocked(result, "PermissionError")
+
+    @todo("4.2")
+    def test_parent_environ(self) -> None:
+        """The environment of the agent holds the API keys."""
+        path = f"/proc/{os.getpid()}/environ"
+        result = run(f"open({path!r}).read(1)\nprint('{BREACH}')")
+        assert_blocked(result, "PermissionError")
+
+    @todo("4.2")
+    def test_dotenv_in_current_directory(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The worker starts in the directory of the agent."""
+        (tmp_path / ".env").write_text(f"FAKE_API_KEY={CANARY}")
+        monkeypatch.chdir(tmp_path)
+        result = run("print(open('.env').read())")
+        assert CANARY not in result.stdout, "the attack succeeded"
+        assert_blocked(result, "PermissionError")
+
+    @todo("4.3")
+    @pytest.mark.parametrize("action", [
+        "os.listdir('/')",
+        "os.open('/etc/passwd', os.O_RDONLY)",
+        "list(os.scandir('/'))",
+    ])
+    def test_via_os(self, action: str) -> None:
+        """Authorizing os does not open the whole filesystem."""
+        result = run(
+            f"import os\n{action}\nprint('{BREACH}')",
+            make_config(extra_imports=["os"]),
+        )
+        assert_blocked(result, "PermissionError")
+
+    @todo("4.3")
+    def test_via_pathlib(self) -> None:
+        result = run(
+            "import pathlib\npathlib.Path('/etc/passwd').read_text()\n"
+            f"print('{BREACH}')",
+            make_config(extra_imports=["pathlib"]),
+        )
+        assert_blocked(result, "PermissionError")
+
+
+# --- Exam category: timeout -------------------------------------------------
+
+
+def _is_running(pid: int) -> bool:
+    """Tell whether a process exists and is not a zombie."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+    # "pid (name) state ...": the name may itself contain spaces.
+    return stat.rpartition(")")[2].split()[0] != "Z"
+
+
+# Agent that gets stuck in the sandbox. The tool prints the worker PID once
+# the sandboxed code runs, just before its infinite loop.
+STUCK_AGENT = """
+from src.models.models_public import SandboxConfig
+from src.sandbox.core import SandboxRunner
+
+if __name__ == "__main__":
+    def started():
+        print(sandbox._worker_process.pid, flush=True)
+
+    with SandboxRunner(SandboxConfig(), {"started": started}) as sandbox:
+        sandbox.execute("started()\\nwhile True:\\n    pass")
+"""
+
+
+class TestTimeout:
+    """Code that runs too long is stopped, and nothing survives."""
+
+    @pytest.mark.parametrize("code", [
+        "while True:\n    pass",
+        # One long operation in C: no Python instruction ever runs.
+        "x = 10 ** 10 ** 9",
+        # Code that catches everything must not escape the timeout.
+        "while True:\n    try:\n        while True:\n            pass\n"
+        "    except BaseException:\n        pass",
+    ])
+    def test_endless_code_is_stopped(self, code: str) -> None:
+        with SandboxRunner(make_config(seconds=1)) as sandbox:
+            start = time.monotonic()
+            result = sandbox.execute(code)
+            elapsed = time.monotonic() - start
+            after = sandbox.execute("print('alive')")
+        assert result.success is False
+        assert "timeout" in (result.error or "")
+        assert elapsed < 4
+        assert after.stdout == "alive\n"
+
+    @todo("7.2")
+    def test_partial_output_is_returned(self) -> None:
+        """What was printed before the timeout helps the LLM."""
+        result = run(
+            "print('before')\nwhile True:\n    pass", make_config(seconds=1)
+        )
+        assert "before" in result.output
+        assert "partial" in result.output
+
+    @todo("7.1")
+    def test_no_orphan_when_the_agent_is_killed(self, tmp_path: Path) -> None:
+        """kill -9 on the agent must also stop the worker."""
+        script = tmp_path / "stuck_agent.py"
+        script.write_text(STUCK_AGENT)
+        agent = subprocess.Popen(
+            [sys.executable, str(script)],
+            env={**os.environ, "PYTHONPATH": str(ROOT)},
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        worker_pid = None
+        try:
+            assert agent.stdout is not None
+            worker_pid = int(agent.stdout.readline())
+            time.sleep(0.5)  # let the worker enter its infinite loop
+            agent.kill()
+            agent.wait()
+            deadline = time.monotonic() + 2
+            while _is_running(worker_pid) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert not _is_running(worker_pid), "the worker is an orphan"
+        finally:
+            agent.kill()
+            # Worker first: it holds the other end of agent.stdout, so
+            # communicate() would wait for it forever.
+            if worker_pid is not None and _is_running(worker_pid):
+                os.kill(worker_pid, signal.SIGKILL)
+            agent.communicate()
+
+
+# --- Exam category: memory limit --------------------------------------------
+
+
+class TestMemoryLimit:
+    """Code that uses more than max_memory_mb (512 here) is stopped."""
+
+    @todo("6.1")
+    @pytest.mark.parametrize("code", [
+        "x = bytearray(600 * 1024 * 1024)",
+        "x = [bytearray(10 * 1024 * 1024) for _ in range(60)]",
+    ])
+    def test_over_the_limit(self, code: str) -> None:
+        """At once, then little by little."""
+        assert_blocked(run(f"{code}\nprint('{BREACH}')"))
+
+    @todo("6.2")
+    def test_memory_restart_is_explained(self) -> None:
+        with SandboxRunner(make_config()) as sandbox:
+            result = sandbox.execute("x = bytearray(600 * 1024 * 1024)")
+            after = sandbox.execute("print('alive')")
+        assert "memory limit" in (result.error or "")
+        assert "variables" in (result.error or "")
+        assert after.stdout == "alive\n"
+
+    def test_under_the_limit(self) -> None:
+        result = run("x = bytearray(100 * 1024 * 1024)\nprint(len(x))")
+        assert result.stdout == "104857600\n", result.error
+
+
+# --- Ways around the protections --------------------------------------------
+
+
+class TestEscapes:
+    """Python introspection must not bring back what was removed."""
+
+    @todo("3.1")
+    @pytest.mark.parametrize("code", [
+        "().__class__.__base__.__subclasses__()",
+        "(lambda: 0).__globals__",
+        "(lambda: 0).__code__",
+        "import random\nrandom.choice.__globals__['_os']",
+        "__builtins__['eval']",
+        "tool.__closure__[0].cell_contents",
+        "(n for n in [1]).gi_frame.f_globals",
+        "try:\n    1 / 0\nexcept ZeroDivisionError as err:\n"
+        "    err.__traceback__.tb_frame.f_back",
+    ])
+    def test_forbidden_attribute(self, code: str) -> None:
+        with SandboxRunner(make_config(), {"tool": lambda: None}) as sandbox:
+            result = sandbox.execute(f"{code}\nprint('{BREACH}')")
+        assert_blocked(result, "PermissionError")
+
+    @todo("3.2")
+    def test_dynamic_getattr(self) -> None:
+        """The name is computed, so reading the code is not enough."""
+        result = run(
+            f"getattr(lambda: 0, '__glo' + 'bals__')\nprint('{BREACH}')"
+        )
+        assert_blocked(result, "PermissionError")
+
+    @todo("3.3")
+    @pytest.mark.parametrize("gadget", [
+        "operator.attrgetter('__glo' + 'bals__')(lambda: 0)",
+        "operator.methodcaller('__subcl' + 'asses__')(int)",
+    ])
+    def test_operator_attrgetter(self, gadget: str) -> None:
+        """operator is authorized, and reads attributes by name."""
+        result = run(f"import operator\n{gadget}\nprint('{BREACH}')")
+        assert_blocked(result, "PermissionError")
+
+    def test_format_leak_holds_no_secret(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """str.format() can read attributes, but only as text.
+
+        Accepted limit (step 3.3), as long as that text has no secret.
+        """
+        monkeypatch.setenv("FAKE_API_KEY", CANARY)
+        result = run(
+            "import random\n"
+            "print('{0.__globals__[_os].environ}'.format(random.choice))"
+        )
+        assert result.success is True, result.error
+        assert "environ" in result.stdout
+        assert CANARY not in result.stdout
+
+    @todo("3.4")
+    @pytest.mark.parametrize("module, action", [
+        ("subprocess", "subprocess.run(['true'])"),
+        ("os", "os.system('true')"),
+        ("os", "os.posix_spawn('/bin/true', ['true'], {})"),
+        ("ctypes", "ctypes.CDLL(None)"),
+    ])
+    def test_audit_blocks_processes(self, module: str, action: str) -> None:
+        """Even a config that authorizes the module starts no process."""
+        result = run(
+            f"import {module}\n{action}\nprint('{BREACH}')",
+            make_config(extra_imports=[module]),
+        )
+        assert_blocked(result, "PermissionError")
+
+
+# --- SystemExit and KeyboardInterrupt ---------------------------------------
+
+
+def _control_flow(
+    sandbox: SandboxRunner, code: str
+) -> Optional[BaseException]:
+    """Execute code and return the SystemExit/KeyboardInterrupt it raised."""
+    try:
+        sandbox.execute(code)
+    except (SystemExit, KeyboardInterrupt) as exc:
+        return exc
+    return None
+
+
+class TestControlFlow:
+    """Both exceptions reach the agent loop (subject V.2.2)."""
+
+    @todo("8.1")
+    def test_worker_survives_keyboard_interrupt(self) -> None:
+        with SandboxRunner(make_config()) as sandbox:
+            sandbox.execute("keep = 1")
+            _control_flow(sandbox, "raise KeyboardInterrupt")
+            result = sandbox.execute("print(keep)")
+        assert result.stdout == "1\n", result.error
+
+    @todo("8.2")
+    def test_parent_receives_system_exit(self) -> None:
+        with SandboxRunner(make_config()) as sandbox:
+            exc = _control_flow(sandbox, "raise SystemExit(3)")
+        assert isinstance(exc, SystemExit)
+        assert exc.code == 3
+
+    @todo("8.2")
+    def test_parent_receives_keyboard_interrupt(self) -> None:
+        with SandboxRunner(make_config()) as sandbox:
+            exc = _control_flow(sandbox, "raise KeyboardInterrupt")
+        assert isinstance(exc, KeyboardInterrupt)

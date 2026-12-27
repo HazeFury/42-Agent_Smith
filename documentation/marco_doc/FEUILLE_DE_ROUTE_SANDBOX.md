@@ -85,10 +85,13 @@ D'autres mesures utiles pour les choix :
 - **Mémoire du worker au repos :** 44 Mo virtuels (`VmSize`), 30 Mo
   résidents, **un seul thread**.
 - **Code réellement écrit par les LLM** (686 étapes SWE-bench dans
-  `benchmark_artifacts/`) : aucun `import`, `open`, `eval`, `exec`,
-  `getattr`, `globals` ni `vars` exécuté. Les imports et les dunders
-  trouvés sont dans des chaînes passées à `edit_file` : une analyse par
-  l'AST ne les verra pas, contrairement à une recherche de texte.
+  `benchmark_artifacts/`, analysées avec `ast` ; 40 ne se parsent pas et
+  ne sont pas comptées) : **3 imports**, tous de la bibliothèque à
+  corriger (`xarray`, `sympy`, `sympy.physics.vector`), et aucun appel à
+  `open`, `eval`, `exec`, `compile`, `getattr`, `globals` ou `vars`. Les
+  autres imports et les dunders trouvés sont dans des chaînes passées à
+  `edit_file` : une analyse par l'AST ne les verra pas, contrairement à
+  une recherche de texte.
 - **MBPP :** depuis l'étape MCP, le prompt n'utilise plus `exec(solution)`.
   Le code est testé par l'outil `run_tests`, qui crée **sa propre**
   `SandboxRunner` dans le serveur MCP (`src/tools/mbpp_tools.py`).
@@ -119,7 +122,8 @@ serveur MCP sur l'hôte, outils qui atteignent le conteneur par
 | Les outils MCP | serveur `mcp_tools_swebench.py` | **hors sandbox, par conception** : « MCP tool actions happen outside the sandbox » (p. 16). Aucun verrou de ce document ne s'applique à eux. |
 
 **Bonne nouvelle :** le code SWE-bench que les LLM écrivent dans la sandbox
-n'appelle que des outils. Les verrous ne devraient presque rien changer pour
+n'appelle presque que des outils (3 imports sur 686 étapes, voir
+section 2). Les verrous ne devraient presque rien changer pour
 elle. La phase 11 le vérifie sur une vraie tâche.
 
 ---
