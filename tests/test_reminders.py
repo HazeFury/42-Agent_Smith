@@ -77,6 +77,26 @@ def test_a_run_without_edit_is_told_to_make_one() -> None:
     assert "Nothing is edited" not in reminders.note(12, EDIT, EDITED)
 
 
+def test_an_edit_that_was_not_printed_counts() -> None:
+    """Seen on scikit-learn-13439: the fix was made, then never submitted."""
+    reminders = SWEBenchReminders(30, edit_reminder_step=1)
+
+    note = reminders.note(1, 'edit_file("/testbed/a.py", "x", "y")', "")
+
+    assert "Your edit was made" in note
+    assert "has not been run" in note
+    assert "Nothing is edited" not in reminders.note(2, "print(2)", "2")
+
+
+def test_a_refused_edit_that_was_not_printed_does_not_count() -> None:
+    reminders = SWEBenchReminders(30, edit_reminder_step=1)
+
+    note = reminders.note(1, 'edit_file("/a.py", "x", "y")', "[error]\nno")
+
+    assert "Your edit was made" not in note
+    assert "Nothing is edited" in note
+
+
 def test_tests_are_asked_for_after_each_edit() -> None:
     reminders = SWEBenchReminders(30)
 

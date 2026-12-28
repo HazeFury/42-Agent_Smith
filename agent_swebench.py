@@ -151,7 +151,11 @@ scripts in /tmp, never in /testbed.
 - Do not look for the solution online or in the git history.
 - You have 30 replies and 10000 output tokens in total: be brief, and never \
 rewrite a whole file. Old outputs are removed from the conversation, so note \
-the useful paths and line numbers in your Thought.'''
+the useful paths and line numbers in your Thought.
+
+Only your first code block is executed. To quote code in your Thought, write \
+it between single backticks, never in a block: the only block of your reply \
+is the code to execute.'''
 
 
 def build_task_prompt(task: SWEBenchTaskInput) -> str:

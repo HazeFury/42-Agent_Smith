@@ -15,6 +15,8 @@ DEFAULT_EDIT_REMINDER_STEP = 6
 SUBMIT_REMINDER_REPLIES = 5
 # First line printed by edit_file on success.
 EDITED = re.compile(r"^Edited \S+", re.MULTILINE)
+# Put before the traceback of a code that raised.
+ERROR = "[error]"
 TESTBED_PREFIX = "/testbed/"
 READ_PARAMETERS = ("filepath", "start_line", "end_line")
 READ_DEFAULTS: dict[str, Any] = {"start_line": 1, "end_line": 200}
@@ -98,7 +100,15 @@ class SWEBenchReminders:
                 key: first for key, first in self._codes.items()
                 if not find_reads(key)
             }
-        if is_edit and EDITED.search(output):
+        # A refused edit raises. Without an error the edit was made, even
+        # if the LLM forgot to print the result of edit_file: telling it
+        # that nothing is edited would send it round in circles.
+        printed = EDITED.search(output) is not None
+        if is_edit and (printed or ERROR not in output):
+            if not printed:
+                parts.append(
+                    "Your edit was made, although nothing printed it."
+                )
             self.edited = True
             # The prompt asks for the tests right after the edit.
             self.tested = runs_tests
@@ -126,7 +136,7 @@ class SWEBenchReminders:
                 f"You already ran this exact code at reply {first}, with "
                 f"nothing changed since: do something else."
             )
-        if "[error]" in output:
+        if ERROR in output:
             return ""
         reads = find_reads(code)
         seen: set[int] = set()

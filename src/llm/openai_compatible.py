@@ -58,13 +58,12 @@ from src.models.models_private import LLMResponse
 # cannot cap a single call the same way.
 DEFAULT_CALL_TIMEOUT_SECONDS = 60.0
 SERVER_ERRORS = [500, 502, 503, 504]
-# Every provider refuses a key with one of these. A provider that also
-# hides a refusal behind a generic 400 (Gemini does) is not detected
-# here on purpose: a 400 is usually a malformed request, and dropping
-# every key on one bad payload would be worse than the miss. Such a key
-# is reported by the rotation as a plain error, and is best caught by
-# checking the keys before a run.
+# Every provider refuses a key with one of these.
 AUTH_ERRORS = [401, 403]
+# Gemini refuses a key with a generic 400 instead. A 400 is usually a
+# malformed request, and dropping every key on one bad payload would lose
+# the run: only a 400 that names the key counts as a refusal.
+KEY_REFUSAL_TEXT = "api key"
 
 
 class OpenAICompatibleClient:
@@ -187,7 +186,10 @@ class OpenAICompatibleClient:
                 f"{response.text}"
             )
 
-        if response.status_code in AUTH_ERRORS:
+        if response.status_code in AUTH_ERRORS or (
+            response.status_code == 400
+            and KEY_REFUSAL_TEXT in response.text.lower()
+        ):
             raise LLMAuthError(
                 f"API key refused by {self.base_url} "
                 f"(HTTP {response.status_code}): {response.text}"

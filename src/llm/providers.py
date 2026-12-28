@@ -79,27 +79,20 @@ PROVIDERS_AND_MODELS_MBPP = [
 # one, caps at 8 000 tokens/min, so a single task exceeds what it will
 # serve in its whole window (documentation/steph_doc/
 # LLM_RANKING_CLAUDE_RESPONSE.md).
-# Measured on 2026-12-23 on the 6 tasks of the exam pool, two runs each
-# with the same agent (benchmark_artifacts/ of commit 38c1992):
-#   gemini-3.5-flash-lite  12/12 passed,  6.6 iterations on average
-#   laguna-xs-2.1          11/12 passed,  7.4
-#   nemotron-3-ultra       12/12 passed, 12.3
-# Laguna comes before nemotron for its iterations: one task apart is too
-# little to rank them on success. gemini-3.1-flash-lite passed 1 task out
-# of 2 with an earlier agent. Left out: gemini-3-flash-preview (1 out of
-# 2) and gemini-4-hydrogen (0 out of 2), which can burn the 10 000 output
-# tokens of a task, and gemini-3.5 to 3.8-flash, which answered 503.
+# Measured on 2026-12-28 on the 6 tasks of the exam pool, two runs each
+# (BENCHMARK_REPORT.md):
+#   gemini-3.1-flash-lite   12/12 passed,  5.2 iterations on average
+#   nemotron-3.5-lightning  11/12 passed,  7.0
+#   gemini-3.5-flash-lite   11/12 passed,  4.8
+# Gemini 3.1 comes first for its success rate. Nemotron comes second to
+# keep the run alive when the whole of Google is down.
 PROVIDERS_AND_MODELS_SWEBENCH = [
-    ProviderAndModel(PROVIDER_URL_DEFAULT, "gemini-3.5-flash-lite"),
-    ProviderAndModel(
-        "https://integrate.api.nvidia.com/v1",
-        "poolside/laguna-xs-2.1",
-    ),
-    ProviderAndModel(
-        "https://integrate.api.nvidia.com/v1",
-        "nvidia/nemotron-3-ultra-550b-a55b",
-    ),
     ProviderAndModel(PROVIDER_URL_DEFAULT, "gemini-3.1-flash-lite"),
+    ProviderAndModel(
+        "https://integrate.api.nvidia.com/v1",
+        "nvidia/nemotron-3.5-lightning-30b-a3b",
+    ),
+    ProviderAndModel(PROVIDER_URL_DEFAULT, "gemini-3.5-flash-lite"),
 ]
 
 

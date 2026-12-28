@@ -110,6 +110,15 @@ def test_http_status_selects_the_exception(
     assert type(info.value) is expected
 
 
+@pytest.mark.parametrize(
+    "text", ["Please pass a valid API key", "API key not valid."]
+)
+def test_a_400_about_the_key_is_a_refused_key(text: str) -> None:
+    """Gemini's way to refuse a key: the next provider must be tried."""
+    with pytest.raises(LLMAuthError):
+        generate_with(lambda request: httpx.Response(400, text=text))
+
+
 def test_404_names_the_provider_the_model_was_asked_of() -> None:
     """The provider's own 404 never says which host refused it."""
     with pytest.raises(AgentSmithException) as info:
