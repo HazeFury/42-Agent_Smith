@@ -150,6 +150,7 @@ already in place: it is then counted in both columns.
 | `gemini-3.5-flash-lite` | 11/14 | 0 | 8.2 | 35,937 | 862 | 18.0 |
 | `gemini-3.1-flash-lite` | 13/14 | 0 | 8.3 | 40,414 | 1,341 | 50.5 |
 | `gemini-3-flash-preview` | 5/14 | 10 | 6.0 | 25,379 | 4,282 | 39.8 |
+| `laguna-xs-2.1` | 12/14 | 0 | 9.6 | 34,538 | 636 | 247.9 |
 <!-- /table:summary -->
 
 ### 2.2 Results by model and task
@@ -178,6 +179,13 @@ already in place: it is then counted in both columns.
 | `gemini-3-flash-preview` | `sympy__sympy-14711` | Quota / Quota | 6 / – | 22,356 / – | 3,309 / – | 37.9 / – |
 | `gemini-3-flash-preview` | `pydata__xarray-4629` | Pass / Quota | 7 / 1 | 39,188 / 2,203 | 3,099 / 716 | 42.8 / 20.4 |
 | `gemini-3-flash-preview` | `pytest-dev__pytest-10051` | Quota / Quota | – / – | – / – | – / – | – / – |
+| `laguna-xs-2.1` | `sympy__sympy-13480` | Pass / Pass | 4 / 4 | 8,259 / 8,251 | 261 / 262 | 136.1 / 112.3 |
+| `laguna-xs-2.1` | `django__django-11066` | Pass / Pass | 5 / 4 | 15,519 / 12,885 | 358 / 296 | 117.5 / 116.4 |
+| `laguna-xs-2.1` | `scikit-learn__scikit-learn-13439` | Pass / Pass | 10 / 8 | 31,788 / 31,673 | 836 / 695 | 368.7 / 231.3 |
+| `laguna-xs-2.1` | `sympy__sympy-18189` | Pass / Pass | 5 / 6 | 14,031 / 18,162 | 377 / 457 | 171.0 / 193.2 |
+| `laguna-xs-2.1` | `sympy__sympy-14711` | Pass / Pass | 9 / 9 | 19,716 / 20,273 | 609 / 681 | 148.2 / 222.8 |
+| `laguna-xs-2.1` | `pydata__xarray-4629` | Pass / Pass | 5 / 5 | 16,625 / 13,934 | 482 / 174 | 162.5 / 73.1 |
+| `laguna-xs-2.1` | `pytest-dev__pytest-10051` | **Fail** / **Fail** | 30 / 30 | 137,582 / 134,831 | 1,621 / 1,801 | 718.8 / 699.2 |
 <!-- /table:detail -->
 
 ### 2.3 Backing data
@@ -191,6 +199,7 @@ Each series is a directory of `evaluations/swebench/`, with one
 | `gemini-3.5-flash-lite` | Google | `2026-12-28_09-48-53` | `2026-12-28_09-53-21` |
 | `gemini-3.1-flash-lite` | Google | `2026-12-28_10-08-17` | `2026-12-28_10-15-28` |
 | `gemini-3-flash-preview` | Google | `2026-12-28_10-25-55` | `2026-12-28_10-32-18` |
+| `laguna-xs-2.1` | NVIDIA | `2026-12-28_10-08-32` | `2026-12-28_10-41-49` |
 <!-- /table:backing -->
 
 ## 3. Provider reliability
@@ -209,6 +218,7 @@ Each series is a directory of `evaluations/swebench/`, with one
 | `gemini-3.5-flash-lite` | Google | 119 | 1.32 | 6.9 | 4 | 96.6% | 0/14 |
 | `gemini-3.1-flash-lite` | Google | 123 | 1.79 | 13.9 | 7 | 94.3% | 0/14 |
 | `gemini-3-flash-preview` | Google | 92 | 4.75 | 18.4 | 48 | 47.8% | 10/14 |
+| `laguna-xs-2.1` | NVIDIA | 134 | 25.23 | 70.8 | 0 | 100.0% | 0/14 |
 <!-- /table:reliability -->
 
 **Observations**
@@ -220,6 +230,9 @@ Each series is a directory of `evaluations/swebench/`, with one
 - **Timeouts cost more time than thinking.** With `gemini-3.1-flash-lite`, four
   tasks took about 100 s instead of 10 to 25 s, because one request got no answer
   before our 90 s limit. The retry succeeded each time, so no task was lost.
+- **Available does not mean fast.** NVIDIA answered every request of
+  `laguna-xs-2.1`, but took 25 s on average and up to 71 s. A task that uses its
+  30 iterations then takes about 12 of the 15 minutes allowed.
 
 ## 4. Intermediary metrics
 
@@ -248,6 +261,7 @@ it submits, so its best possible gap is 1.
 | `gemini-3.5-flash-lite` | 1.7 | 4.2 | 3.5 | 1.5 | 11/14 |
 | `gemini-3.1-flash-lite` | 1.0 | 3.0 | 4.3 | 1.9 | 12/14 |
 | `gemini-3-flash-preview` | 1.8 | 3.6 | 4.4 | 1.2 | 5/14 |
+| `laguna-xs-2.1` | 1.7 | 4.5 | 4.1 | 2.1 | 12/14 |
 <!-- /table:steps -->
 
 ### 4.3 Details
@@ -276,6 +290,13 @@ it submits, so its best possible gap is 1.
 | `gemini-3-flash-preview` | `sympy__sympy-14711` | – / – | – / – | – / – | – / – | – / – |
 | `gemini-3-flash-preview` | `pydata__xarray-4629` | 3 / – | 5 / – | 5 / – | 7 / – | 2 / – |
 | `gemini-3-flash-preview` | `pytest-dev__pytest-10051` | – / – | – / – | – / – | – / – | – / – |
+| `laguna-xs-2.1` | `sympy__sympy-13480` | 1 / 1 | 2 / 2 | 2 / 2 | 4 / 4 | 2 / 2 |
+| `laguna-xs-2.1` | `django__django-11066` | 2 / 1 | 3 / 2 | 3 / 2 | 5 / 4 | 2 / 2 |
+| `laguna-xs-2.1` | `scikit-learn__scikit-learn-13439` | 2 / 2 | 6 / 5 | 7 / 5 | 10 / 8 | 3 / 3 |
+| `laguna-xs-2.1` | `sympy__sympy-18189` | 2 / 2 | 3 / 4 | 3 / 4 | 5 / 6 | 2 / 2 |
+| `laguna-xs-2.1` | `sympy__sympy-14711` | 2 / 1 | 7 / 7 | 7 / 7 | 9 / 9 | 2 / 2 |
+| `laguna-xs-2.1` | `pydata__xarray-4629` | 2 / 2 | 3 / 4 | 3 / 4 | 5 / 5 | 2 / 1 |
+| `laguna-xs-2.1` | `pytest-dev__pytest-10051` | 2 / 2 | 7 / 8 | – / – | – / – | – / – |
 <!-- /table:steps-detail -->
 
 ### 4.4 Observations
@@ -295,3 +316,8 @@ it submits, so its best possible gap is 1.
   Gemini 3.1 Flash-Lite fixed the bug but submitted a sentence in one series and
   an empty text in the other, instead of a patch. Our agent then reads the patch
   from the container, and both runs passed.
+- **Reading more does not replace a new idea.** On `pytest-10051`, Laguna made
+  the same incomplete fix in both series, at steps 7 and 8, and saw two tests
+  fail. It then spent all its remaining steps reading and searching the code,
+  without a second edit or test, although our reminders told it that it was
+  reading the same lines again.

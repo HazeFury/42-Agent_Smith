@@ -1,0 +1,8 @@
+task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
+django__django-11066,PASSED,PASSED,VALID,4,116.4,12885,296,poolside/laguna-xs-2.1,,
+pydata__xarray-4629,PASSED,PASSED,VALID,5,73.1,13934,174,poolside/laguna-xs-2.1,,
+scikit-learn__scikit-learn-13439,PASSED,PASSED,VALID,8,231.3,31673,695,poolside/laguna-xs-2.1,,
+sympy__sympy-13480,PASSED,PASSED,VALID,4,112.3,8251,262,poolside/laguna-xs-2.1,,
+sympy__sympy-18189,PASSED,PASSED,VALID,6,193.2,18162,457,poolside/laguna-xs-2.1,,
+sympy__sympy-14711,PASSED,PASSED,VALID,9,222.8,20273,681,poolside/laguna-xs-2.1,,
+pytest-dev__pytest-10051,FAILED,FAILED,VALID,30,699.2,134831,1801,poolside/laguna-xs-2.1,MaxIterationsReachedError,[MaxIterationsReachedError] Reached the maximum of 30 iterations without a final answer.
