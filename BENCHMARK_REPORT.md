@@ -365,7 +365,7 @@ The subject calls a gap of zero ideal. Our agent reads the test results before
 it submits, so its best useful gap is 1. A gap of 0 means that the model
 submitted in the same reply, before it could see the test results.
 
-"–" means that the event never happened in the run. Averages ignore these runs.
+"–" means that the event never happened, or that the final patch is empty. Averages ignore these runs.
 
 ### 4.2 Averages by model
 
@@ -507,14 +507,15 @@ submitted in the same reply, before it could see the test results.
 
 ### 5.1 Method
 
-Each variant changes one thing in the agent and keeps everything else: same model
-(`gemini-3.5-flash-lite`), same 7 tasks, 2 series. The reference is the two series
-of section 2. The directory of each variant contains a `change.diff` with the
+Each variant changes one thing in the agent and keeps everything else: same
+model (`gemini-3.5-flash-lite`), same 7 tasks, 2 series. The reference is the two
+series of section 2. The directory of each variant contains a `change.diff` with the
 exact change.
 
 | Variant | Change | Series |
 |---|---|---|
 | Without hints | The `hints_text` of the task is not given to the model | `2026-12-28_12-22-26`, `2026-12-28_12-27-44` |
+| Without reminders | The agent no longer adds a note after each observation: steps used, "nothing is edited yet", "submit now" | `2026-12-28_12-41-34`, `2026-12-28_12-47-25` |
 
 ### 5.2 Results
 
@@ -525,6 +526,8 @@ exact change.
 | Reference | 3 tasks without hints | 4/6 | 12.8 | 64,219 | 1,466 | 24.7 |
 | Without hints | 4 tasks with hints | 8/8 | 8.8 | 33,396 | 729 | 19.7 |
 | Without hints | 3 tasks without hints | 3/6 | 16.7 | 78,221 | 1,978 | 29.4 |
+| Without reminders | 4 tasks with hints | 8/8 | 5.4 | 16,644 | 427 | 20.7 |
+| Without reminders | 3 tasks without hints | 3/6 | 17.3 | 68,590 | 1,090 | 36.9 |
 <!-- /table:ablation -->
 
 Iterations by task, series 1 / series 2:
@@ -534,6 +537,7 @@ Iterations by task, series 1 / series 2:
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Reference | 3 / 3 | 2 (fail) / 4 | 10 / 10 | 3 / 3 | 5 / 7 | 4 / 4 | 27 (fail) / 30 (fail) |
 | Without hints | 3 / 4 | 4 / 3 | 11 / 17 | 12 / 16 | 25 (fail) / 16 | 4 / 4 | 21 (fail) / 30 (fail) |
+| Without reminders | 3 / 3 | 4 / 5 | 11 / 10 | 3 / 4 | 30 (fail) / 6 | 4 / 4 | 30 (fail) / 30 (fail) |
 <!-- /table:ablation-detail -->
 
 ### 5.3 Effect of the hints
@@ -554,3 +558,18 @@ both variants, so they show how much the results vary by chance.
 The agent therefore does not depend on hints to solve these tasks. We keep them:
 they are part of the task input, and they save steps when they contain the fix.
 A pass on `sympy-18189` with hints says little about a model.
+
+### 5.4 Effect of the reminders
+
+- **Same score, 11/14 in both variants.** On the easy tasks, nothing changes: the
+  model edits and submits within a few steps, before any reminder matters.
+- **On the two hardest tasks, the model hesitates longer.** Without reminders, two
+  of the four runs on `sympy-14711` and `pytest-10051` read the code for 30
+  iterations and never tried an edit. A third one made its first edit at step 23.
+- **With reminders, this never happened with this model.** The two tasks have no
+  hints, so the reference and the "without hints" variant ran them under the same
+  conditions. In these eight runs, the first edit came at step 15 at the latest.
+
+This suggests that the reminders push the model to act, but the sample is too
+small to prove it. They cost few tokens and we keep them. They do not work on
+every model: Nemotron 3.5 Lightning ignored them twice (section 4.4).

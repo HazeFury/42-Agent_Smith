@@ -1,0 +1,12 @@
+diff --git a/agent_swebench.py b/agent_swebench.py
+index c038e4a..a974a26 100644
+--- a/agent_swebench.py
++++ b/agent_swebench.py
+@@ -288,7 +288,6 @@ def solve(
+                         EMPTY_OUTPUT_HINT,
+                         SWEBENCH_INSTRUCTIONS,
+                     ),
+-                    SWEBenchReminders(MAX_ITERATIONS, EDIT_REMINDER_STEP),
+                 )
+                 solution = agent_loop.run(
+                     task_id=task.instance_id,
