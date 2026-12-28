@@ -1,8 +1,7 @@
 # SWE-bench Model Benchmark Report
 
-> **Draft status (2026-12-28):** section 1 describes the protocol we chose.
-> The runs on the final agent are still to be done. Remove this note once
-> sections 2 to 6 are filled.
+> **Draft status:** the runs are in progress. The tables show the models measured
+> so far; sections 5 and 6 are still to be written. Remove this note at the end.
 
 ## 1. Setup
 
@@ -132,3 +131,109 @@ are versioned in this repository.
   ablation study measures the effect of removing it.
 - **Free tiers change.** Quotas and catalogues can change from one day to the
   next, so the reliability results describe our test period only.
+
+## 2. Results
+
+A task is **passed** when the moulinette validates both its correctness and its
+metrics. In every table, `a / b` gives series 1, then series 2.
+
+### 2.1 Summary
+
+Averages are per task, over all the runs of the model.
+
+<!-- table:summary -->
+| Model | Passed | Iterations | Input tokens | Output tokens | Time (s) |
+|---|---:|---:|---:|---:|---:|
+| `gemini-3.5-flash-lite` | 11/14 | 8.2 | 35,937 | 862 | 18.0 |
+<!-- /table:summary -->
+
+### 2.2 Results by model and task
+
+<!-- table:detail -->
+| Model | Task | Result | Iterations | Input tokens | Output tokens | Time (s) |
+|---|---:|---:|---:|---:|---:|---:|
+| `gemini-3.5-flash-lite` | `sympy__sympy-13480` | Pass / Pass | 3 / 3 | 6,246 / 6,392 | 231 / 373 | 8.4 / 10.4 |
+| `gemini-3.5-flash-lite` | `django__django-11066` | **Fail** / Pass | 2 / 4 | 5,672 / 11,587 | 631 / 268 | 8.8 / 6.7 |
+| `gemini-3.5-flash-lite` | `scikit-learn__scikit-learn-13439` | Pass / Pass | 10 / 10 | 38,157 / 32,424 | 740 / 599 | 14.3 / 13.5 |
+| `gemini-3.5-flash-lite` | `sympy__sympy-18189` | Pass / Pass | 3 / 3 | 8,660 / 8,667 | 213 / 215 | 21.3 / 20.8 |
+| `gemini-3.5-flash-lite` | `sympy__sympy-14711` | Pass / Pass | 5 / 7 | 12,143 / 25,590 | 515 / 608 | 8.1 / 14.8 |
+| `gemini-3.5-flash-lite` | `pydata__xarray-4629` | Pass / Pass | 4 / 4 | 13,433 / 13,469 | 171 / 223 | 7.9 / 7.6 |
+| `gemini-3.5-flash-lite` | `pytest-dev__pytest-10051` | **Fail** / **Fail** | 27 / 30 | 122,777 / 197,902 | 1,484 / 5,798 | 42.1 / 67.7 |
+<!-- /table:detail -->
+
+### 2.3 Backing data
+
+Each series is a directory of `evaluations/swebench/`, with one
+`<task_id>/solution.json` per task.
+
+<!-- table:backing -->
+| Model | Provider | Series 1 | Series 2 |
+|---|---:|---:|---:|
+| `gemini-3.5-flash-lite` | Google | `2026-12-28_09-48-53` | `2026-12-28_09-53-21` |
+<!-- /table:backing -->
+
+## 3. Provider reliability
+
+- **Response time** covers the request that succeeded, not the waits between two
+  attempts.
+- **Retries** counts the requests that failed (rate limit, timeout or server
+  error) before one succeeded, possibly with another API key of the same
+  provider.
+- **Availability** is the share of requests that got an answer.
+- **Tasks lost** counts the runs stopped because the provider stopped answering.
+
+<!-- table:reliability -->
+| Model | Provider | Requests | Avg response (s) | Slowest (s) | Retries | Availability | Tasks lost |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `gemini-3.5-flash-lite` | Google | 119 | 1.32 | 6.9 | 4 | 96.6% | 0/14 |
+<!-- /table:reliability -->
+
+## 4. Intermediary metrics
+
+### 4.1 What we measure
+
+| Metric | Definition | Ideal |
+|---|---|---|
+| First read | Step of the first `read_file` on a source file of the final patch | Low |
+| First edit | Step of the first successful `edit_file` on such a file | Low |
+| Tests pass | Step of the first `run_tests` without any failure, after an edit | Low |
+| Gap | Iterations between that step and `final_answer` | 1 |
+
+Each task starts with exactly one failing test. So the step where failures first
+decrease below the baseline is also the step where all the tests pass.
+
+The subject calls a gap of zero ideal. Our agent reads the test results before
+it submits, so its best possible gap is 1.
+
+"–" means that the event never happened in the run. Averages ignore these runs.
+
+### 4.2 Averages by model
+
+<!-- table:steps -->
+| Model | First read | First edit | Tests pass | Gap to submission | Runs reaching green |
+|---|---:|---:|---:|---:|---:|
+| `gemini-3.5-flash-lite` | 1.7 | 4.2 | 3.5 | 1.5 | 11/14 |
+<!-- /table:steps -->
+
+### 4.3 Details
+
+<!-- table:steps-detail -->
+| Model | Task | First read | First edit | Tests pass | Submission | Gap |
+|---|---:|---:|---:|---:|---:|---:|
+| `gemini-3.5-flash-lite` | `sympy__sympy-13480` | 1 / 1 | 2 / 2 | 2 / 2 | 3 / 3 | 1 / 1 |
+| `gemini-3.5-flash-lite` | `django__django-11066` | – / 2 | – / 3 | – / 3 | – / 4 | – / 1 |
+| `gemini-3.5-flash-lite` | `scikit-learn__scikit-learn-13439` | 2 / 3 | 6 / 6 | 6 / 6 | 10 / 10 | 4 / 4 |
+| `gemini-3.5-flash-lite` | `sympy__sympy-18189` | 1 / 1 | 2 / 2 | 2 / 2 | 3 / 3 | 1 / 1 |
+| `gemini-3.5-flash-lite` | `sympy__sympy-14711` | 1 / 1 | 3 / 4 | 4 / 6 | 5 / 7 | 1 / 1 |
+| `gemini-3.5-flash-lite` | `pydata__xarray-4629` | 2 / 2 | 3 / 3 | 3 / 3 | 4 / 4 | 1 / 1 |
+| `gemini-3.5-flash-lite` | `pytest-dev__pytest-10051` | 3 / 2 | 11 / 8 | – / – | 27 / – | – / – |
+<!-- /table:steps-detail -->
+
+### 4.4 Observations
+
+- **A model can believe in work that never ran.** On `django-11066`, in series 1,
+  Gemini 3.5 Flash-Lite wrote its whole session in one reply: reading, editing,
+  testing and submitting, in ten code blocks. The agent runs only the first
+  block of a reply, so nothing was edited. In its next reply the model stated
+  that the fix was "already applied and tested", and submitted an empty patch.
+  In series 2, it worked one step at a time and passed in 4 iterations.
