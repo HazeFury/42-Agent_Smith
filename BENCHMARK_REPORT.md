@@ -164,6 +164,8 @@ already in place: it is then counted in both columns.
 | `nemotron-3-nano-omni` | 7/14 | 0 | 16.1 | 60,593 | 5,890 | 123.7 |
 | `command-a-plus-05-2026` | 2/14 | 12 | 1.5 | 4,454 | 5,436 | 34.5 |
 | `qwen3.8-27b` | 6/14 | 8 | 3.2 | 8,144 | 195 | 10.2 |
+| `nemotron-3.5-lightning` | 11/14 | 0 | 10.3 | 36,455 | 1,538 | 43.4 |
+| `command-a-03-2025` | 11/14 | 1 | 8.4 | 40,973 | 1,486 | 45.2 |
 <!-- /table:summary -->
 
 ### 2.2 Results by model and task
@@ -220,6 +222,20 @@ already in place: it is then counted in both columns.
 | `qwen3.8-27b` | `sympy__sympy-14711` | Quota / Quota | 2 / 7 | 3,020 / 14,300 | 151 / 623 | 3.1 / 5.3 |
 | `qwen3.8-27b` | `pydata__xarray-4629` | Pass / Quota | 4 / 2 | 11,855 / 4,097 | 216 / 87 | 6.5 / 2.2 |
 | `qwen3.8-27b` | `pytest-dev__pytest-10051` | Quota / Quota | 5 / 1 | 13,583 / 1,546 | 455 / 72 | 4.9 / 2.4 |
+| `nemotron-3.5-lightning` | `sympy__sympy-13480` | Pass / Pass | 3 / 3 | 5,455 / 5,330 | 449 / 932 | 15.9 / 22.1 |
+| `nemotron-3.5-lightning` | `django__django-11066` | Pass / Pass | 3 / 3 | 8,510 / 8,488 | 573 / 481 | 21.1 / 40.6 |
+| `nemotron-3.5-lightning` | `scikit-learn__scikit-learn-13439` | **Fail** / Pass | 30 / 6 | 129,938 / 21,643 | 4,576 / 671 | 110.2 / 15.2 |
+| `nemotron-3.5-lightning` | `sympy__sympy-18189` | Pass / Pass | 3 / 3 | 7,991 / 7,992 | 468 / 462 | 26.7 / 34.7 |
+| `nemotron-3.5-lightning` | `sympy__sympy-14711` | Pass / Pass | 13 / 9 | 34,315 / 24,499 | 1,854 / 2,029 | 43.6 / 62.9 |
+| `nemotron-3.5-lightning` | `pydata__xarray-4629` | Pass / Pass | 4 / 4 | 12,625 / 12,644 | 420 / 479 | 9.3 / 11.3 |
+| `nemotron-3.5-lightning` | `pytest-dev__pytest-10051` | **Fail** / **Fail** | 30 / 30 | 125,794 / 105,151 | 3,594 / 4,537 | 91.5 / 102.7 |
+| `command-a-03-2025` | `sympy__sympy-13480` | Pass / Pass | 2 / 2 | 3,908 / 3,908 | 136 / 136 | 12.4 / 21.9 |
+| `command-a-03-2025` | `django__django-11066` | Pass / Pass | 4 / 4 | 11,288 / 11,289 | 237 / 238 | 8.8 / 8.0 |
+| `command-a-03-2025` | `scikit-learn__scikit-learn-13439` | Pass / Quota | 10 / 20 | 31,827 / 81,355 | 1,371 / 3,239 | 61.4 / 52.2 |
+| `command-a-03-2025` | `sympy__sympy-18189` | Pass / Pass | 4 / 4 | 11,052 / 11,052 | 315 / 306 | 45.3 / 27.8 |
+| `command-a-03-2025` | `sympy__sympy-14711` | Pass / **Fail** | 12 / 12 | 48,343 / 57,844 | 1,194 / 1,445 | 28.8 / 40.9 |
+| `command-a-03-2025` | `pydata__xarray-4629` | Pass / Pass | 4 / 4 | 12,456 / 12,457 | 253 / 254 | 11.8 / 20.3 |
+| `command-a-03-2025` | `pytest-dev__pytest-10051` | Pass / **Fail** | 19 / 28 | 82,859 / 234,372 | 3,539 / 9,891 | 83.1 / 217.3 |
 <!-- /table:detail -->
 
 ### 2.3 Backing data
@@ -237,6 +253,8 @@ Each series is a directory of `evaluations/swebench/`, with one
 | `nemotron-3-nano-omni` | NVIDIA | `2026-12-28_11-12-12` | `2026-12-28_11-27-18` |
 | `command-a-plus-05-2026` | Cohere | `2026-12-28_11-40-33` | `2026-12-28_11-41-55` |
 | `qwen3.8-27b` | Groq | `2026-12-28_11-35-17`<br>`2026-12-28_11-38-17`<br>`2026-12-28_11-49-04`<br>`2026-12-28_11-52-44` | `2026-12-28_11-52-55` |
+| `nemotron-3.5-lightning` | NVIDIA | `2026-12-28_11-48-14` | `2026-12-28_11-56-10` |
+| `command-a-03-2025` | Cohere | `2026-12-28_11-48-31` | `2026-12-28_11-55-37` |
 <!-- /table:backing -->
 
 ## 3. Provider reliability
@@ -259,6 +277,8 @@ Each series is a directory of `evaluations/swebench/`, with one
 | `nemotron-3-nano-omni` | NVIDIA | 227 | 7.03 | 78.4 | 1 | 99.6% | 0/14 |
 | `command-a-plus-05-2026` | Cohere | 18 | 11.48 | 25.2 | 12 | 33.3% | 12/14 |
 | `qwen3.8-27b` | Groq | 90 | 0.50 | 1.4 | 46 | 48.9% | 8/14 |
+| `nemotron-3.5-lightning` | NVIDIA | 144 | 3.62 | 31.5 | 0 | 100.0% | 0/14 |
+| `command-a-03-2025` | Cohere | 135 | 4.11 | 24.3 | 6 | 95.6% | 1/14 |
 <!-- /table:reliability -->
 
 **Observations**
@@ -318,6 +338,8 @@ submitted in the same reply, before it could see the test results.
 | `nemotron-3-nano-omni` | 4.3 | 6.7 | 6.3 | 1.0 | 6/14 |
 | `command-a-plus-05-2026` | 1.5 | 1.5 | 1.5 | 0.0 | 2/14 |
 | `qwen3.8-27b` | 1.2 | 2.2 | 2.2 | 1.0 | 6/14 |
+| `nemotron-3.5-lightning` | 2.1 | 4.7 | 3.9 | 1.0 | 11/14 |
+| `command-a-03-2025` | 2.0 | 3.5 | 5.3 | 1.0 | 11/14 |
 <!-- /table:steps -->
 
 ### 4.3 Details
@@ -374,6 +396,20 @@ submitted in the same reply, before it could see the test results.
 | `qwen3.8-27b` | `sympy__sympy-14711` | – / – | – / – | – / – | – / – | – / – |
 | `qwen3.8-27b` | `pydata__xarray-4629` | 2 / – | 3 / – | 3 / – | 4 / – | 1 / – |
 | `qwen3.8-27b` | `pytest-dev__pytest-10051` | – / – | – / – | – / – | – / – | – / – |
+| `nemotron-3.5-lightning` | `sympy__sympy-13480` | 1 / 1 | 2 / 2 | 2 / 2 | 3 / 3 | 1 / 1 |
+| `nemotron-3.5-lightning` | `django__django-11066` | 1 / 1 | 2 / 2 | 2 / 2 | 3 / 3 | 1 / 1 |
+| `nemotron-3.5-lightning` | `scikit-learn__scikit-learn-13439` | 2 / 2 | 15 / 4 | – / 5 | – / 6 | – / 1 |
+| `nemotron-3.5-lightning` | `sympy__sympy-18189` | 1 / 1 | 2 / 2 | 2 / 2 | 3 / 3 | 1 / 1 |
+| `nemotron-3.5-lightning` | `sympy__sympy-14711` | 7 / 4 | 12 / 7 | 12 / 8 | 13 / 9 | 1 / 1 |
+| `nemotron-3.5-lightning` | `pydata__xarray-4629` | 2 / 2 | 3 / 3 | 3 / 3 | 4 / 4 | 1 / 1 |
+| `nemotron-3.5-lightning` | `pytest-dev__pytest-10051` | – / – | – / – | – / – | – / – | – / – |
+| `command-a-03-2025` | `sympy__sympy-13480` | – / – | 1 / 1 | 1 / 1 | 2 / 2 | 1 / 1 |
+| `command-a-03-2025` | `django__django-11066` | 2 / 2 | 3 / 3 | 3 / 3 | 4 / 4 | 1 / 1 |
+| `command-a-03-2025` | `scikit-learn__scikit-learn-13439` | 2 / – | 9 / – | 9 / – | 10 / – | 1 / – |
+| `command-a-03-2025` | `sympy__sympy-18189` | 2 / 2 | 3 / 3 | 3 / 3 | 4 / 4 | 1 / 1 |
+| `command-a-03-2025` | `sympy__sympy-14711` | 2 / 2 | 3 / 3 | 11 / – | 12 / 12 | 1 / – |
+| `command-a-03-2025` | `pydata__xarray-4629` | 2 / 2 | 3 / 3 | 3 / 3 | 4 / 4 | 1 / 1 |
+| `command-a-03-2025` | `pytest-dev__pytest-10051` | 2 / 2 | 8 / 3 | 18 / – | 19 / – | 1 / – |
 <!-- /table:steps-detail -->
 
 ### 4.4 Observations
@@ -405,3 +441,11 @@ submitted in the same reply, before it could see the test results.
   the code, and the model took the separator for indentation. `edit_file` needs
   the exact text, so it refused. The model sent nearly the same edit 11 times and
   used up its output tokens, on a task it had passed in 6 iterations in series 1.
+- **The same setup does not give the same score twice.** At temperature 0,
+  `command-a-03-2025` passed all 7 tasks in series 1, then 4 of 7 in series 2.
+  One of these three losses comes from the quota, the two others from wrong
+  patches.
+- **A model can read without ever acting.** On `pytest-10051`, Nemotron 3.5
+  Lightning used its 30 iterations in both series to read and search the same
+  file. It never tried an edit, although from step 6 every observation ended with
+  a reminder to make one.

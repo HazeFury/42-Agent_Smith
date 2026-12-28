@@ -1,0 +1,8 @@
+task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
+django__django-11066,PASSED,PASSED,VALID,3,21.1,8510,573,nvidia/nemotron-3.5-lightning-30b-a3b,,
+pydata__xarray-4629,PASSED,PASSED,VALID,4,9.3,12625,420,nvidia/nemotron-3.5-lightning-30b-a3b,,
+scikit-learn__scikit-learn-13439,FAILED,FAILED,VALID,30,110.2,129938,4576,nvidia/nemotron-3.5-lightning-30b-a3b,MaxIterationsReachedError,[MaxIterationsReachedError] Reached the maximum of 30 iterations without a final answer.
+sympy__sympy-13480,PASSED,PASSED,VALID,3,15.9,5455,449,nvidia/nemotron-3.5-lightning-30b-a3b,,
+sympy__sympy-18189,PASSED,PASSED,VALID,3,26.7,7991,468,nvidia/nemotron-3.5-lightning-30b-a3b,,
+sympy__sympy-14711,PASSED,PASSED,VALID,13,43.6,34315,1854,nvidia/nemotron-3.5-lightning-30b-a3b,,
+pytest-dev__pytest-10051,FAILED,FAILED,VALID,30,91.5,125794,3594,nvidia/nemotron-3.5-lightning-30b-a3b,MaxIterationsReachedError,[MaxIterationsReachedError] Reached the maximum of 30 iterations without a final answer.
