@@ -159,34 +159,18 @@ Ce document définit l'architecture logicielle complète du projet **Agent Smith
 
 ## 5. Package `src/sandbox/` (Environnement d'Exécution Sécurisé Découpé)
 
-Chaque verrou de sécurité est séparé dans un module dédié (principe SRP) pour faciliter la maintenance et les tests unitaires de `exam_sandbox.sh`.
+Les verrous de sécurité sont répartis en deux modules, selon le processus où ils agissent : `static_check.py` dans le parent, avant l'exécution, et `guards.py` dans le worker, pendant l'exécution. L'ordre d'installation des protections du worker compte : il est écrit à un seul endroit, dans `harden_worker()`. Le détail des verrous et leur avancement sont dans `documentation/marco_doc/FEUILLE_DE_ROUTE_SANDBOX.md`.
 
-### `src/sandbox/security.py`
-* **Rôle** : Analyse syntaxique statique (AST) avant exécution du code.
-* **Classes & Méthodes** :
-  * `class ASTSecurityAnalyzer`:
-    * `__init__(config: SandboxConfig)`
-    * `analyze(code: str) -> None` : Parse le code via `ast.parse` et lève `SandboxSecurityError` en cas d'import non autorisé ou de tentative de traversée d'attributs privés/magiques (`__subclasses__`, `__globals__`, etc.).
+### `src/sandbox/static_check.py`
+* **Rôle** : Analyse syntaxique statique (AST) du code, dans le processus parent, avant son exécution. Un code refusé n'atteint jamais le worker : rien n'a été exécuté.
+* **Fonctions** :
+  * `check_code(code: str, config: SandboxConfig) -> Optional[str]` : Renvoie le message d'erreur destiné au LLM en cas d'import non autorisé ou d'accès à un attribut d'évasion (`__subclasses__`, `__globals__`, etc.), ou `None` si le code peut être exécuté.
 
-### `src/sandbox/builtins_guard.py`
-* **Rôle** : Whitelist et assainissement du dictionnaire `__builtins__`.
-* **Classes & Méthodes** :
-  * `class BuiltinsGuard`:
-    * `@classmethod get_safe_builtins() -> dict` : Construit un dictionnaire de builtins sans `eval`, `exec`, `breakpoint`, `compile`, etc., avec un `__import__` sécurisé.
-
-### `src/sandbox/fs_guard.py`
-* **Rôle** : Restriction des accès au système de fichiers.
-* **Classes & Méthodes** :
-  * `class FileSystemGuard`:
-    * `__init__(config: SandboxConfig)`
-    * `safe_open(file: str | Path, mode: str = "r", *args, **kwargs)` : Wrapper de la fonction native `open` vérifiant `config.is_path_authorized(file)`. Lève `SandboxSecurityError` en cas d'accès hors allowlist.
-
-### `src/sandbox/limits.py`
-* **Rôle** : Application des quotas mémoire et contrôle des signaux réseau et timeout.
-* **Classes & Méthodes** :
-  * `class ResourceLimits`:
-    * `@classmethod apply_memory_limit(max_memory_mb: int) -> None` : Configure `resource.setrlimit(resource.RLIMIT_AS, ...)` sur le sous-processus.
-    * `@classmethod disable_network() -> None` : Neutralise les sockets via `socket.socket` levant systématiquement `PermissionError`.
+### `src/sandbox/guards.py`
+* **Rôle** : Protections installées dans le worker, avant tout code généré.
+* **Fonctions** :
+  * `harden_worker(config: SandboxConfig) -> None` : Restreint le processus de façon définitive, dans cet ordre : arrêt du worker si le parent meurt (`prctl`), limite mémoire (`resource.setrlimit(resource.RLIMIT_AS, ...)`), puis hook d'audit (`sys.addaudithook`) pour les fichiers, le réseau et les sous-processus. Si une protection ne s'installe pas, la sandbox ne démarre pas.
+* **Autres protections prévues dans ce module** : liste blanche de builtins (sans `eval`, `exec`, `compile`, `breakpoint`, etc.), et versions filtrées de `__import__` (selon `config.is_import_authorized`), `open` (selon `config.is_path_authorized`) et `getattr`.
 
 ### `src/sandbox/core.py`
 * **Rôle** : Exécution isolée en sous-processus et gestion de `final_answer`.

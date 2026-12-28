@@ -90,3 +90,10 @@ class FinalAnswerSignal(BaseException):
     def __init__(self, answer: str) -> None:
         super().__init__(answer)
         self.answer = str(answer)
+
+
+class ExecutionTimeoutSignal(BaseException):
+    """Raised inside the generated code when its time is over.
+
+    Inherits from BaseException for the same reason as FinalAnswerSignal.
+    """
