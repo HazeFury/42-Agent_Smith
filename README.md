@@ -61,7 +61,7 @@ This project is fully automated using Make. Here is the complete list of availab
 **Building & Cleaning**
 - ```make build```: Packages the project into distributable files inside a dist/ directory.
 - ```make clean```: Removes all temporary files, such as __pycache__ folders and linter caches.
-- ```make fclean```: Performs a deep clean. It executes the clean rule and also removes the virtual environment, build files and the content of evaluations/ (tasks, solutions and logs).
+- ```make fclean```: Performs a deep clean. It executes the clean rule and also removes the virtual environment, build files and the content of evaluations/, except the runs versioned for BENCHMARK_REPORT.md.
 - ```make re```: Rebuilds the project from scratch by running fclean followed by all.
 
 ***

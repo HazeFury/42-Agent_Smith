@@ -49,17 +49,12 @@ we expect a specific limit to hurt them, and we want to measure it.
 
 | Model | Provider | Reason |
 |---|---|---|
-| `nvidia/nemotron-3-ultra-550b-a55b` | NVIDIA NIM, OpenRouter | HTTP 404 on both, although NVIDIA still lists it (see below) |
+| `nvidia/nemotron-3-ultra-550b-a55b` | NVIDIA NIM, OpenRouter | HTTP 404 on both, although NVIDIA still lists it |
 | `nvidia/nemotron-3.5-bolt-e4b` | NVIDIA NIM | No answer within 90 s, nor within 30 s on a second check |
-| `gemini-4-hydrogen` | Google AI Studio | No answer within 90 s; 0/2 in an early SWE-bench trial |
+| `gemini-4-hydrogen` | Google AI Studio | No answer within 90 s |
 | `google/gemma-4-31b-it` | NVIDIA NIM | HTTP 410: retired on 2026-11-24 |
 | `@cf/nvidia/nemotron-3-120b-a12b` | Cloudflare Workers AI | HTTP 410: retired on 2026-11-20 |
 | `cohere/north-mini-code:free` | OpenRouter | HTTP 404: no longer served |
-
-Nemotron 3 Ultra is a special case. On 2026-12-23 it passed 12 runs out of 12
-with an earlier version of our agent, then became unreachable within five days.
-Those runs are kept in `benchmark_artifacts/`, but they are **not** ranked with
-the 10 models above, because the agent has changed since.
 
 ### 1.3 Tasks
 
@@ -84,10 +79,11 @@ difficulty label comes from the SWE-bench Verified dataset.
   draws its three tasks from this pool, so these results are the most useful to
   choose our pipeline. Taking all six also avoids picking only the tasks that
   suit our agent.
-- **`pytest-10051` is a control task.** We tuned the agent on the first six, so
-  their results may be optimistic. This one comes from a repository the agent
-  has never seen, has no hints and is labelled harder. We chose it from its
-  description, before any run.
+- **`pytest-10051` is a harder task from another repository.** We tuned the agent
+  on the first six, so their results may be optimistic. This one has no hints
+  and is labelled harder. We chose it from its description, before any run. It
+  is not a pure control: a trial run on it led us to cap the output tokens of a
+  single call. The prompt and the tools were not changed for it.
 - **Together they vary what the agent must do:** follow an error message, find a
   silent bug, add a method, or search a large code base.
 
@@ -121,8 +117,9 @@ scripts/eval_swebench.sh \
 
 Each series is written to `evaluations/swebench/YYYY-MM-DD_HH-MM-SS/`: one
 directory per task (`task.json`, `solution.json`, `stdout.log`, `stderr.log`),
-a `summary.csv` and a `run_info.txt` (date, commit, tasks, options). The series
-behind this report are copied to `benchmark_artifacts/`.
+a `summary.csv` and a `run_info.txt` (date, commit, tasks, options). For the
+series behind this report, the solutions, the summary and the run information
+are versioned in this repository.
 
 ### 1.5 Limits of this setup
 

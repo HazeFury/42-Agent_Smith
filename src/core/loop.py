@@ -191,6 +191,14 @@ class AgentLoop:
                     f"{OUTPUT_TOKENS_SAFETY_MARGIN} in reserve"
                     ))
                 break
+            # One runaway answer must not cost the whole task: below its
+            # own cap, the next iterations can still recover.
+            call_max_tokens = output_tokens_remaining
+            if self.agent_limits.max_output_tokens_per_call is not None:
+                call_max_tokens = min(
+                    call_max_tokens,
+                    self.agent_limits.max_output_tokens_per_call,
+                )
 
             input_tokens_used = sum(step.input_tokens for step in steps)
             input_tokens_estimate = estimate_input_tokens(messages)
@@ -207,7 +215,7 @@ class AgentLoop:
                 response = self.llm.generate(
                     messages,
                     STOP_SEQUENCES,
-                    output_tokens_remaining,
+                    call_max_tokens,
                     task_timeout=llm_timeout
                     )
             except AgentSmithException as err:

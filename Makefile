@@ -79,9 +79,9 @@ fclean: clean
 	@echo "Removing virtual environment and distribution files"
 	@rm -rf $(VENV)
 	@rm -rf dist/
-	@echo "Removing tasks, solutions and logs in $(EVAL_DIR)"
-	@mkdir -p $(EVAL_DIR)
-	@find $(EVAL_DIR) -mindepth 1 ! -name .gitkeep -delete
+	@echo "Removing the files of $(EVAL_DIR) that git ignores"
+	@# The runs behind BENCHMARK_REPORT.md are versioned: they must stay.
+	@git clean -fdXq $(EVAL_DIR)
 
 re: fclean all
 

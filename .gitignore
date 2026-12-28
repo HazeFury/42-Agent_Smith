@@ -21,6 +21,7 @@ moulinette/
 
 .env
 
+# The runs behind BENCHMARK_REPORT.md are added with git add -f
 evaluations/*
 !evaluations/.gitkeep
 

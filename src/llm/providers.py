@@ -80,7 +80,7 @@ PROVIDERS_AND_MODELS_MBPP = [
 # serve in its whole window (documentation/steph_doc/
 # LLM_RANKING_CLAUDE_RESPONSE.md).
 # Measured on 2026-12-23 on the 6 tasks of the exam pool, two runs each
-# with the same agent (benchmark_artifacts/benchmark_*):
+# with the same agent (benchmark_artifacts/ of commit 38c1992):
 #   gemini-3.5-flash-lite  12/12 passed,  6.6 iterations on average
 #   laguna-xs-2.1          11/12 passed,  7.4
 #   nemotron-3-ultra       12/12 passed, 12.3

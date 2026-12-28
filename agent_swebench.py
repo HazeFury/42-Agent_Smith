@@ -53,6 +53,9 @@ TEMPERATURE = 0.0
 MAX_ITERATIONS = 30
 MAX_INPUT_TOKENS = 300_000
 MAX_OUTPUT_TOKENS = 10_000
+# Measured: one call of 9 839 tokens, without any code, ended a task at its
+# second step. The longest useful call of the same series took 2 474.
+MAX_OUTPUT_TOKENS_PER_CALL = 4_000
 # The agent must remember what it did ten steps ago, but observations are
 # what costs input tokens: only the last ones are sent again in full.
 FULL_EXCHANGES = 3
@@ -272,6 +275,7 @@ def solve(
                         max_iterations=MAX_ITERATIONS,
                         max_input_tokens=MAX_INPUT_TOKENS,
                         max_output_tokens=MAX_OUTPUT_TOKENS,
+                        max_output_tokens_per_call=MAX_OUTPUT_TOKENS_PER_CALL,
                         full_exchanges=FULL_EXCHANGES,
                         keep_old_exchanges=True,
                     ),

@@ -2263,9 +2263,10 @@ La première valide la plomberie ; la seconde valide le prompt.
 
 ### ⬜ 6.3 — `BENCHMARK_REPORT.md`
 
-> **À faire.** Les données sont dans `benchmark_artifacts/` : trois modèles
-> mesurés (`benchmark_*`, deux séries chacun) et deux ablations
-> (`ablation_*`). Il manque au moins deux modèles.
+> **En cours.** Toutes les mesures sont refaites sur l'agent figé, et leurs
+> preuves vont dans `evaluations/swebench/<date>/`. Les chiffres et les
+> dossiers cités ci-dessous viennent d'anciennes versions de l'agent :
+> `benchmark_artifacts/` n'existe plus que dans l'historique (`38c1992`).
 
 5 modèles × 2 fournisseurs × 3 tâches. Pour chaque exécution :
 réussite, nombre d'itérations, jetons d'entrée et de sortie, durée.
