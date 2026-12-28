@@ -135,22 +135,25 @@ are versioned in this repository.
 ## 2. Results
 
 A task is **passed** when the moulinette validates both its correctness and its
-metrics. In every table, `a / b` gives series 1, then series 2. **Quota** marks a
-run stopped by the provider before the task was solved.
+metrics. In every table, `a / b` gives series 1, then series 2. **Quota** and
+**Error** mark a run stopped by the provider before the task was solved: the free
+quota ran out, or the provider returned an error.
 
 ### 2.1 Summary
 
-Averages are per task. They leave out the runs stopped by a quota, which say
-nothing about the model itself. A stopped run can still pass, if the fix was
+Averages are per task. They leave out the runs stopped by the provider, which say
+little about the model itself. A stopped run can still pass, if the fix was
 already in place: it is then counted in both columns.
 
 <!-- table:summary -->
-| Model | Passed | Stopped by quota | Iterations | Input tokens | Output tokens | Time (s) |
+| Model | Passed | Stopped by provider | Iterations | Input tokens | Output tokens | Time (s) |
 |---|---:|---:|---:|---:|---:|---:|
 | `gemini-3.5-flash-lite` | 11/14 | 0 | 8.2 | 35,937 | 862 | 18.0 |
 | `gemini-3.1-flash-lite` | 13/14 | 0 | 8.3 | 40,414 | 1,341 | 50.5 |
 | `gemini-3-flash-preview` | 5/14 | 10 | 6.0 | 25,379 | 4,282 | 39.8 |
 | `laguna-xs-2.1` | 12/14 | 0 | 9.6 | 34,538 | 636 | 247.9 |
+| `nemotron-3-nano-omni` | 7/14 | 0 | 16.1 | 60,593 | 5,890 | 123.7 |
+| `command-a-plus-05-2026` | 2/14 | 12 | 1.5 | 4,454 | 5,436 | 34.5 |
 <!-- /table:summary -->
 
 ### 2.2 Results by model and task
@@ -186,6 +189,20 @@ already in place: it is then counted in both columns.
 | `laguna-xs-2.1` | `sympy__sympy-14711` | Pass / Pass | 9 / 9 | 19,716 / 20,273 | 609 / 681 | 148.2 / 222.8 |
 | `laguna-xs-2.1` | `pydata__xarray-4629` | Pass / Pass | 5 / 5 | 16,625 / 13,934 | 482 / 174 | 162.5 / 73.1 |
 | `laguna-xs-2.1` | `pytest-dev__pytest-10051` | **Fail** / **Fail** | 30 / 30 | 137,582 / 134,831 | 1,621 / 1,801 | 718.8 / 699.2 |
+| `nemotron-3-nano-omni` | `sympy__sympy-13480` | Pass / **Fail** | 6 / 26 | 10,364 / 66,078 | 986 / 9,824 | 22.4 / 171.4 |
+| `nemotron-3-nano-omni` | `django__django-11066` | Pass / Pass | 9 / 14 | 33,384 / 57,883 | 983 / 1,109 | 22.0 / 23.7 |
+| `nemotron-3-nano-omni` | `scikit-learn__scikit-learn-13439` | **Fail** / **Fail** | 25 / 30 | 92,867 / 116,167 | 9,900 / 8,113 | 210.4 / 176.1 |
+| `nemotron-3-nano-omni` | `sympy__sympy-18189` | **Fail** / Pass | 21 / 5 | 67,561 / 12,410 | 9,900 / 1,282 | 155.4 / 38.1 |
+| `nemotron-3-nano-omni` | `sympy__sympy-14711` | Pass / **Fail** | 28 / 22 | 133,423 / 133,199 | 9,874 / 9,900 | 200.4 / 239.9 |
+| `nemotron-3-nano-omni` | `pydata__xarray-4629` | Pass / Pass | 5 / 5 | 13,077 / 13,272 | 423 / 368 | 16.7 / 10.8 |
+| `nemotron-3-nano-omni` | `pytest-dev__pytest-10051` | **Fail** / **Fail** | 26 / 4 | 79,615 / 19,008 | 9,900 / 9,900 | 163.1 / 280.7 |
+| `command-a-plus-05-2026` | `sympy__sympy-13480` | Error / Pass | – / 1 | – / 1,168 | – / 2,872 | – / 21.2 |
+| `command-a-plus-05-2026` | `django__django-11066` | Error / Error | 3 / – | 7,051 / – | 695 / – | 14.6 / – |
+| `command-a-plus-05-2026` | `scikit-learn__scikit-learn-13439` | Error / Error | – / – | – / – | – / – | – / – |
+| `command-a-plus-05-2026` | `sympy__sympy-18189` | Error / Error | – / – | – / – | – / – | – / – |
+| `command-a-plus-05-2026` | `sympy__sympy-14711` | Error / Error | – / – | – / – | – / – | – / – |
+| `command-a-plus-05-2026` | `pydata__xarray-4629` | Error / Pass | – / 2 | – / 7,739 | – / 8,000 | – / 47.8 |
+| `command-a-plus-05-2026` | `pytest-dev__pytest-10051` | Error / Error | – / – | – / – | – / – | – / – |
 <!-- /table:detail -->
 
 ### 2.3 Backing data
@@ -200,6 +217,8 @@ Each series is a directory of `evaluations/swebench/`, with one
 | `gemini-3.1-flash-lite` | Google | `2026-12-28_10-08-17` | `2026-12-28_10-15-28` |
 | `gemini-3-flash-preview` | Google | `2026-12-28_10-25-55` | `2026-12-28_10-32-18` |
 | `laguna-xs-2.1` | NVIDIA | `2026-12-28_10-08-32` | `2026-12-28_10-41-49` |
+| `nemotron-3-nano-omni` | NVIDIA | `2026-12-28_11-12-12` | `2026-12-28_11-27-18` |
+| `command-a-plus-05-2026` | Cohere | `2026-12-28_11-40-33` | `2026-12-28_11-41-55` |
 <!-- /table:backing -->
 
 ## 3. Provider reliability
@@ -219,6 +238,8 @@ Each series is a directory of `evaluations/swebench/`, with one
 | `gemini-3.1-flash-lite` | Google | 123 | 1.79 | 13.9 | 7 | 94.3% | 0/14 |
 | `gemini-3-flash-preview` | Google | 92 | 4.75 | 18.4 | 48 | 47.8% | 10/14 |
 | `laguna-xs-2.1` | NVIDIA | 134 | 25.23 | 70.8 | 0 | 100.0% | 0/14 |
+| `nemotron-3-nano-omni` | NVIDIA | 227 | 7.03 | 78.4 | 1 | 99.6% | 0/14 |
+| `command-a-plus-05-2026` | Cohere | 18 | 11.48 | 25.2 | 12 | 33.3% | 12/14 |
 <!-- /table:reliability -->
 
 **Observations**
@@ -233,6 +254,11 @@ Each series is a directory of `evaluations/swebench/`, with one
 - **Available does not mean fast.** NVIDIA answered every request of
   `laguna-xs-2.1`, but took 25 s on average and up to 71 s. A task that uses its
   30 iterations then takes about 12 of the 15 minutes allowed.
+- **Some errors are not about quotas.** Cohere stopped 12 of the 14 runs of
+  `command-a-plus-05-2026` with an HTTP 422 error, "No valid response generated".
+  Eleven of them were stopped at the first request. Our agent does not retry this
+  error. The two runs that got their answers both passed, so this score measures
+  the endpoint more than the model.
 
 ## 4. Intermediary metrics
 
@@ -249,7 +275,8 @@ Each task starts with exactly one failing test. So the step where failures first
 decrease below the baseline is also the step where all the tests pass.
 
 The subject calls a gap of zero ideal. Our agent reads the test results before
-it submits, so its best possible gap is 1.
+it submits, so its best useful gap is 1. A gap of 0 means that the model
+submitted in the same reply, before it could see the test results.
 
 "–" means that the event never happened in the run. Averages ignore these runs.
 
@@ -262,6 +289,8 @@ it submits, so its best possible gap is 1.
 | `gemini-3.1-flash-lite` | 1.0 | 3.0 | 4.3 | 1.9 | 12/14 |
 | `gemini-3-flash-preview` | 1.8 | 3.6 | 4.4 | 1.2 | 5/14 |
 | `laguna-xs-2.1` | 1.7 | 4.5 | 4.1 | 2.1 | 12/14 |
+| `nemotron-3-nano-omni` | 4.3 | 6.7 | 6.3 | 1.0 | 6/14 |
+| `command-a-plus-05-2026` | 1.5 | 1.5 | 1.5 | 0.0 | 2/14 |
 <!-- /table:steps -->
 
 ### 4.3 Details
@@ -297,6 +326,20 @@ it submits, so its best possible gap is 1.
 | `laguna-xs-2.1` | `sympy__sympy-14711` | 2 / 1 | 7 / 7 | 7 / 7 | 9 / 9 | 2 / 2 |
 | `laguna-xs-2.1` | `pydata__xarray-4629` | 2 / 2 | 3 / 4 | 3 / 4 | 5 / 5 | 2 / 1 |
 | `laguna-xs-2.1` | `pytest-dev__pytest-10051` | 2 / 2 | 7 / 8 | – / – | – / – | – / – |
+| `nemotron-3-nano-omni` | `sympy__sympy-13480` | 2 / – | 4 / – | 5 / – | 6 / – | 1 / – |
+| `nemotron-3-nano-omni` | `django__django-11066` | 7 / 11 | 8 / 12 | 8 / 13 | 9 / 14 | 1 / 1 |
+| `nemotron-3-nano-omni` | `scikit-learn__scikit-learn-13439` | – / – | – / – | – / – | – / – | – / – |
+| `nemotron-3-nano-omni` | `sympy__sympy-18189` | – / 3 | – / 4 | – / 4 | – / 5 | – / 1 |
+| `nemotron-3-nano-omni` | `sympy__sympy-14711` | 3 / – | 13 / – | – / – | – / – | – / – |
+| `nemotron-3-nano-omni` | `pydata__xarray-4629` | 2 / 2 | 3 / 3 | 4 / 4 | 5 / 5 | 1 / 1 |
+| `nemotron-3-nano-omni` | `pytest-dev__pytest-10051` | – / – | – / – | – / – | – / – | – / – |
+| `command-a-plus-05-2026` | `sympy__sympy-13480` | – / 1 | – / 1 | – / 1 | – / 1 | – / 0 |
+| `command-a-plus-05-2026` | `django__django-11066` | – / – | – / – | – / – | – / – | – / – |
+| `command-a-plus-05-2026` | `scikit-learn__scikit-learn-13439` | – / – | – / – | – / – | – / – | – / – |
+| `command-a-plus-05-2026` | `sympy__sympy-18189` | – / – | – / – | – / – | – / – | – / – |
+| `command-a-plus-05-2026` | `sympy__sympy-14711` | – / – | – / – | – / – | – / – | – / – |
+| `command-a-plus-05-2026` | `pydata__xarray-4629` | – / 2 | – / 2 | – / 2 | – / 2 | – / 0 |
+| `command-a-plus-05-2026` | `pytest-dev__pytest-10051` | – / – | – / – | – / – | – / – | – / – |
 <!-- /table:steps-detail -->
 
 ### 4.4 Observations
@@ -321,3 +364,10 @@ it submits, so its best possible gap is 1.
   fail. It then spent all its remaining steps reading and searching the code,
   without a second edit or test, although our reminders told it that it was
   reading the same lines again.
+- **One extra space can lose a task.** Seven runs of Nemotron 3 Nano Omni passed,
+  and they are exactly the seven in which an edit succeeded. In the other seven,
+  the submitted patch was empty. On `sympy-13480`, in series 2, the model copied
+  the line to replace with one space too many: `read_file` shows `590: ` before
+  the code, and the model took the separator for indentation. `edit_file` needs
+  the exact text, so it refused. The model sent nearly the same edit 11 times and
+  used up its output tokens, on a task it had passed in 6 iterations in series 1.
