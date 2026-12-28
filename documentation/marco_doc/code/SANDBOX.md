@@ -83,7 +83,7 @@ class ExecutionResult(BaseModel):
 * **`success`** : Booléen valant `True` si le code s'est exécuté sans exception non gérée, `False` en cas d'erreur syntaxique, runtime ou timeout.
 * **`is_final_answer`** : Vaut `True` uniquement si le code a appelé la fonction native `final_answer(solution)`. C'est le signal qui indique à l'agent loop de s'arrêter.
 * **`final_answer_value`** : La chaîne passée en paramètre de `final_answer(...)` (ex: le code Python résolu pour MBPP ou le git diff pour SWE-bench).
-* **`truncated`** : Vaut `True` si l'output total a dépassé 4 000 caractères et a été raccourci.
+* **`truncated`** : Vaut `True` si au moins un des trois textes (`stdout`, `stderr` ou l'erreur) a dépassé `max_output_chars` et a été raccourci. Les champs `stdout`, `stderr` et `error` contiennent alors le texte déjà coupé.
 * **`execution_time_ms`** : Temps réel d'exécution écoulé (wall-clock time) en millisecondes.
 * **`error`** : Le message d'erreur ou le traceback formaté si `success == False`.
 
@@ -116,6 +116,8 @@ Cette fonction s'exécute **à l'intérieur du processus enfant**.
 def _execute_code_in_worker(
     code: str,
     worker_globals: dict[str, Any],
+    timeout_seconds: float,
+    max_output_chars: int,
 ) -> dict[str, Any]:
 ```
 
@@ -141,8 +143,34 @@ def _execute_code_in_worker(
    * **`except KeyboardInterrupt:`** : Nous relançons immédiatement l'exception (`raise`) pour que si l'utilisateur presse `Ctrl+C` dans le terminal, le signal ne soit pas étouffé.
    * **`except BaseException:`** : Capture toute autre exception Python et génère un traceback lisible via `traceback.format_exc()`.
 
-4. **Composition du texte d'output** :
-   Les parties `stdout`, `[stderr]` et `[error]` sont fusionnées proprement pour former un retour clair et contextualisé pour le LLM.
+4. **Troncature, texte par texte** :
+   ```python
+   raw_texts = (stdout_buf.getvalue(), stderr_buf.getvalue(), error_msg or "")
+   stdout_str, stderr_str, error_str = (
+       _truncate(text, max_output_chars) for text in raw_texts
+   )
+   ```
+   `stdout`, `stderr` et l'erreur sont coupés **séparément**, avant d'être assemblés et envoyés au parent (voir [`_truncate()`](#_truncatetext-max_chars--la-troncature-des-sorties)).
+
+5. **Composition du texte d'output** :
+   Les parties `stdout`, `[stderr]` et `[error]`, déjà coupées, sont fusionnées proprement pour former un retour clair et contextualisé pour le LLM.
+
+#### `_truncate(text, max_chars)` : la troncature des sorties
+
+* Si le texte fait au plus `max_chars` caractères, il est renvoyé tel quel.
+* Sinon, son **début** est gardé, sa fin est coupée, et une note le signale au LLM (exigence Section V.1.2 du sujet) :
+  `"\n... [Tool output was truncated due to size limits: showing first 4000 of X characters] ...\n"`
+
+**La limite** est le paramètre `max_output_chars` de `SandboxRunner`, transmis au worker à son démarrage. Elle vaut 4 000 par défaut (`DEFAULT_MAX_OUTPUT_CHARS`, utilisé par MBPP) et 200 000 pour SWE-bench.
+
+**Pourquoi couper dans le worker, avant l'envoi ?** Un message du worker vers le parent ne peut pas dépasser 5 Mo (`MAX_IPC_BYTES`). Quand le parent coupait après réception, `print('x' * 3_000_000)` dépassait cette taille : le worker était redémarré et ses variables perdues.
+
+**Pourquoi couper chaque texte séparément ?** Quand la coupe portait sur le texte assemblé, un long `stdout` faisait disparaître l'erreur, placée à la fin. Avec `print('A' * 5000)` puis `1/0`, le LLM voit maintenant le début du `stdout` **et** le `ZeroDivisionError`.
+
+**À savoir :**
+* La limite vaut pour chaque texte : `output` peut donc atteindre environ trois fois `max_output_chars`.
+* Une erreur plus longue que la limite à elle seule perd quand même sa fin.
+* `PromptManager` coupe ensuite le **milieu** de l'observation envoyée au LLM (1 000 caractères pour MBPP, 8 000 pour SWE-bench). C'est une étape distincte, hors de la sandbox.
 
 ---
 
@@ -210,13 +238,6 @@ Ferme le pipe et arrête le processus worker :
 1. Tente un arrêt propre via `terminate()` (`SIGTERM`) avec un délai d'attente de 1 seconde.
 2. Si le worker refuse de s'arrêter (par exemple s'il est bloqué dans une boucle en C), déclenche un `kill()` immédiat (`SIGKILL`).
 
-#### `_truncate_output(self, text, max_chars=4000)`
-Vérifie la longueur du texte produit :
-* Si $\le 4000$ caractères : renvoie le texte tel quel et `False`.
-* Si $> 4000$ caractères : découpe à 4 000 caractères et ajoute explicitement la mention :
-  `"\n... [Tool output was truncated due to size limits: showing first 4000 of X characters] ..."`
-  Ceci empêche que la fenêtre de contexte du LLM ne soit saturée par des sorties de logs gigantesques, tout en l'avertissant clairement que la sortie a été tronquée (exigence Section V.1.2 du sujet).
-
 #### `execute(self, code: str) -> ExecutionResult`
 C'est la méthode maîtresse qui gère la communication et la résilience :
 
@@ -248,8 +269,8 @@ C'est la méthode maîtresse qui gère la communication et la résilience :
        )
    ```
    Si le worker crashe brutalement (ex: tué par le système pour dépassement de mémoire RAM), l'exception `EOFError` est interceptée, un nouveau worker est relancé, et une erreur claire est retournée.
-5. **Formatage final** :
-   Le texte de sortie est tronqué si besoin via `_truncate_output()` et le résultat est encapsulé dans l'objet Pydantic `ExecutionResult`.
+5. **Validation finale** :
+   Les textes arrivent déjà coupés par le worker : le parent ne tronque plus rien. Il valide les données reçues avec `ExecutionResult.model_validate()`, car le worker a exécuté du code non fiable. Si elles sont mal formées, le worker est redémarré et un résultat d'échec est renvoyé.
 
 #### `reset()` & `close()`
 * `reset()` envoie la commande `"RESET"` pour nettoyer la mémoire du worker sans avoir à détruire le processus système.
@@ -302,6 +323,8 @@ Tous ces comportements sont validés et testés unitairement dans [`tests/test_s
 | `test_final_answer_interception` | Interception de `final_answer(solution)` et positionnement de `is_final_answer=True`. |
 | `test_custom_tools_namespace` | Appel fluide d'une fonction injectée dans `tools_namespace`. |
 | `test_output_truncation` | Tronquage à 4 000 caractères avec avertissement explicite. |
+| `test_huge_print_keeps_the_worker` | Un `print` de 3 Mo est coupé sans perdre le worker ni ses variables. |
+| `test_truncation_keeps_error` | L'erreur reste visible après un long `stdout` tronqué. |
 | `test_execution_timeout_and_worker_recovery` | Tuerie sur timeout d'une boucle infinie et vérification que le worker relancé fonctionne immédiatement. |
 | `test_error_traceback_capture` | Formatage lisible des erreurs (ex: `ZeroDivisionError`). |
 | `test_reset_clears_namespace` | Nettoyage des variables utilisateur avec `runner.reset()`. |
