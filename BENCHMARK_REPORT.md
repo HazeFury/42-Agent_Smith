@@ -135,16 +135,21 @@ are versioned in this repository.
 ## 2. Results
 
 A task is **passed** when the moulinette validates both its correctness and its
-metrics. In every table, `a / b` gives series 1, then series 2.
+metrics. In every table, `a / b` gives series 1, then series 2. **Quota** marks a
+run stopped by the provider before the task was solved.
 
 ### 2.1 Summary
 
-Averages are per task, over all the runs of the model.
+Averages are per task. They leave out the runs stopped by a quota, which say
+nothing about the model itself. A stopped run can still pass, if the fix was
+already in place: it is then counted in both columns.
 
 <!-- table:summary -->
-| Model | Passed | Iterations | Input tokens | Output tokens | Time (s) |
-|---|---:|---:|---:|---:|---:|
-| `gemini-3.5-flash-lite` | 11/14 | 8.2 | 35,937 | 862 | 18.0 |
+| Model | Passed | Stopped by quota | Iterations | Input tokens | Output tokens | Time (s) |
+|---|---:|---:|---:|---:|---:|---:|
+| `gemini-3.5-flash-lite` | 11/14 | 0 | 8.2 | 35,937 | 862 | 18.0 |
+| `gemini-3.1-flash-lite` | 13/14 | 0 | 8.3 | 40,414 | 1,341 | 50.5 |
+| `gemini-3-flash-preview` | 5/14 | 10 | 6.0 | 25,379 | 4,282 | 39.8 |
 <!-- /table:summary -->
 
 ### 2.2 Results by model and task
@@ -159,6 +164,20 @@ Averages are per task, over all the runs of the model.
 | `gemini-3.5-flash-lite` | `sympy__sympy-14711` | Pass / Pass | 5 / 7 | 12,143 / 25,590 | 515 / 608 | 8.1 / 14.8 |
 | `gemini-3.5-flash-lite` | `pydata__xarray-4629` | Pass / Pass | 4 / 4 | 13,433 / 13,469 | 171 / 223 | 7.9 / 7.6 |
 | `gemini-3.5-flash-lite` | `pytest-dev__pytest-10051` | **Fail** / **Fail** | 27 / 30 | 122,777 / 197,902 | 1,484 / 5,798 | 42.1 / 67.7 |
+| `gemini-3.1-flash-lite` | `sympy__sympy-13480` | Pass / Pass | 3 / 2 | 6,611 / 4,099 | 222 / 143 | 8.1 / 97.1 |
+| `gemini-3.1-flash-lite` | `django__django-11066` | Pass / Pass | 4 / 4 | 12,478 / 12,478 | 269 / 269 | 98.8 / 15.5 |
+| `gemini-3.1-flash-lite` | `scikit-learn__scikit-learn-13439` | Pass / Pass | 11 / 11 | 37,566 / 43,469 | 1,495 / 1,471 | 23.8 / 108.0 |
+| `gemini-3.1-flash-lite` | `sympy__sympy-18189` | Pass / Pass | 4 / 4 | 13,104 / 13,228 | 926 / 1,013 | 39.3 / 23.7 |
+| `gemini-3.1-flash-lite` | `sympy__sympy-14711` | Pass / Pass | 5 / 5 | 21,022 / 21,022 | 1,052 / 1,052 | 11.6 / 12.0 |
+| `gemini-3.1-flash-lite` | `pydata__xarray-4629` | Pass / Pass | 4 / 5 | 18,123 / 26,091 | 593 / 1,075 | 12.0 / 105.9 |
+| `gemini-3.1-flash-lite` | `pytest-dev__pytest-10051` | **Fail** / Pass | 30 / 24 | 186,425 / 150,084 | 4,795 / 4,397 | 65.2 / 86.1 |
+| `gemini-3-flash-preview` | `sympy__sympy-13480` | Pass / Quota | 4 / – | 8,561 / – | 2,516 / – | 26.8 / – |
+| `gemini-3-flash-preview` | `django__django-11066` | Pass / Quota | 13 / – | 52,493 / – | 1,665 / – | 40.6 / – |
+| `gemini-3-flash-preview` | `scikit-learn__scikit-learn-13439` | Pass / Quota | 4 / – | 21,125 / – | 4,745 / – | 22.4 / – |
+| `gemini-3-flash-preview` | `sympy__sympy-18189` | Pass / Quota | 9 / – | 32,642 / – | 6,768 / – | 67.0 / – |
+| `gemini-3-flash-preview` | `sympy__sympy-14711` | Quota / Quota | 6 / – | 22,356 / – | 3,309 / – | 37.9 / – |
+| `gemini-3-flash-preview` | `pydata__xarray-4629` | Pass / Quota | 7 / 1 | 39,188 / 2,203 | 3,099 / 716 | 42.8 / 20.4 |
+| `gemini-3-flash-preview` | `pytest-dev__pytest-10051` | Quota / Quota | – / – | – / – | – / – | – / – |
 <!-- /table:detail -->
 
 ### 2.3 Backing data
@@ -170,6 +189,8 @@ Each series is a directory of `evaluations/swebench/`, with one
 | Model | Provider | Series 1 | Series 2 |
 |---|---:|---:|---:|
 | `gemini-3.5-flash-lite` | Google | `2026-12-28_09-48-53` | `2026-12-28_09-53-21` |
+| `gemini-3.1-flash-lite` | Google | `2026-12-28_10-08-17` | `2026-12-28_10-15-28` |
+| `gemini-3-flash-preview` | Google | `2026-12-28_10-25-55` | `2026-12-28_10-32-18` |
 <!-- /table:backing -->
 
 ## 3. Provider reliability
@@ -177,8 +198,8 @@ Each series is a directory of `evaluations/swebench/`, with one
 - **Response time** covers the request that succeeded, not the waits between two
   attempts.
 - **Retries** counts the requests that failed (rate limit, timeout or server
-  error) before one succeeded, possibly with another API key of the same
-  provider.
+  error). The agent then tries again, possibly with another API key of the same
+  provider, until it succeeds or gives up.
 - **Availability** is the share of requests that got an answer.
 - **Tasks lost** counts the runs stopped because the provider stopped answering.
 
@@ -186,7 +207,19 @@ Each series is a directory of `evaluations/swebench/`, with one
 | Model | Provider | Requests | Avg response (s) | Slowest (s) | Retries | Availability | Tasks lost |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `gemini-3.5-flash-lite` | Google | 119 | 1.32 | 6.9 | 4 | 96.6% | 0/14 |
+| `gemini-3.1-flash-lite` | Google | 123 | 1.79 | 13.9 | 7 | 94.3% | 0/14 |
+| `gemini-3-flash-preview` | Google | 92 | 4.75 | 18.4 | 48 | 47.8% | 10/14 |
 <!-- /table:reliability -->
+
+**Observations**
+
+- **A free tier can rule out a model by itself.** Google allows
+  `gemini-3-flash-preview` only 20 requests per day and 5 per minute for each
+  project, as stated in its error messages. One series of 7 tasks needs more
+  than that: the quota ran out during series 1, and series 2 solved nothing.
+- **Timeouts cost more time than thinking.** With `gemini-3.1-flash-lite`, four
+  tasks took about 100 s instead of 10 to 25 s, because one request got no answer
+  before our 90 s limit. The retry succeeded each time, so no task was lost.
 
 ## 4. Intermediary metrics
 
@@ -213,6 +246,8 @@ it submits, so its best possible gap is 1.
 | Model | First read | First edit | Tests pass | Gap to submission | Runs reaching green |
 |---|---:|---:|---:|---:|---:|
 | `gemini-3.5-flash-lite` | 1.7 | 4.2 | 3.5 | 1.5 | 11/14 |
+| `gemini-3.1-flash-lite` | 1.0 | 3.0 | 4.3 | 1.9 | 12/14 |
+| `gemini-3-flash-preview` | 1.8 | 3.6 | 4.4 | 1.2 | 5/14 |
 <!-- /table:steps -->
 
 ### 4.3 Details
@@ -227,6 +262,20 @@ it submits, so its best possible gap is 1.
 | `gemini-3.5-flash-lite` | `sympy__sympy-14711` | 1 / 1 | 3 / 4 | 4 / 6 | 5 / 7 | 1 / 1 |
 | `gemini-3.5-flash-lite` | `pydata__xarray-4629` | 2 / 2 | 3 / 3 | 3 / 3 | 4 / 4 | 1 / 1 |
 | `gemini-3.5-flash-lite` | `pytest-dev__pytest-10051` | 3 / 2 | 11 / 8 | – / – | 27 / – | – / – |
+| `gemini-3.1-flash-lite` | `sympy__sympy-13480` | 1 / 1 | 1 / 1 | 2 / 1 | 3 / 2 | 1 / 1 |
+| `gemini-3.1-flash-lite` | `django__django-11066` | 1 / 1 | 2 / 2 | 3 / 3 | 4 / 4 | 1 / 1 |
+| `gemini-3.1-flash-lite` | `scikit-learn__scikit-learn-13439` | 1 / 1 | 2 / 2 | – / 10 | 11 / 11 | – / 1 |
+| `gemini-3.1-flash-lite` | `sympy__sympy-18189` | 1 / 1 | 2 / 2 | 3 / 3 | 4 / 4 | 1 / 1 |
+| `gemini-3.1-flash-lite` | `sympy__sympy-14711` | 1 / 1 | 2 / 2 | 4 / 4 | 5 / 5 | 1 / 1 |
+| `gemini-3.1-flash-lite` | `pydata__xarray-4629` | 1 / 1 | 3 / 4 | 3 / 4 | 4 / 5 | 1 / 1 |
+| `gemini-3.1-flash-lite` | `pytest-dev__pytest-10051` | 1 / 1 | 9 / 8 | – / 12 | 30 / 24 | – / 12 |
+| `gemini-3-flash-preview` | `sympy__sympy-13480` | 1 / – | 3 / – | 3 / – | 4 / – | 1 / – |
+| `gemini-3-flash-preview` | `django__django-11066` | 1 / – | 3 / – | 3 / – | – / – | – / – |
+| `gemini-3-flash-preview` | `scikit-learn__scikit-learn-13439` | – / – | 2 / – | 3 / – | 4 / – | 1 / – |
+| `gemini-3-flash-preview` | `sympy__sympy-18189` | 2 / – | 5 / – | 8 / – | 9 / – | 1 / – |
+| `gemini-3-flash-preview` | `sympy__sympy-14711` | – / – | – / – | – / – | – / – | – / – |
+| `gemini-3-flash-preview` | `pydata__xarray-4629` | 3 / – | 5 / – | 5 / – | 7 / – | 2 / – |
+| `gemini-3-flash-preview` | `pytest-dev__pytest-10051` | – / – | – / – | – / – | – / – | – / – |
 <!-- /table:steps-detail -->
 
 ### 4.4 Observations
@@ -237,3 +286,12 @@ it submits, so its best possible gap is 1.
   block of a reply, so nothing was edited. In its next reply the model stated
   that the fix was "already applied and tested", and submitted an empty patch.
   In series 2, it worked one step at a time and passed in 4 iterations.
+- **A model can undo a correct fix.** On `pytest-10051`, in series 2, Gemini 3.1
+  Flash-Lite had all 16 tests passing at step 12, then removed its fix. It came
+  back to the same idea at step 23 and submitted at step 24. The likely cause is
+  the test output: these tests start other tests that fail on purpose, so the
+  word "FAILED" appears even when everything passes.
+- **The fallback on the container saved two runs.** On `scikit-learn-13439`,
+  Gemini 3.1 Flash-Lite fixed the bug but submitted a sentence in one series and
+  an empty text in the other, instead of a patch. Our agent then reads the patch
+  from the container, and both runs passed.
