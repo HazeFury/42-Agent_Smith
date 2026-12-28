@@ -1,0 +1,4 @@
+task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
+pydata__xarray-4629,PASSED,PASSED,VALID,5,13.4,13404,262,@cf/qwen/qwen2.5-coder-32b-instruct,,
+sympy__sympy-13480,PASSED,PASSED,VALID,3,10.2,5153,164,@cf/qwen/qwen2.5-coder-32b-instruct,,
+sympy__sympy-18189,PASSED,PASSED,VALID,3,21.4,7393,170,@cf/qwen/qwen2.5-coder-32b-instruct,,

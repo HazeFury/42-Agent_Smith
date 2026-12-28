@@ -1,0 +1,5 @@
+date: 2026-12-28_11-40-15
+commit: 4602883
+tasks: pydata__xarray-4629 sympy__sympy-13480 sympy__sympy-18189
+time_limit: 900
+model_args: --provider-url https://api.cloudflare.com/client/v4/accounts/CLOUDFLARE_ACCOUNT_ID/ai/v1 --model-name @cf/qwen/qwen2.5-coder-32b-instruct

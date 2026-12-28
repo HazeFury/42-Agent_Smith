@@ -166,6 +166,7 @@ already in place: it is then counted in both columns.
 | `qwen3.8-27b` | 6/14 | 8 | 3.2 | 8,144 | 195 | 10.2 |
 | `nemotron-3.5-lightning` | 11/14 | 0 | 10.3 | 36,455 | 1,538 | 43.4 |
 | `command-a-03-2025` | 11/14 | 1 | 8.4 | 40,973 | 1,486 | 45.2 |
+| `qwen2.5-coder-32b` | 12/14 | 0 | 6.9 | 26,187 | 673 | 27.5 |
 <!-- /table:summary -->
 
 ### 2.2 Results by model and task
@@ -236,6 +237,13 @@ already in place: it is then counted in both columns.
 | `command-a-03-2025` | `sympy__sympy-14711` | Pass / **Fail** | 12 / 12 | 48,343 / 57,844 | 1,194 / 1,445 | 28.8 / 40.9 |
 | `command-a-03-2025` | `pydata__xarray-4629` | Pass / Pass | 4 / 4 | 12,456 / 12,457 | 253 / 254 | 11.8 / 20.3 |
 | `command-a-03-2025` | `pytest-dev__pytest-10051` | Pass / **Fail** | 19 / 28 | 82,859 / 234,372 | 3,539 / 9,891 | 83.1 / 217.3 |
+| `qwen2.5-coder-32b` | `sympy__sympy-13480` | Pass / Pass | 3 / 3 | 5,153 / 5,154 | 164 / 164 | 10.2 / 9.8 |
+| `qwen2.5-coder-32b` | `django__django-11066` | Pass / Pass | 6 / 5 | 15,198 / 12,382 | 389 / 292 | 14.9 / 11.7 |
+| `qwen2.5-coder-32b` | `scikit-learn__scikit-learn-13439` | Pass / Pass | 3 / 3 | 7,169 / 7,169 | 162 / 162 | 7.6 / 7.6 |
+| `qwen2.5-coder-32b` | `sympy__sympy-18189` | Pass / Pass | 3 / 3 | 7,393 / 7,393 | 170 / 170 | 21.4 / 21.8 |
+| `qwen2.5-coder-32b` | `sympy__sympy-14711` | Pass / Pass | 6 / 6 | 12,637 / 12,637 | 457 / 457 | 17.9 / 17.5 |
+| `qwen2.5-coder-32b` | `pydata__xarray-4629` | Pass / Pass | 5 / 5 | 13,404 / 13,306 | 262 / 272 | 13.4 / 12.3 |
+| `qwen2.5-coder-32b` | `pytest-dev__pytest-10051` | **Fail** / **Fail** | 26 / 20 | 147,806 / 99,813 | 3,853 / 2,454 | 135.4 / 83.7 |
 <!-- /table:detail -->
 
 ### 2.3 Backing data
@@ -255,6 +263,7 @@ Each series is a directory of `evaluations/swebench/`, with one
 | `qwen3.8-27b` | Groq | `2026-12-28_11-35-17`<br>`2026-12-28_11-38-17`<br>`2026-12-28_11-49-04`<br>`2026-12-28_11-52-44` | `2026-12-28_11-52-55` |
 | `nemotron-3.5-lightning` | NVIDIA | `2026-12-28_11-48-14` | `2026-12-28_11-56-10` |
 | `command-a-03-2025` | Cohere | `2026-12-28_11-48-31` | `2026-12-28_11-55-37` |
+| `qwen2.5-coder-32b` | Cloudflare | `2026-12-28_11-35-44`<br>`2026-12-28_11-40-15`<br>`2026-12-28_11-49-26`<br>`2026-12-28_12-11-34` | `2026-12-28_11-55-08`<br>`2026-12-28_12-14-12` |
 <!-- /table:backing -->
 
 ## 3. Provider reliability
@@ -279,10 +288,41 @@ Each series is a directory of `evaluations/swebench/`, with one
 | `qwen3.8-27b` | Groq | 90 | 0.50 | 1.4 | 46 | 48.9% | 8/14 |
 | `nemotron-3.5-lightning` | NVIDIA | 144 | 3.62 | 31.5 | 0 | 100.0% | 0/14 |
 | `command-a-03-2025` | Cohere | 135 | 4.11 | 24.3 | 6 | 95.6% | 1/14 |
+| `qwen2.5-coder-32b` | Cloudflare | 97 | 2.76 | 11.1 | 0 | 100.0% | 0/14 |
 <!-- /table:reliability -->
+
+**What the free tiers allow**
+
+A limit only means something once it is converted into tasks. The estimates use
+the average use per task of the runs that the provider did not stop.
+
+| Provider and model | Free limit | Source | Average use per task | Tasks possible |
+|---|---|---|---:|---:|
+| Google, `gemini-3-flash-preview` | 20 requests per day, 5 per minute | Error messages | 6.8 requests | about 3 per day |
+| Google, Flash-Lite models | Shown only in the account | Not reached | 8.7 requests | not limiting here |
+| Cloudflare, `qwen2.5-coder-32b` | 10,000 neurons per day | [Pricing][cf] | 1,632 neurons | about 6 per day |
+| Cohere, `command-a-03-2025` | 1,000 requests per month, 20 per minute | [Rate limits][co] | 8.5 requests | about 115 per month |
+| Groq, `qwen3.8-27b` | 7,000 input tokens per minute | Error messages | 8,144 input tokens | short tasks only |
+| NVIDIA, all models | Varies by model, no public figure | [FAQ][nv] | 9.6 to 16.2 requests | not limiting here |
+
+[cf]: https://developers.cloudflare.com/workers-ai/platform/pricing/
+[co]: https://docs.cohere.com/v2/docs/rate-limits
+[nv]: https://forums.developer.nvidia.com/t/nvidia-nim-faq/300317
+
+- These are averages: a hard task can use the full 30 iterations. That is more
+  than a whole day of `gemini-3-flash-preview`.
+- For Cloudflare, we convert tokens at the published rate of this model: 60,000
+  neurons per million input tokens and 90,909 per million output tokens. Our 14
+  runs used about 22,900 neurons in one day by this count, more than twice the
+  free limit, and no request was refused. So we did not observe this limit.
+- Google applies its limits per project and Groq per organisation, so several
+  keys of the same project or organisation share one quota.
 
 **Observations**
 
+- **Being concise pays.** `qwen2.5-coder-32b` passed the six exam tasks in both
+  series, in 3 to 6 iterations and never more than 22 s, without a single failed
+  request.
 - **A free tier can rule out a model by itself.** Google allows
   `gemini-3-flash-preview` only 20 requests per day and 5 per minute for each
   project, as stated in its error messages. One series of 7 tasks needs more
@@ -340,6 +380,7 @@ submitted in the same reply, before it could see the test results.
 | `qwen3.8-27b` | 1.2 | 2.2 | 2.2 | 1.0 | 6/14 |
 | `nemotron-3.5-lightning` | 2.1 | 4.7 | 3.9 | 1.0 | 11/14 |
 | `command-a-03-2025` | 2.0 | 3.5 | 5.3 | 1.0 | 11/14 |
+| `qwen2.5-coder-32b` | 2.1 | 3.5 | 3.2 | 1.0 | 12/14 |
 <!-- /table:steps -->
 
 ### 4.3 Details
@@ -410,6 +451,13 @@ submitted in the same reply, before it could see the test results.
 | `command-a-03-2025` | `sympy__sympy-14711` | 2 / 2 | 3 / 3 | 11 / – | 12 / 12 | 1 / – |
 | `command-a-03-2025` | `pydata__xarray-4629` | 2 / 2 | 3 / 3 | 3 / 3 | 4 / 4 | 1 / 1 |
 | `command-a-03-2025` | `pytest-dev__pytest-10051` | 2 / 2 | 8 / 3 | 18 / – | 19 / – | 1 / – |
+| `qwen2.5-coder-32b` | `sympy__sympy-13480` | 1 / 1 | 2 / 2 | 2 / 2 | 3 / 3 | 1 / 1 |
+| `qwen2.5-coder-32b` | `django__django-11066` | 1 / 1 | 5 / 4 | 5 / 4 | 6 / 5 | 1 / 1 |
+| `qwen2.5-coder-32b` | `scikit-learn__scikit-learn-13439` | 1 / 1 | 2 / 2 | 2 / 2 | 3 / 3 | 1 / 1 |
+| `qwen2.5-coder-32b` | `sympy__sympy-18189` | 1 / 1 | 2 / 2 | 2 / 2 | 3 / 3 | 1 / 1 |
+| `qwen2.5-coder-32b` | `sympy__sympy-14711` | 3 / 3 | 4 / 4 | 5 / 5 | 6 / 6 | 1 / 1 |
+| `qwen2.5-coder-32b` | `pydata__xarray-4629` | 3 / 3 | 4 / 4 | 4 / 4 | 5 / 5 | 1 / 1 |
+| `qwen2.5-coder-32b` | `pytest-dev__pytest-10051` | 5 / 5 | 6 / 6 | – / – | 26 / 20 | – / – |
 <!-- /table:steps-detail -->
 
 ### 4.4 Observations
@@ -441,6 +489,10 @@ submitted in the same reply, before it could see the test results.
   the code, and the model took the separator for indentation. `edit_file` needs
   the exact text, so it refused. The model sent nearly the same edit 11 times and
   used up its output tokens, on a task it had passed in 6 iterations in series 1.
+- **A good score can hide a weak point.** `qwen2.5-coder-32b` failed only
+  `pytest-10051`, twice. It reached 15 tests out of 16 at step 9, then
+  changed the same method again and again with the same result, and submitted
+  although one test still failed.
 - **The same setup does not give the same score twice.** At temperature 0,
   `command-a-03-2025` passed all 7 tasks in series 1, then 4 of 7 in series 2.
   One of these three losses comes from the quota, the two others from wrong
