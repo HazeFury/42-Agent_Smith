@@ -1979,9 +1979,9 @@ c'est la traduction de préfixe de **B.5**.
 
 ### ✅ 5.1 — Le prompt système
 
-> **Fait.** Le prompt système reste commun aux deux agents. Les consignes
-> SWE-bench sont dans `SWEBENCH_INSTRUCTIONS` (`agent_swebench.py`),
-> envoyées avec l'énoncé. Aucune ne vise une tâche précise. Le manque de
+> **Fait.** La base du prompt système reste commune aux deux agents. Les
+> consignes SWE-bench sont dans `SWEBENCH_INSTRUCTIONS` (`agent_swebench.py`),
+> ajoutées au prompt système par `PromptManager`. Aucune ne vise une tâche précise. Le manque de
 > `print()` faisait perdre jusqu'à 6 tours : d'où les exemples complets.
 
 **Problème.** Le prompt de MBPP ne convient pas : la tâche n'est plus
@@ -2235,7 +2235,7 @@ suffit : une recherche de texte fait l'affaire.
 
 > **Fait**, sous le nom `make eval-swe` : les 6 tâches du pool, ou
 > `make eval-swe IDS="sympy__sympy-13480"` pour une seule. Résultats dans
-> `evaluations/<date>-<commit>-swebench/`.
+> `evaluations/swebench/<date>/<task_id>/` (structure du sujet, VI.5).
 
 Sur le modèle de la cible MBPP existante : dump, run, validate, en une
 commande.

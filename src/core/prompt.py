@@ -1,16 +1,16 @@
 """Messages sent to the LLM: system prompt, manual and observations."""
 
 # Ce qui reste a faire sur le prompt systeme (section V.1 du sujet) :
-# - des exemples de raisonnement sur plusieurs tours ;
 # - l'annonce des imports autorises et des limites, le jour ou la sandbox
 #   les appliquera : SandboxConfig n'est pas encore honore, donc il n'y a
 #   rien a annoncer.
 # Faits ailleurs, volontairement : les outils sont documentes par le
 # manuel genere depuis le serveur MCP (src/mcp/dynamic_manual.py), et
-# l'exemple complet Thought/Code/Observation vit dans MBPP_INSTRUCTIONS,
-# du cote du benchmark.
+# les exemples Thought/Code/Observation vivent dans MBPP_INSTRUCTIONS et
+# SWEBENCH_INSTRUCTIONS, du cote du benchmark. PromptManager les ajoute au
+# prompt systeme, donc ils sont enregistres dans solution.json.
 # Generic on purpose: no benchmark and no tool name. The tools come from the
-# manual, the instructions of a benchmark from its user prompt.
+# manual, the method and examples from the instructions of the benchmark.
 SYSTEM_PROMPT = '''You solve programming tasks by writing Python code.
 
 Reply with one short Thought (2 sentences max), then exactly ONE code \
@@ -88,27 +88,31 @@ class PromptManager:
         manual: str = "",
         max_observation_chars: int = MAX_OBSERVATION_CHARS,
         empty_output_hint: str = EMPTY_OUTPUT_HINT,
+        instructions: str = "",
     ) -> None:
-        """Store the manual and the settings of the observations.
+        """Store the manual, the instructions and the observation settings.
 
         Args:
             manual: Text from SandboxRunner.manual; empty for no manual.
             max_observation_chars: Length above which an observation loses
                 its middle.
             empty_output_hint: Observation of a code that printed nothing.
+            instructions: Rules and examples shared by all the tasks of a
+                benchmark; empty for none.
         """
         self.manual = manual
         self.max_observation_chars = max_observation_chars
         self.empty_output_hint = empty_output_hint
+        self.instructions = instructions
 
     def build_system_prompt(self) -> str:
-        """Return the system prompt, followed by the manual if any."""
-        if not self.manual:
-            return SYSTEM_PROMPT
-        return (
-            f"{SYSTEM_PROMPT}\n\n{MANUAL_START}\n"
-            f"{self.manual}\n{MANUAL_END}"
-        )
+        """Return the common prompt, then the instructions and the manual."""
+        sections = [SYSTEM_PROMPT]
+        if self.instructions:
+            sections.append(self.instructions)
+        if self.manual:
+            sections.append(f"{MANUAL_START}\n{self.manual}\n{MANUAL_END}")
+        return "\n\n".join(sections)
 
     # TODO: verifier que les outils d'edition signalent les erreurs de
     # syntaxe et de lint dans leur sortie, comme l'exige le sujet.

@@ -97,7 +97,7 @@ def test_an_unreadable_container_keeps_the_final_answer(
 
 
 def test_prompt_shows_the_hints_only_if_any() -> None:
-    assert "It crashes." in build_task_prompt(make_task(""))
+    assert build_task_prompt(make_task("")) == "Issue:\nIt crashes."
     assert "Hints:" not in build_task_prompt(make_task(" \n"))
     assert "Hints:\nlook here" in build_task_prompt(make_task("look here"))
 

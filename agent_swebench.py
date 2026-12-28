@@ -77,9 +77,11 @@ DOCKER_ENV_VARS = (
 )
 PATCH_START = "diff --git "
 
-SWEBENCH_INSTRUCTIONS = '''Fix the issue below in the repository located in \
-/testbed. Your code does not run in the repository: open() and subprocess \
-cannot reach it, only the functions of the manual can.
+# Added to the system prompt: rules common to all the SWE-bench tasks. The
+# example is invented, it must never come from a real task.
+SWEBENCH_INSTRUCTIONS = '''Fix the issue given by the user in the \
+repository located in /testbed. Your code does not run in the repository: \
+open() and subprocess cannot reach it, only the functions of the manual can.
 
 Method. Replies are scarce: put every call you can already write in the same \
 block.
@@ -92,25 +94,44 @@ run_tests() in the same block, after the edit.
 reply, without any other check. If they fail, correct the fix.
 
 Tools print nothing by themselves: a call without print() shows you nothing \
-and wastes a reply. Example of a search:
+and wastes a reply.
+
+Example of a whole task, one reply at a time. The observations are sent to \
+you: never write them yourself.
 
 Thought: I look for the function named in the issue.
 ```python
-print(search_code("def convert", "*.py"))
-print(search_code("convert(", "pkg/mod.py"))
+print(search_code("def gap", "*.py"))
+print(search_code("gap(", "pkg/mod.py"))
 ```<end_code>
 
-Example of an edit:
+Observation:
+/testbed/pkg/mod.py:41 def gap(a, b):
+/testbed/pkg/mod.py:41 def gap(a, b):
 
-Thought: The sign is wrong, I fix it and run the tests.
+Thought: gap is at pkg/mod.py:41, I read it.
 ```python
-print(edit_file("/testbed/pkg/mod.py", \'\'\'    return a - b
-\'\'\', \'\'\'    return a + b
+print(read_file("/testbed/pkg/mod.py", 35, 60))
+```<end_code>
+
+Observation:
+[...]
+41: def gap(a, b):
+42:     return a + b
+[...]
+
+Thought: The sign is wrong at line 42, I fix it and run the tests.
+```python
+print(edit_file("/testbed/pkg/mod.py", \'\'\'    return a + b
+\'\'\', \'\'\'    return a - b
 \'\'\'))
 print(run_tests())
 ```<end_code>
 
-Submission:
+Observation:
+Edited /testbed/pkg/mod.py.
+[...]
+12 passed
 
 Thought: The tests pass, I submit.
 ```python
@@ -131,8 +152,8 @@ the useful paths and line numbers in your Thought.'''
 
 
 def build_task_prompt(task: SWEBenchTaskInput) -> str:
-    """Build the user prompt: instructions, issue, then hints if any."""
-    prompt = f"{SWEBENCH_INSTRUCTIONS}\n\nIssue:\n{task.problem_statement}"
+    """Build the user prompt: the issue, then its hints if any."""
+    prompt = f"Issue:\n{task.problem_statement}"
     if task.hints_text.strip():
         prompt += f"\n\nHints:\n{task.hints_text}"
     return prompt
@@ -261,6 +282,7 @@ def solve(
                         sandbox.manual,
                         MAX_OBSERVATION_CHARS,
                         EMPTY_OUTPUT_HINT,
+                        SWEBENCH_INSTRUCTIONS,
                     ),
                     SWEBenchReminders(MAX_ITERATIONS, EDIT_REMINDER_STEP),
                 )
