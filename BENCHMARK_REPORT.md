@@ -171,7 +171,8 @@ Averages per task, without the runs stopped by the provider:
 
 - **Six models solve most tasks, with 11 to 13 runs out of 14.** These gaps are too
   small to rank them on success alone: with the same settings, `command-a-03-2025`
-  solved 7 tasks in series 1 and 4 in series 2.
+  solved 7 tasks in series 1 and 4 in series 2, where one of the three others was
+  stopped by a quota.
 - **Three models were stopped by their provider, not by the tasks:** `qwen3.8-27b`,
   `gemini-3-flash-preview` and `command-a-plus-05-2026`.
 - **Failing is expensive.** A failed run uses 2 to 12 times more input tokens than a
@@ -212,20 +213,21 @@ Availability is the share of requests that got an answer.
 
 ## 4. Intermediary metrics
 
-Average iteration at which each event happens:
+Average iteration at which each event happens, in the runs where the tests end up
+passing:
 
-| Model | First read | First edit | Tests pass | Gap to submission | Runs reaching green |
+| Model | Runs where tests pass | First read | First edit | Tests pass | Gap to submission |
 |---|---:|---:|---:|---:|---:|
-| `gemini-3.5-flash-lite` | 1.7 | 4.2 | 3.5 | 1.5 | 11/14 |
-| `gemini-3.1-flash-lite` | 1.0 | 3.0 | 4.3 | 1.9 | 12/14 |
-| `gemini-3-flash-preview` | 1.8 | 3.6 | 4.4 | 1.2 | 5/14 |
-| `laguna-xs-2.1` | 1.7 | 4.5 | 4.1 | 2.1 | 12/14 |
-| `nemotron-3-nano-omni` | 4.3 | 6.7 | 6.3 | 1.0 | 6/14 |
-| `command-a-plus-05-2026` | 1.5 | 1.5 | 1.5 | 0.0 | 2/14 |
-| `qwen3.8-27b` | 1.2 | 2.2 | 2.2 | 1.0 | 6/14 |
-| `nemotron-3.5-lightning` | 2.1 | 4.7 | 3.9 | 1.0 | 11/14 |
-| `command-a-03-2025` | 2.0 | 3.5 | 5.3 | 1.0 | 11/14 |
-| `qwen2.5-coder-32b` | 2.1 | 3.5 | 3.2 | 1.0 | 12/14 |
+| `gemini-3.5-flash-lite` | 11/14 | 1.5 | 3.3 | 3.5 | 1.5 |
+| `gemini-3.1-flash-lite` | 12/14 | 1.0 | 2.6 | 4.3 | 1.9 |
+| `gemini-3-flash-preview` | 5/14 | 1.8 | 3.6 | 4.4 | 1.2 |
+| `laguna-xs-2.1` | 12/14 | 1.7 | 4.0 | 4.1 | 2.1 |
+| `nemotron-3-nano-omni` | 6/14 | 4.5 | 5.7 | 6.3 | 1.0 |
+| `command-a-plus-05-2026` | 2/14 | 1.5 | 1.5 | 1.5 | 0.0 |
+| `qwen3.8-27b` | 6/14 | 1.2 | 2.2 | 2.2 | 1.0 |
+| `nemotron-3.5-lightning` | 11/14 | 2.1 | 3.7 | 3.9 | 1.0 |
+| `command-a-03-2025` | 11/14 | 2.0 | 3.6 | 5.3 | 1.0 |
+| `qwen2.5-coder-32b` | 12/14 | 1.7 | 3.1 | 3.2 | 1.0 |
 
 - **First read / first edit:** first time the agent reads / edits a source file of its
   final patch.
@@ -233,8 +235,6 @@ Average iteration at which each event happens:
   with one failing test, so this is also when failures first decrease.
 - **Gap:** iterations between "tests pass" and `final_answer`. A gap of 1 is normal:
   the agent reads the test results, then submits.
-
-Each average only covers the runs where the event happened.
 
 What they show:
 
@@ -307,7 +307,7 @@ exam tasks in 3.3 iterations on average, instead of 5.2 (series
 |---|---|
 | `qwen2.5-coder-32b` | Excellent results (12/12, 4.2 iterations), but its daily quota covers about 6 tasks, and Cloudflare refused a request later that day |
 | `nemotron-3.5-lightning` | Good (11/12, 7.0 iterations) and much faster than Laguna, but no better on success or iterations. It uses the same provider, so it would not help if NVIDIA is down |
-| `command-a-03-2025` | Unstable: 7 tasks, then 4. Also the most expensive |
+| `command-a-03-2025` | Unstable: 7 tasks, then 4 (one stopped by a quota). Also the most expensive |
 | `nemotron-3-nano-omni` | 7/14, with many refused edits |
 | `qwen3.8-27b`, `gemini-3-flash-preview` | Free quotas too small for our agent |
 | `command-a-plus-05-2026` | 12 runs out of 14 stopped by errors |
