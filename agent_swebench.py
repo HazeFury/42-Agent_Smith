@@ -84,7 +84,8 @@ PATCH_START = "diff --git "
 # example is invented, it must never come from a real task.
 SWEBENCH_INSTRUCTIONS = '''Fix the issue given by the user in the \
 repository located in /testbed. Your code does not run in the repository: \
-open() and subprocess cannot reach it, only the functions of the manual can.
+only the functions of the manual can reach it. Never use open(), and never \
+import os or the packages of the repository.
 
 Method. Replies are scarce: put every call you can already write in the same \
 block.
@@ -145,8 +146,8 @@ Rules:
 - Always write print(tool(...)), run_tests() included.
 - old_str must be copied exactly from the file, without the line numbers, \
 and appear only once in it.
-- Do not edit the tests: they are restored before grading. Put your own \
-scripts in /tmp, never in /testbed.
+- Do not edit the tests: they are restored before grading.
+- Do not write a script to reproduce the issue: run_tests() already checks it.
 - Tests may fail for reasons unrelated to the issue: do not fix those.
 - Do not look for the solution online or in the git history.
 - You have 30 replies and 10000 output tokens in total: be brief, and never \
@@ -261,8 +262,11 @@ def solve(
         with tempfile.TemporaryDirectory(prefix="agent_smith_") as tmp_dir:
             eval_script_file = Path(tmp_dir) / "eval.sh"
             eval_script_file.write_text(task.eval_script, encoding="utf-8")
+            # The sandbox runs on the host: /testbed only exists in the
+            # container, reached through the MCP tools. The generated code
+            # needs no directory.
             with SandboxRunner(
-                config=SandboxConfig(),
+                config=SandboxConfig(allowed_directories=[]),
                 mcp_spec=MCPServerSpec(
                     command=sys.executable,
                     args=[str(MCP_SERVER_SCRIPT)],

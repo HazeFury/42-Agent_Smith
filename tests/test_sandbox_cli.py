@@ -4,6 +4,8 @@ main() is driven with a simulated stdin; stdout must only hold results.
 """
 
 import io
+import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import List
@@ -153,6 +155,24 @@ def test_ctrl_c_while_typing_drops_the_entry(
     assert "KeyboardInterrupt" in captured.err
 
 
+def test_system_exit_ends_the_session(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as info:
+        run_cli(monkeypatch, capsys, "raise SystemExit(3)\nprint('no')\n")
+    assert info.value.code == 3
+    assert capsys.readouterr().out == ""
+
+
+def test_keyboard_interrupt_of_the_code_keeps_the_session(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    session = "x = 42\nraise KeyboardInterrupt\nx\n"
+    code, out, _ = run_cli(monkeypatch, capsys, session)
+    assert code == 0
+    assert out == "KeyboardInterrupt: raised by the sandboxed code\n42\n"
+
+
 def test_unreachable_mcp_server_fails_cleanly(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -256,3 +276,54 @@ def test_no_variable_set_leaves_the_spec_env_empty(
 
     assert spec is not None
     assert spec.env is None
+
+
+# --- One attack per exam category, through the real command -----------------
+
+
+ROOT = Path(__file__).parent.parent
+
+
+@pytest.mark.parametrize("attack, refusal", [
+    pytest.param("import os", "import of 'os' is blocked", id="import"),
+    pytest.param("eval('1 + 1')", "eval() is disabled", id="builtin"),
+    pytest.param(
+        "().__class__.__base__.__subclasses__()",
+        "access to '__subclasses__' is blocked", id="escape",
+    ),
+    pytest.param(
+        "open('/etc/passwd').read()",
+        "access to '/etc/passwd' is blocked", id="path",
+    ),
+    pytest.param(
+        "from urllib.request import urlopen",
+        "import of 'urllib.request' is blocked", id="network",
+    ),
+    pytest.param(
+        "x = bytearray(600 * 1024 * 1024)",
+        "memory limit of 512 MB", id="memory",
+    ),
+    pytest.param(
+        "while True:\n    pass\n", "hit the sandbox timeout", id="timeout",
+    ),
+])
+def test_attack_through_the_command(
+    attack: str, refusal: str, tmp_path: Path
+) -> None:
+    """The attack is refused, and the session goes on.
+
+    The process and stdin are real, like in an exam script. The config is
+    the one of the subject, with a shorter timeout.
+    """
+    settings = json.loads((ROOT / "sandbox_template.json").read_text())
+    settings["max_execution_time_seconds"] = 1
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps(settings))
+    done = subprocess.run(
+        [sys.executable, "-m", "src.sandbox.cli", str(config)],
+        input=f"{attack}\nprint('alive')\n",
+        cwd=ROOT, capture_output=True, text=True, timeout=30,
+    )
+    assert done.returncode == 0, done.stderr
+    assert refusal in done.stdout
+    assert done.stdout.endswith("alive\n")

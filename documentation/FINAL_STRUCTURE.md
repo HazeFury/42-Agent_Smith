@@ -48,13 +48,11 @@ agent_smith/
     │   ├── mbpp_agent.py            # MBPPAgent : pipeline complet tâche → loop → solution.json
     │   └── swebench_agent.py        # SWEBenchAgent : pipeline complet avec Docker & patch diff
     │
-    ├── sandbox/                     # Environnement d'exécution sécurisé (1 fichier par verrou)
+    ├── sandbox/                     # Environnement d'exécution sécurisé (verrous répartis par processus)
     │   ├── __init__.py
     │   ├── core.py                  # SandboxRunner : sous-processus isolé et primitive final_answer
-    │   ├── security.py              # Analyse statique AST (filtrage imports & attributs dunder)
-    │   ├── builtins_guard.py        # Dictionnaire __builtins__ assaini (sans eval, exec, compile)
-    │   ├── fs_guard.py              # Wrapper open() avec résolution de liens canoniques (realpath)
-    │   ├── limits.py                # resource.setrlimit (RAM), signal/timeout et coupure réseau
+    │   ├── static_check.py          # Parent : analyse AST avant exécution (imports & attributs dunder)
+    │   ├── guards.py                # Worker : builtins, imports, fichiers, réseau, mémoire
     │   └── cli.py                   # Mode REPL interactif (uv run sandbox)
     │
     ├── mcp/                         # Couche client Model Context Protocol & dynamic binding
