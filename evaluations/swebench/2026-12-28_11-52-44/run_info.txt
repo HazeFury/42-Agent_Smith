@@ -1,0 +1,5 @@
+date: 2026-12-28_11-52-44
+commit: c65db2f
+tasks: pytest-dev__pytest-10051
+time_limit: 900
+model_args: --provider-url https://api.groq.com/openai/v1 --model-name qwen/qwen3.8-27b

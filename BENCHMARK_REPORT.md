@@ -92,7 +92,7 @@ Every model runs under the same conditions:
 
 | Setting | Value |
 |---|---|
-| Agent | Same commit, prompt and tools for all models |
+| Agent | Same code, prompt and tools for all models (frozen at commit `7a47c41`) |
 | Runs | 2 per model and task, i.e. 140 runs |
 | Temperature | 0 |
 | Limits per task | 30 iterations, 300,000 input tokens, 10,000 output tokens, 900 s |
@@ -104,6 +104,14 @@ Fallback is disabled because our agent normally switches model when a provider
 fails, which would mix two models in one result. A run stopped by a quota or a
 provider error is kept and reported as such: availability is part of what we
 measure.
+
+Two exceptions to a plain "two series per model":
+
+- **Discarded series.** Four series of `command-a-03-2025` were launched by
+  mistake in two terminals at once. They shared one quota and hit its limit
+  together, so we discarded all four and ran two new series one after the other.
+- **Split series.** Some series of Groq and Cloudflare were run in several parts
+  to fit their free quotas. Section 2.3 lists every directory.
 
 To reproduce one series:
 
@@ -118,7 +126,8 @@ Each series is written to `evaluations/swebench/YYYY-MM-DD_HH-MM-SS/`: one
 directory per task (`task.json`, `solution.json`, `stdout.log`, `stderr.log`),
 a `summary.csv` and a `run_info.txt` (date, commit, tasks, options). For the
 series behind this report, the solutions, the summary and the run information
-are versioned in this repository.
+are versioned in this repository. The Cloudflare URL contains our account
+identifier: it is replaced by `CLOUDFLARE_ACCOUNT_ID` in these files.
 
 ### 1.5 Limits of this setup
 
@@ -154,6 +163,7 @@ already in place: it is then counted in both columns.
 | `laguna-xs-2.1` | 12/14 | 0 | 9.6 | 34,538 | 636 | 247.9 |
 | `nemotron-3-nano-omni` | 7/14 | 0 | 16.1 | 60,593 | 5,890 | 123.7 |
 | `command-a-plus-05-2026` | 2/14 | 12 | 1.5 | 4,454 | 5,436 | 34.5 |
+| `qwen3.8-27b` | 6/14 | 8 | 3.2 | 8,144 | 195 | 10.2 |
 <!-- /table:summary -->
 
 ### 2.2 Results by model and task
@@ -203,6 +213,13 @@ already in place: it is then counted in both columns.
 | `command-a-plus-05-2026` | `sympy__sympy-14711` | Error / Error | – / – | – / – | – / – | – / – |
 | `command-a-plus-05-2026` | `pydata__xarray-4629` | Error / Pass | – / 2 | – / 7,739 | – / 8,000 | – / 47.8 |
 | `command-a-plus-05-2026` | `pytest-dev__pytest-10051` | Error / Error | – / – | – / – | – / – | – / – |
+| `qwen3.8-27b` | `sympy__sympy-13480` | Pass / Pass | 3 / 3 | 5,555 / 5,555 | 187 / 169 | 6.8 / 6.7 |
+| `qwen3.8-27b` | `django__django-11066` | Pass / Quota | 3 / 1 | 10,156 / 2,008 | 150 / 43 | 4.9 / 1.9 |
+| `qwen3.8-27b` | `scikit-learn__scikit-learn-13439` | Quota / Quota | 5 / 2 | 14,567 / 3,193 | 262 / 100 | 5.4 / 2.0 |
+| `qwen3.8-27b` | `sympy__sympy-18189` | Pass / Pass | 3 / 3 | 7,870 / 7,870 | 225 / 225 | 18.8 / 17.5 |
+| `qwen3.8-27b` | `sympy__sympy-14711` | Quota / Quota | 2 / 7 | 3,020 / 14,300 | 151 / 623 | 3.1 / 5.3 |
+| `qwen3.8-27b` | `pydata__xarray-4629` | Pass / Quota | 4 / 2 | 11,855 / 4,097 | 216 / 87 | 6.5 / 2.2 |
+| `qwen3.8-27b` | `pytest-dev__pytest-10051` | Quota / Quota | 5 / 1 | 13,583 / 1,546 | 455 / 72 | 4.9 / 2.4 |
 <!-- /table:detail -->
 
 ### 2.3 Backing data
@@ -219,6 +236,7 @@ Each series is a directory of `evaluations/swebench/`, with one
 | `laguna-xs-2.1` | NVIDIA | `2026-12-28_10-08-32` | `2026-12-28_10-41-49` |
 | `nemotron-3-nano-omni` | NVIDIA | `2026-12-28_11-12-12` | `2026-12-28_11-27-18` |
 | `command-a-plus-05-2026` | Cohere | `2026-12-28_11-40-33` | `2026-12-28_11-41-55` |
+| `qwen3.8-27b` | Groq | `2026-12-28_11-35-17`<br>`2026-12-28_11-38-17`<br>`2026-12-28_11-49-04`<br>`2026-12-28_11-52-44` | `2026-12-28_11-52-55` |
 <!-- /table:backing -->
 
 ## 3. Provider reliability
@@ -240,6 +258,7 @@ Each series is a directory of `evaluations/swebench/`, with one
 | `laguna-xs-2.1` | NVIDIA | 134 | 25.23 | 70.8 | 0 | 100.0% | 0/14 |
 | `nemotron-3-nano-omni` | NVIDIA | 227 | 7.03 | 78.4 | 1 | 99.6% | 0/14 |
 | `command-a-plus-05-2026` | Cohere | 18 | 11.48 | 25.2 | 12 | 33.3% | 12/14 |
+| `qwen3.8-27b` | Groq | 90 | 0.50 | 1.4 | 46 | 48.9% | 8/14 |
 <!-- /table:reliability -->
 
 **Observations**
@@ -254,6 +273,13 @@ Each series is a directory of `evaluations/swebench/`, with one
 - **Available does not mean fast.** NVIDIA answered every request of
   `laguna-xs-2.1`, but took 25 s on average and up to 71 s. A task that uses its
   30 iterations then takes about 12 of the 15 minutes allowed.
+- **The fastest provider finished the fewest long tasks.** Groq answered in 0.5 s
+  on average, but its free tier accepts 7,000 input tokens per minute, and one
+  request of our agent can use more than 4,000. The quota stopped 8 of the 14
+  runs of `qwen3.8-27b`, and the 6 others all passed. This was with two keys from
+  two Groq organisations, so with two separate quotas: a single key would
+  probably be stopped sooner. Our agent also gives up after a few seconds, while
+  this limit is counted per minute.
 - **Some errors are not about quotas.** Cohere stopped 12 of the 14 runs of
   `command-a-plus-05-2026` with an HTTP 422 error, "No valid response generated".
   Eleven of them were stopped at the first request. Our agent does not retry this
@@ -291,6 +317,7 @@ submitted in the same reply, before it could see the test results.
 | `laguna-xs-2.1` | 1.7 | 4.5 | 4.1 | 2.1 | 12/14 |
 | `nemotron-3-nano-omni` | 4.3 | 6.7 | 6.3 | 1.0 | 6/14 |
 | `command-a-plus-05-2026` | 1.5 | 1.5 | 1.5 | 0.0 | 2/14 |
+| `qwen3.8-27b` | 1.2 | 2.2 | 2.2 | 1.0 | 6/14 |
 <!-- /table:steps -->
 
 ### 4.3 Details
@@ -340,6 +367,13 @@ submitted in the same reply, before it could see the test results.
 | `command-a-plus-05-2026` | `sympy__sympy-14711` | – / – | – / – | – / – | – / – | – / – |
 | `command-a-plus-05-2026` | `pydata__xarray-4629` | – / 2 | – / 2 | – / 2 | – / 2 | – / 0 |
 | `command-a-plus-05-2026` | `pytest-dev__pytest-10051` | – / – | – / – | – / – | – / – | – / – |
+| `qwen3.8-27b` | `sympy__sympy-13480` | 1 / 1 | 2 / 2 | 2 / 2 | 3 / 3 | 1 / 1 |
+| `qwen3.8-27b` | `django__django-11066` | 1 / – | 2 / – | 2 / – | 3 / – | 1 / – |
+| `qwen3.8-27b` | `scikit-learn__scikit-learn-13439` | – / – | – / – | – / – | – / – | – / – |
+| `qwen3.8-27b` | `sympy__sympy-18189` | 1 / 1 | 2 / 2 | 2 / 2 | 3 / 3 | 1 / 1 |
+| `qwen3.8-27b` | `sympy__sympy-14711` | – / – | – / – | – / – | – / – | – / – |
+| `qwen3.8-27b` | `pydata__xarray-4629` | 2 / – | 3 / – | 3 / – | 4 / – | 1 / – |
+| `qwen3.8-27b` | `pytest-dev__pytest-10051` | – / – | – / – | – / – | – / – | – / – |
 <!-- /table:steps-detail -->
 
 ### 4.4 Observations

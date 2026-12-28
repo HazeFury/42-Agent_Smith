@@ -1,0 +1,4 @@
+task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
+pydata__xarray-4629,PASSED,PASSED,VALID,4,6.5,11855,216,qwen/qwen3.8-27b,,
+sympy__sympy-13480,PASSED,PASSED,VALID,3,6.8,5555,187,qwen/qwen3.8-27b,,
+sympy__sympy-18189,PASSED,PASSED,VALID,3,18.8,7870,225,qwen/qwen3.8-27b,,
