@@ -516,6 +516,7 @@ exact change.
 |---|---|---|
 | Without hints | The `hints_text` of the task is not given to the model | `2026-12-28_12-22-26`, `2026-12-28_12-27-44` |
 | Without reminders | The agent no longer adds a note after each observation: steps used, "nothing is edited yet", "submit now" | `2026-12-28_12-41-34`, `2026-12-28_12-47-25` |
+| With the quote rule | The system prompt also says: only the first code block runs, so quote code between backticks and never in a block | `2026-12-28_13-10-49`, `2026-12-28_13-17-25` |
 
 ### 5.2 Results
 
@@ -528,6 +529,8 @@ exact change.
 | Without hints | 3 tasks without hints | 3/6 | 16.7 | 78,221 | 1,978 | 29.4 |
 | Without reminders | 4 tasks with hints | 8/8 | 5.4 | 16,644 | 427 | 20.7 |
 | Without reminders | 3 tasks without hints | 3/6 | 17.3 | 68,590 | 1,090 | 36.9 |
+| With the quote rule | 4 tasks with hints | 8/8 | 5.2 | 16,513 | 432 | 17.7 |
+| With the quote rule | 3 tasks without hints | 4/6 | 12.0 | 51,895 | 628 | 44.7 |
 <!-- /table:ablation -->
 
 Iterations by task, series 1 / series 2:
@@ -538,6 +541,7 @@ Iterations by task, series 1 / series 2:
 | Reference | 3 / 3 | 2 (fail) / 4 | 10 / 10 | 3 / 3 | 5 / 7 | 4 / 4 | 27 (fail) / 30 (fail) |
 | Without hints | 3 / 4 | 4 / 3 | 11 / 17 | 12 / 16 | 25 (fail) / 16 | 4 / 4 | 21 (fail) / 30 (fail) |
 | Without reminders | 3 / 3 | 4 / 5 | 11 / 10 | 3 / 4 | 30 (fail) / 6 | 4 / 4 | 30 (fail) / 30 (fail) |
+| With the quote rule | 3 / 3 | 4 / 5 | 8 / 11 | 5 / 3 | 8 / 12 | 3 / 4 | 23 (fail) / 22 (fail) |
 <!-- /table:ablation-detail -->
 
 ### 5.3 Effect of the hints
@@ -573,3 +577,29 @@ A pass on `sympy-18189` with hints says little about a model.
 This suggests that the reminders push the model to act, but the sample is too
 small to prove it. They cost few tokens and we keep them. They do not work on
 every model: Nemotron 3.5 Lightning ignored them twice (section 4.4).
+
+### 5.5 Effect of the quote rule
+
+Our agent runs only the first code block of a reply. When the model quotes code in
+a block before its real command, the command is ignored and the step is lost. This
+variant adds a rule against it, where the two others remove something.
+
+- **Fewer ignored blocks.** This happened in 1 step out of 114 with the rule,
+  against 3 out of 115 in the reference.
+- **One more task solved, 12/14 against 11/14.** The difference is `django-11066`,
+  which the reference lost in series 1 because of a reply with ten code blocks:
+  the very problem the rule targets. This is still a single run.
+- **No help on the hardest task.** `pytest-10051` failed twice in both variants.
+
+An earlier trial had made us drop this rule: on `pytest-10051`, it had failed three
+times out of three, and the model explained its steps less often. This larger
+test does not confirm that it harms the agent, nor does it prove that it helps.
+
+### 5.6 What the ablations show
+
+- **No change moved the score by more than one task out of 14**, which is within
+  chance. The score alone cannot justify any of these three features.
+- **The steps tell more than the score.** They show that hints can contain the
+  answer, and that without reminders the model may never try an edit.
+- **Two series are not enough for small effects.** The same task with the same
+  prompt took from 5 to 25 iterations (`sympy-14711`).
