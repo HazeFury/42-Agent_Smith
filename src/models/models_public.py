@@ -3,6 +3,7 @@
 Defines the JSON schema the moulinette expects in solution.json.
 """
 
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Union
@@ -158,10 +159,12 @@ class SandboxConfig(BaseModel):
     )
     max_execution_time_seconds: int = Field(
         default=30,
+        gt=0,
         description="Maximum wall-clock time for a single sandbox execution",
     )
     max_memory_mb: int = Field(
         default=512,
+        gt=0,
         description="Maximum memory in megabytes for sandbox execution",
     )
 
@@ -182,6 +185,18 @@ class SandboxConfig(BaseModel):
                 ):
                     return True
         return False
+
+    def is_path_authorized(self, path: Union[str, Path]) -> bool:
+        """Check whether a path is inside one of the allowed directories.
+
+        realpath() follows the symbolic links and resolves "..", so what
+        is compared is the file that would really be opened.
+        """
+        real_path = Path(os.path.realpath(path))
+        return any(
+            real_path.is_relative_to(os.path.realpath(directory))
+            for directory in self.allowed_directories
+        )
 
 
 class MBPPTaskInput(BaseModel):

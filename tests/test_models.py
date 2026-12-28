@@ -34,6 +34,51 @@ class TestSandboxConfigDefaults:
         assert not SandboxConfig().is_import_authorized("os")
 
 
+class TestSandboxConfigLimits:
+    """A limit of zero or less has no meaning."""
+
+    @pytest.mark.parametrize("field", [
+        "max_memory_mb", "max_execution_time_seconds",
+    ])
+    @pytest.mark.parametrize("value", [0, -1])
+    def test_limits_are_positive(self, field: str, value: int) -> None:
+        with pytest.raises(ValidationError, match=field):
+            SandboxConfig.model_validate({field: value})
+
+
+class TestSandboxConfigPathAuthorization:
+    """Test suite for SandboxConfig.is_path_authorized."""
+
+    @pytest.mark.parametrize("path, expected", [
+        ("agent", True),
+        ("agent/a.py", True),
+        ("agent/new/dir/b.py", True),
+        ("agent/../agent/a.py", True),
+        ("agent/../secret.txt", False),
+        ("agent-evil/a.py", False),
+        ("agent/link", False),
+        ("agent/link/passwd", False),
+        ("secret.txt", False),
+        ("", False),
+    ])
+    def test_is_path_authorized(
+        self, tmp_path: Path, path: str, expected: bool
+    ) -> None:
+        """'..', links and look-alike names do not leave the directory."""
+        (tmp_path / "agent").mkdir()
+        (tmp_path / "agent" / "link").symlink_to("/etc")
+        config = SandboxConfig(allowed_directories=[str(tmp_path / "agent")])
+        assert config.is_path_authorized(tmp_path / path) is expected
+
+    def test_relative_path_depends_on_the_current_directory(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        config = SandboxConfig(allowed_directories=[str(tmp_path)])
+        assert not config.is_path_authorized("a.py")
+        monkeypatch.chdir(tmp_path)
+        assert config.is_path_authorized("a.py")
+
+
 class TestSandboxConfigImportAuthorization:
     """Test suite for SandboxConfig.is_import_authorized."""
 
@@ -65,6 +110,17 @@ class TestSandboxConfigImportAuthorization:
         config = SandboxConfig(authorized_imports=["collections.*"])
         assert not config.is_import_authorized("collections_extended")
         assert not config.is_import_authorized("collections_utils")
+
+    @pytest.mark.parametrize("name", [
+        "mat", "mathematics", "os.math", "",
+        ".", ".*", "*", "json.decoder", "Math", " math",
+    ])
+    def test_is_import_authorized_edge_cases(self, name: str) -> None:
+        """Names close to an authorized one must still be rejected."""
+        config = SandboxConfig(
+            authorized_imports=["math", "math.*", "collections.*", "json"]
+        )
+        assert not config.is_import_authorized(name)
 
     def test_mixed_rules_allowlist(self) -> None:
         """Ensure mixed exact and wildcard rules work simultaneously."""

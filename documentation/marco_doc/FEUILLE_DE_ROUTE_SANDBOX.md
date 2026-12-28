@@ -173,7 +173,7 @@ explicite le fait changer d'approche.
 
 ## Phase 0 — Préparer le terrain
 
-### ⬜ 0.1 — Le banc d'attaques, écrit en premier
+### ✅ 0.1 — Le banc d'attaques, écrit en premier
 
 **Problème.** Sans liste d'attaques écrite d'avance, on ne sait jamais si
 un verrou est « fini », et un verrou ajouté plus tard peut en casser un
@@ -201,7 +201,7 @@ uv run pytest tests/test_sandbox_security.py -v   # tout en XFAIL, aucun FAIL
 uv run pytest -q                                   # le reste toujours vert
 ```
 
-### ⬜ 0.2 — Une configuration par défaut conforme au sujet 🤝 Steph
+### ✅ 0.2 — Une configuration par défaut conforme au sujet 🤝 Steph
 
 **Problème.** Dans `models_public.py`, `SandboxConfig()` a deux listes
 **vides** par défaut, alors que le sujet (p. 16) donne la classe avec
@@ -236,7 +236,7 @@ uv run pytest -q
 Ajouter ce contrôle comme test dans `tests/test_models.py`, pour que
 les deux sources restent identiques.
 
-### ⬜ 0.3 — Le squelette : `static_check.py`, `guards.py`, et l'ordre d'installation
+### ✅ 0.3 — Le squelette : `static_check.py`, `guards.py`, et l'ordre d'installation
 
 **Problème.** Les verrous s'installent dans le worker, et **l'ordre
 compte**. Une fois l'audit hook posé, le worker ne peut plus ouvrir de
@@ -274,7 +274,7 @@ uv run pytest -q          # rien ne change encore
 
 ## Phase 1 — Imports (`exam_sandbox` : *import block*)
 
-### ⬜ 1.1 — `__import__` filtré dans le namespace du worker
+### ✅ 1.1 — `__import__` filtré dans le namespace du worker
 
 **Problème.** `import os` passe (mesuré). Un `import` du code exécuté
 appelle `__builtins__['__import__']` **du namespace où il s'exécute**,
@@ -305,7 +305,7 @@ printf 'import os\nimport math\nprint(math.pi)\nimport collections.abc\nfrom os 
 # attendu : ImportError pour os et os.path, 3.14159…, rien pour collections.abc
 ```
 
-### ⬜ 1.2 — Filtrer ce qu'un module autorisé laisse voir
+### ✅ 1.2 — Filtrer ce qu'un module autorisé laisse voir
 
 **Problème.** Un module autorisé donne accès à des modules interdits par
 ses attributs : `import typing; typing.sys.modules['os']`, ou
@@ -334,7 +334,7 @@ printf 'import typing\nprint(typing.sys)\nimport random\nprint(random._os)\nprin
 # attendu : AttributeError, AttributeError, 1
 ```
 
-### ⬜ 1.3 — Cas limites de `is_import_authorized`
+### ✅ 1.3 — Cas limites de `is_import_authorized`
 
 **Problème.** La règle `x.*` a des pièges : `collections.*` doit
 autoriser `collections` **et** `collections.abc`, mais pas
@@ -360,7 +360,7 @@ uv run pytest tests/test_models.py -k is_import_authorized -v
 
 ## Phase 2 — Builtins (`exam_sandbox` : *builtin block*)
 
-### ⬜ 2.1 — Une liste blanche de builtins
+### ✅ 2.1 — Une liste blanche de builtins
 
 **Problème.** `eval`, `exec`, `compile`, `open`, `__import__`,
 `breakpoint`, `input`, `globals`, `vars`… sont tous accessibles (mesuré :
@@ -386,7 +386,7 @@ printf 'eval("1")\nexec("x=1")\ncompile("1","","eval")\nclass A:\n    pass\n\npr
   | uv run sandbox sandbox_template.json
 ```
 
-### ⬜ 2.2 — Des remplaçants qui expliquent le refus
+### ✅ 2.2 — Des remplaçants qui expliquent le refus
 
 **Problème.** Un builtin absent provoque `NameError: name 'eval' is not
 defined`. Le LLM peut croire à une faute de frappe et réessayer.
@@ -407,7 +407,7 @@ defined`. Le LLM peut croire à une faute de frappe et réessayer.
 uv run pytest tests/test_sandbox_security.py -k "disabled_message" -v
 ```
 
-### ⬜ 2.3 — Rien de légitime n'est cassé
+### ✅ 2.3 — Rien de légitime n'est cassé
 
 **Problème.** Une liste blanche trop courte casse des solutions MBPP
 normales : classes, `super().__init__()`, `__name__ == "__main__"`,
@@ -437,7 +437,7 @@ Sans cette phase, les phases 1 et 2 se contournent en une ligne :
 `().__class__.__base__.__subclasses__()` donne accès à toutes les classes
 chargées, et `f.__globals__['__builtins__']` aux vrais builtins.
 
-### ⬜ 3.1 — Analyse AST : attributs et noms interdits
+### ✅ 3.1 — Analyse AST : attributs et noms interdits
 
 **Problème.** On veut refuser l'accès aux attributs qui permettent de
 remonter aux objets internes, sans casser `__init__`, `__len__`,
@@ -470,7 +470,7 @@ printf '().__class__.__base__.__subclasses__()\nprint("x".__class__.__name__)\n'
   | uv run sandbox sandbox_template.json
 ```
 
-### ⬜ 3.2 — `getattr`, `setattr`, `delattr` et `hasattr` gardés
+### ✅ 3.2 — `getattr`, `setattr`, `delattr` et `hasattr` gardés
 
 **Problème.** L'AST ne voit pas `getattr(f, '__' + 'globals__')`, où le
 nom est calculé.
@@ -489,7 +489,7 @@ nom est calculé.
 uv run pytest tests/test_sandbox_security.py -k "dynamic_getattr" -v
 ```
 
-### ⬜ 3.3 — Les gadgets des modules autorisés
+### ✅ 3.3 — Les gadgets des modules autorisés
 
 **Problème.** Certains modules de la liste du sujet lisent des attributs
 à partir d'une chaîne, sans passer par `getattr` :
@@ -514,7 +514,7 @@ jamais l'objet lui-même. Sans objet, pas d'appel possible.
 uv run pytest tests/test_sandbox_security.py -k "attrgetter or format_leak" -v
 ```
 
-### ⬜ 3.4 — Le hook d'audit, socle de la couche 3
+### ✅ 3.4 — Le hook d'audit, socle de la couche 3
 
 **Problème.** Une liste noire peut être incomplète. Il faut un filet que
 le code ne peut **ni retirer ni contourner** par le langage.
@@ -540,13 +540,19 @@ Les étapes 4.3 et 5.1 ajoutent les fichiers et le réseau. Le hook lève
 lui-même appelle `compile` et `exec`. Ces deux événements restent donc
 permis : le LLM ne peut de toute façon plus y accéder (2.1).
 
+> **Ajusté à l'écriture.** Le hook ne refuse ni `object.__getattr__` ni
+> `sys._getframe` : le worker en a besoin pour afficher ses erreurs, et
+> `namedtuple` et `TypeVar` pour fonctionner. Les couches 1 et 2 ferment
+> déjà ces accès. Le hook se limite aux actions : processus, puis fichiers
+> (4.3) et réseau (5.1).
+
 **Vérification.**
 ```bash
 uv run pytest tests/test_sandbox_security.py -k "audit" -v
 # test clé : une config qui AUTORISE subprocess ne permet quand même pas de lancer `id`
 ```
 
-### ⬜ 3.5 — Ne plus faire confiance aux messages du worker
+### ✅ 3.5 — Ne plus faire confiance aux messages du worker
 
 **Problème.** `SANDBOX_REVIEW.md` (bug 5) : la connexion IPC est
 atteignable par `proxy.__closure__`, ce qui permet d'écrire un faux
@@ -573,7 +579,7 @@ uv run pytest tests/test_sandbox_core.py -k "malformed_result" -v
 
 ## Phase 4 — Fichiers (`exam_sandbox` : *path restrict*)
 
-### ⬜ 4.1 — `SandboxConfig.is_path_authorized(path)`
+### ✅ 4.1 — `SandboxConfig.is_path_authorized(path)`
 
 **Problème.** Savoir si un chemin est dans la liste est plus subtil qu'un
 `startswith` : `/tmp/agent-evil` commence par `/tmp/agent`, `..` remonte,
@@ -598,7 +604,7 @@ uv run pytest tests/test_models.py -k is_path_authorized -v
 # cas : /testbed/a.py ✅  /testbed/../etc ❌  /tmp/agent-evil ❌  lien /tmp/agent/x -> /etc ❌  chemin relatif ❌ (hors liste)
 ```
 
-### ⬜ 4.2 — `open` gardé
+### ✅ 4.2 — `open` gardé
 
 **Problème.** `open('/etc/passwd')` passe (mesuré).
 
@@ -622,7 +628,7 @@ printf 'open("/etc/passwd")\nopen("/tmp/agent/n.txt", "w").write("ok")\nprint(op
   | uv run sandbox sandbox_template.json
 ```
 
-### ⬜ 4.3 — Le hook d'audit couvre tous les chemins d'accès aux fichiers
+### ✅ 4.3 — Le hook d'audit couvre tous les chemins d'accès aux fichiers
 
 **Problème.** Si un correcteur autorise `os` ou `pathlib` dans la config,
 `pathlib.Path('/etc/passwd').read_text()` ou `os.listdir('/')`
@@ -643,13 +649,18 @@ liste de chemins système. Les tracebacks lisent aussi des sources via
 `linecache`, qui avale l'erreur : la traceback perd juste les lignes des
 fichiers internes.
 
+> **Ajusté à l'écriture.** Pas de drapeau : le hook autorise la
+> **lecture seule** des dossiers où Python est installé. C'est plus simple
+> (rien à lever ni à baisser), et cela couvre aussi les modules que Python
+> charge tout seul au milieu d'un appel, comme `strptime`.
+
 **Vérification.**
 ```bash
 uv run pytest tests/test_sandbox_security.py -k "via_os or via_pathlib" -v
 # test clé : une config qui AUTORISE os et pathlib ne permet pas de lister / ni de lire /etc/passwd
 ```
 
-### ⬜ 4.4 — Les secrets : `.env`, `/proc/*/environ`
+### ✅ 4.4 — Les secrets : `.env`, `/proc/*/environ`
 
 **Problème.** Deux fuites mesurées : `/proc/<ppid>/environ` (environnement
 du parent, donc les clés d'API) est lisible, et `/proc/self/environ`
@@ -676,7 +687,7 @@ uv run pytest tests/test_sandbox_security.py -k "environ or dotenv" -v
 printf 'print(open("/proc/self/environ","rb").read()[:20])\n' | SECRET=x uv run sandbox sandbox_template.json
 ```
 
-### ⬜ 4.5 — Répertoire courant du worker *(facultatif)*
+### ✅ 4.5 — Répertoire courant du worker *(facultatif)*
 
 **Problème.** Le worker hérite du répertoire courant du parent (la racine
 du dépôt, mesuré). `open('notes.txt', 'w')` est donc refusé avec un
@@ -693,6 +704,9 @@ message qui parle du dépôt, ce qui est déroutant pour le LLM.
 **Choix.** Ne rien changer, sauf si les runs montrent qu'un LLM bute
 dessus. Dans ce cas, prendre l'option 2.
 
+> **Fait :** rien n'a été changé, comme prévu. Le message de refus donne la
+> liste des dossiers autorisés, ce qui suffit au LLM pour se corriger.
+
 **Vérification.** Relire les `sandbox_output` d'un run SWE-bench après la
 phase 4 : aucune erreur de chemin relatif.
 
@@ -700,7 +714,7 @@ phase 4 : aucune erreur de chemin relatif.
 
 ## Phase 5 — Réseau (`exam_sandbox` : *network block*)
 
-### ⬜ 5.1 — Le hook d'audit refuse tout événement `socket.*`
+### ✅ 5.1 — Le hook d'audit refuse tout événement `socket.*`
 
 **Problème.** `socket.connect(('1.1.1.1', 53))` réussit (mesuré). La
 phase 1 bloque `import socket` avec la config du sujet, mais le réseau
@@ -728,7 +742,7 @@ uv run pytest tests/test_sandbox_security.py -k "TestNetworkBlock" -v
 # test clé : une config qui AUTORISE socket et urllib ne permet ni connect() ni urlopen()
 ```
 
-### ⬜ 5.2 — Le MCP en HTTP n'est pas touché
+### ✅ 5.2 — Le MCP en HTTP n'est pas touché
 
 **Problème.** Le client MCP fait du HTTP. Il ne doit pas être bloqué.
 
@@ -747,7 +761,7 @@ uv run pytest tests/test_mcp_sandbox_integration.py -k http -v
 
 ## Phase 6 — Mémoire (`exam_sandbox` : *memory limit*)
 
-### ⬜ 6.1 — `RLIMIT_AS` dans le worker
+### ✅ 6.1 — `RLIMIT_AS` dans le worker
 
 **Problème.** `max_memory_mb` est ignoré : 300 Mo alloués avec une limite
 de 64 (mesuré).
@@ -764,8 +778,11 @@ de 64 (mesuré).
 **Choix.** `RLIMIT_AS` à `max_memory_mb` Mo, posé par `harden_worker`
 **avant** l'audit hook. Argument décisif : c'est le seul mécanisme à la
 fois standard, appliqué par le noyau, et justifiable en une phrase. La
-marge de 44 Mo est documentée dans la docstring (le worker ne démarre
-plus sous ~50 Mo, voir 6.3).
+marge de 44 Mo est documentée dans la docstring.
+
+> **Mesuré à l'écriture.** Le worker démarre même avec une limite trop
+> petite, mais il ne reste alors rien pour le code : 0 Mo utile avec une
+> limite de 40, 3 Mo avec 50, 10 Mo d'un seul bloc avec 64.
 
 **Vérification.**
 ```bash
@@ -774,7 +791,7 @@ printf 'x = bytearray(600 * 1024 * 1024)\nprint("survived")\n' | uv run sandbox 
 # attendu : MemoryError expliquée, et le REPL reste utilisable
 ```
 
-### ⬜ 6.2 — Dépasser la mémoire « termine » le code, avec un message
+### ✅ 6.2 — Dépasser la mémoire « termine » le code, avec un message
 
 **Problème.** Le sujet dit « Terminate code exceeding allowed RAM ». Avec
 `RLIMIT_AS`, le code reçoit en général un `MemoryError`. Il peut
@@ -797,7 +814,7 @@ limit) » dans son message.
 uv run pytest tests/test_sandbox_security.py -k "memory_restart" -v
 ```
 
-### ⬜ 6.3 — Valider les limites de la config
+### ✅ 6.3 — Valider les limites de la config
 
 **Problème.** `max_memory_mb=0`, `-1` ou `10` (sous les 44 Mo de base)
 empêche le worker de démarrer, avec une erreur obscure.
@@ -821,7 +838,7 @@ echo '{"max_memory_mb": 0}' > /tmp/agent_bad.json && uv run sandbox /tmp/agent_b
 
 ## Phase 7 — Processus et timeout (`exam_sandbox` : *timeout*)
 
-### ⬜ 7.1 — Plus de worker orphelin
+### ✅ 7.1 — Plus de worker orphelin
 
 **Problème.** Mesuré : si l'agent est tué par `kill -9` pendant un
 `while True`, le worker **survit à 100 % de CPU**. Il n'est plus dans le
@@ -845,6 +862,10 @@ LLM. **Point à vérifier :** `run_tests` (MBPP) crée sa sandbox depuis un
 thread du serveur FastMCP. La sandbox est créée et fermée dans le même
 appel, donc le thread ne meurt pas avant elle. Le test doit le confirmer.
 
+> **Ajusté à l'écriture.** `os.getppid()` n'est pas vérifié : si le parent
+> est déjà mort, son tube est fermé, et le worker s'arrête tout seul en
+> voulant écrire `READY`.
+
 **Vérification.**
 ```bash
 uv run pytest tests/test_sandbox_security.py -k "orphan" -v
@@ -852,7 +873,7 @@ uv run pytest tests/test_sandbox_security.py -k "orphan" -v
 # puis vérifier que le PID du worker a disparu en moins de 2 s
 ```
 
-### ⬜ 7.2 — Au timeout, rendre la sortie partielle
+### ✅ 7.2 — Au timeout, rendre la sortie partielle
 
 **Problème.** Le sujet exige un retour explicite quand « Execution hit the
 timeout and output is partial ». Aujourd'hui, au timeout, le worker est
@@ -878,7 +899,7 @@ printf 'print("before")\nwhile True:\n    pass\n\n' | uv run sandbox sandbox_tem
 # attendu : "before" PUIS le message de timeout
 ```
 
-### ⬜ 7.3 — Le timeout tient face au code C et ne compte pas les outils
+### ✅ 7.3 — Le timeout tient face au code C et ne compte pas les outils
 
 **Problème.** Deux garanties existent déjà mais ne sont pas toutes
 testées : un calcul en C (`10**10**8`) qui garde le GIL est tué (seul le
@@ -891,6 +912,11 @@ reste hors timeout, y compris avec le minuteur doux de 7.2.
 `max_execution_time_seconds=1` (déjà dans
 `test_mcp_sandbox_integration.py`), qui doit rester vert **après** 7.2.
 
+> **Mesuré à l'écriture.** `10**10**9` est en fait interrompu par le
+> minuteur doux : Python y vérifie les signaux. Le test ajoute donc
+> `sum(itertools.repeat(1))`, une vraie boucle infinie en C, que seul le
+> kill du parent arrête.
+
 **Vérification.**
 ```bash
 uv run pytest tests/test_sandbox_security.py -k "TestTimeout" -v
@@ -901,7 +927,7 @@ uv run pytest tests/test_mcp_sandbox_integration.py -k slow_tool -v
 
 ## Phase 8 — `SystemExit` et `KeyboardInterrupt`
 
-### ⬜ 8.1 — Le worker signale l'exception au lieu de l'avaler
+### ✅ 8.1 — Le worker signale l'exception au lieu de l'avaler
 
 **Problème.** Le sujet : « KeyboardInterrupt and SystemExit must not be
 silently caught — they need to reach the agent loop ». Aujourd'hui,
@@ -924,7 +950,7 @@ parent qui décide de la suite.
 uv run pytest tests/test_sandbox_security.py -k "TestControlFlow and worker" -v
 ```
 
-### ⬜ 8.2 — `execute()` relance la même exception dans le parent
+### ✅ 8.2 — `execute()` relance la même exception dans le parent
 
 **Problème.** Pour « atteindre la boucle », l'exception doit **sortir**
 de `execute()`.
@@ -944,7 +970,7 @@ changer.
 uv run pytest tests/test_sandbox_security.py -k "TestControlFlow and parent" -v
 ```
 
-### ⬜ 8.3 — Ce que font les appelants 🤝 Steph
+### ✅ 8.3 — Ce que font les appelants 🤝 Steph
 
 **Problème.** Trois appelants reçoivent maintenant ces exceptions :
 
@@ -966,6 +992,14 @@ uv run pytest tests/test_sandbox_security.py -k "TestControlFlow and parent" -v
 **Choix.** Les deux lignes en gras. Pour les agents, la décision revient à
 l'équipe : en parler avec Steph avant d'écrire.
 
+> **Ajusté à l'écriture (à valider avec Steph).** L'exception est traitée
+> dans `AgentLoop`, pas dans `main()`. Dans `main()`, il serait trop tard :
+> les métriques des étapes sont perdues et le conteneur est déjà supprimé,
+> donc le patch aussi. Dans la boucle, le run s'arrête, `solution.json` est
+> écrit avec l'erreur, et `with_container_patch` récupère le patch. Un vrai
+> `SIGTERM` (`ShutdownRequested`) traverse toujours la boucle. Les deux
+> `main()` n'ont pas changé.
+
 **Vérification.**
 ```bash
 printf 'raise SystemExit(3)\nprint("not reached")\n' | uv run sandbox; echo "exit=$?"   # REPL fermé, code 3
@@ -980,7 +1014,7 @@ Ce ne sont pas des « verrous », mais un test de sécurité qui fait planter
 la sandbox échoue tout autant, et une sandbox qui perd ses variables gêne
 l'agent.
 
-### ⬜ 9.1 — Un gros `print` ne tue plus le worker
+### ✅ 9.1 — Un gros `print` ne tue plus le worker
 
 **Problème.** Mesuré : `print('x' * 3_000_000)` donne « bad message
 length ». La réponse contient la sortie **deux fois** (`stdout` et
@@ -1004,7 +1038,7 @@ uv run pytest tests/test_sandbox_core.py -k "huge_print" -v
 printf 'keep = 1\nprint("x" * 3_000_000)\nprint(keep)\n' | uv run sandbox   # dernière ligne : 1
 ```
 
-### ⬜ 9.2 — La troncature garde le message d'erreur 🤝 Steph
+### ✅ 9.2 — La troncature garde le message d'erreur 🤝 Steph
 
 **Problème.** `SANDBOX_REVIEW.md` (bug 3) : la sandbox garde le **début**
 et coupe la fin. Avec 4 000 caractères (MBPP), `print('A' * 5000); 1/0`
@@ -1022,12 +1056,17 @@ le défaut reste dans la sandbox.
 **Choix.** L'erreur toujours conservée, à montrer à Steph : son réglage de
 200 000 ne change pas.
 
+> **Ajusté à l'écriture.** 9.1 et 9.2 sont réglées par le même code : le
+> worker coupe `stdout`, `stderr` et l'erreur **séparément**, chacun à
+> `max_output_chars`. La troncature du parent n'a donc plus de raison
+> d'être et a été supprimée.
+
 **Vérification.**
 ```bash
 uv run pytest tests/test_sandbox_core.py -k "truncation_keeps_error" -v
 ```
 
-### ⬜ 9.3 — Réponses numérotées (bug 1)
+### ✅ 9.3 — Réponses numérotées (bug 1)
 
 **Problème.** Si une exception (signal…) sort de `execute()` pendant
 l'attente, le résultat du worker reste dans le tube, et l'appel suivant le
@@ -1045,12 +1084,20 @@ cas devient courant.
 **Choix.** Le numéro. Pour 8.2, le worker a déjà fini de répondre avant
 que le parent ne relance : on vérifie que rien ne reste dans le tube.
 
+> **Ajusté à l'écriture.** On a pris la première option, plus simple : un
+> booléen `_answer_pending` dit que le worker nous doit une réponse. S'il
+> est encore vrai à l'appel suivant, on redémarre le worker. Les numéros ne
+> suffisaient pas : un worker interrompu pendant un appel d'outil aurait
+> pris la requête suivante pour la réponse de son outil. Les variables ne
+> sont perdues que sur une vraie interruption (Ctrl+C, signal) : avec 8.2,
+> le worker a déjà répondu, donc rien n'est perdu.
+
 **Vérification.**
 ```bash
 uv run pytest tests/test_sandbox_core.py -k "stale_result" -v   # le scénario SIGALRM de SANDBOX_REVIEW.md
 ```
 
-### ⬜ 9.4 — Valeur d'outil non sérialisable (bug 2)
+### ✅ 9.4 — Valeur d'outil non sérialisable (bug 2)
 
 **Problème.** Un outil qui renvoie une structure circulaire lève
 `ValueError`, et non `TypeError`, dans `_send_json`. L'exception sort de
@@ -1073,7 +1120,7 @@ uv run pytest tests/test_sandbox_core.py -k "circular_tool_result" -v
 
 ## Phase 10 — Le LLM connaît les règles
 
-### ⬜ 10.1 — Une ligne « Sandbox rules » dans le manuel 🤝 Steph
+### ✅ 10.1 — Une ligne « Sandbox rules » dans le manuel 🤝 Steph
 
 **Problème.** Le LLM découvre les interdits en se cognant dessus, ce qui
 coûte des itérations (10 au maximum pour MBPP). Le TODO de Steph dans
@@ -1089,7 +1136,11 @@ coûte des itérations (10 au maximum pour MBPP). Le TODO de Steph dans
 
 **Choix.** La ligne générée, courte, par exemple :
 `Sandbox rules: imports limited to math, re, …; files only under /testbed, /tmp/agent; no network; 30 s and 512 MB per execution.`
-Prévenir Steph pour qu'elle retire le point du TODO.
+Prévenir Steph : le point du TODO a été retiré de `prompt.py`.
+
+> **Mesuré à l'écriture.** La ligne coûte environ 90 tokens par tour
+> (estimation prudente), soit 900 sur 6 000 si un run MBPP va jusqu'à ses
+> 10 itérations. À surveiller lors des vrais runs (11.2).
 
 **Vérification.**
 ```bash
@@ -1100,7 +1151,7 @@ from src.models.models_public import SandboxConfig
 m = build_manual(None, SandboxConfig()); print(m); print(estimate_tokens(m), 'tokens')"
 ```
 
-### ⬜ 10.2 — Relecture de tous les messages de refus
+### ✅ 10.2 — Relecture de tous les messages de refus
 
 **Problème.** Au fil des étapes, les messages divergent (« blocked »,
 « not allowed », « disabled »…).
@@ -1120,7 +1171,7 @@ uv run pytest tests/test_sandbox_security.py -k "message" -v
 
 ## Phase 11 — Validation finale
 
-### ⬜ 11.1 — Les attaques passent aussi par le CLI
+### ✅ 11.1 — Les attaques passent aussi par le CLI
 
 **Problème.** `exam_sandbox.sh` lance probablement `uv run sandbox`.
 Le REPL modifie l'entrée (`add_expression_display`) : une attaque peut

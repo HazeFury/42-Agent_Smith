@@ -36,6 +36,10 @@ not behind the caller's back."""
 SANDBOX_TIMEOUT_TEXT = "hit the sandbox timeout"
 """Text of the error SandboxRunner.execute() returns on a timeout."""
 
+MEMORY_LIMIT_TEXT = "memory limit"
+"""Text of the error SandboxRunner.execute() returns when the code used too
+much memory."""
+
 TASK_TIMEOUT_TEXT = "ran out of time"
 """Text of the error SandboxRunner.execute() returns when the time given
 to it (remaining_task_seconds) is used up."""
@@ -96,8 +100,9 @@ def run_tests(
     """Execute ``code`` then each assertion of ``test_list``.
 
     Each step runs in the same sandbox worker, so the tests see the
-    functions defined by ``code``. A timeout stops the run, because the
-    sandbox restarts its worker and forgets those functions.
+    functions defined by ``code``. A timeout or too much memory stops the
+    run, because the sandbox may restart its worker and forget those
+    functions.
 
     Args:
         code: Candidate solution source code.
@@ -167,9 +172,20 @@ def run_tests(
                         f"{test}"
                     )
                     break
+                elif MEMORY_LIMIT_TEXT in (res.error or ""):
+                    lines.append(
+                        f"MEMORY LIMIT ({config.max_memory_mb} MB): {test}"
+                    )
+                    break
                 else:
                     detail = _failure_detail(sandbox, test, res.error or "")
                     lines.append(f"FAIL: {test} -> {detail}")
+    except (SystemExit, KeyboardInterrupt) as exc:
+        # The sandbox passes on the ones raised by the tested code. For
+        # run_tests it is only a failure: the MCP server must go on.
+        return _result(
+            False, f"ERROR: the code raised {type(exc).__name__}: {exc}"
+        )
     except Exception as exc:
         logger.exception("run_tests: unexpected error")
         return _result(False, f"ERROR in run_tests: {exc}")

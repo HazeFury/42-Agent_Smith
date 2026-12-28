@@ -24,11 +24,13 @@ import traceback
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from src.core.exceptions import FinalAnswerSignal
+from pydantic import ValidationError
+
+from src.core.exceptions import ExecutionTimeoutSignal, FinalAnswerSignal
 from src.core.logger import get_logger
 from src.models.models_private import ExecutionResult, MCPServerSpec
 from src.models.models_public import SandboxConfig
-from src.sandbox.guards import harden_worker
+from src.sandbox.guards import build_safe_builtins, harden_worker
 from src.sandbox.static_check import check_code
 
 if TYPE_CHECKING:
@@ -46,6 +48,9 @@ DEFAULT_MAX_OUTPUT_CHARS = 4000
 # task budget, so it stays tight.
 WORKER_STARTUP_TIMEOUT_SECONDS = 5.0
 WORKER_TERMINATE_GRACE_SECONDS = 0.5
+# On a timeout the worker stops the code by itself and returns what was
+# printed. The parent waits this much longer before it kills the worker.
+TIMEOUT_GRACE_SECONDS = 1.0
 
 
 def _send_json(
@@ -90,8 +95,11 @@ def _make_tool_proxy(
                 f"JSON-serializable: {exc}"
             ) from exc
 
+        # The time spent in a tool does not count: pause the timer.
+        remaining, _ = signal.setitimer(signal.ITIMER_REAL, 0)
         conn.send_bytes(encoded)
         response = _recv_json(conn, max_bytes=None)
+        signal.setitimer(signal.ITIMER_REAL, remaining)
         if response.get("status") == "OK":
             return response.get("result")
         error_msg = response.get(
@@ -107,6 +115,7 @@ def _make_tool_proxy(
 def _build_worker_globals(
     conn: multiprocessing.connection.Connection,
     tool_names: list[str],
+    config: SandboxConfig,
 ) -> dict[str, Any]:
     """Build a fresh execution namespace with final_answer and tool proxies."""
 
@@ -117,6 +126,7 @@ def _build_worker_globals(
     worker_globals: dict[str, Any] = {
         "__name__": "__main__",
         "__doc__": None,
+        "__builtins__": build_safe_builtins(config),
         "final_answer": final_answer,
     }
     for name in tool_names:
@@ -124,14 +134,37 @@ def _build_worker_globals(
     return worker_globals
 
 
+def _truncate(text: str, max_chars: int) -> str:
+    """Keep the start of a long text, and say that it was cut."""
+    if len(text) <= max_chars:
+        return text
+    return text[:max_chars] + (
+        f"\n... [Tool output was truncated due to size limits: "
+        f"showing first {max_chars} of {len(text)} characters] ...\n"
+    )
+
+
+def _on_timer(signum: int, frame: Any) -> None:
+    """Stop the generated code: called by Python when the timer ends."""
+    raise ExecutionTimeoutSignal
+
+
 def _execute_code_in_worker(
     code: str,
     worker_globals: dict[str, Any],
+    timeout_seconds: float,
+    max_output_chars: int,
 ) -> dict[str, Any]:
     """Execute code snippet inside the worker process and return data.
 
     Captures stdout and stderr via StringIO, intercepts FinalAnswerSignal to
     detect task completion, and catches uncaught exceptions to format traces.
+    After timeout_seconds a timer raises an exception in the code, so that
+    what it already printed is returned.
+
+    stdout, stderr and the error are each cut at max_output_chars. Cutting
+    here keeps the message to the parent small, and cutting them one by
+    one never hides the error behind a long stdout.
     """
     stdout_buf = io.StringIO()
     stderr_buf = io.StringIO()
@@ -146,24 +179,33 @@ def _execute_code_in_worker(
         compiled_code = compile(code, "<sandbox>", "exec")
         with contextlib.redirect_stdout(stdout_buf):
             with contextlib.redirect_stderr(stderr_buf):
-                exec(compiled_code, worker_globals)
+                signal.setitimer(signal.ITIMER_REAL, timeout_seconds)
+                try:
+                    exec(compiled_code, worker_globals)
+                finally:
+                    signal.setitimer(signal.ITIMER_REAL, 0)
     except FinalAnswerSignal as sig:
         is_final_answer = True
         final_answer_value = sig.answer
         success = True
-    except SystemExit as exc:
+    except ExecutionTimeoutSignal:
         success = False
-        error_msg = f"SystemExit: {exc.code}"
-    except KeyboardInterrupt:
-        # Re-raise KeyboardInterrupt to respect control-flow signals
+        error_msg = (
+            f"Execution hit the sandbox timeout ({timeout_seconds}s) and was "
+            "stopped: its output is partial. The variables are kept."
+        )
+    except (SystemExit, KeyboardInterrupt, MemoryError):
+        # Not ordinary errors: the loop of the worker handles them.
         raise
     except BaseException:
         success = False
         error_msg = traceback.format_exc()
 
     elapsed_ms = (time.monotonic() - start_time) * 1000.0
-    stdout_str = stdout_buf.getvalue()
-    stderr_str = stderr_buf.getvalue()
+    raw_texts = (stdout_buf.getvalue(), stderr_buf.getvalue(), error_msg or "")
+    stdout_str, stderr_str, error_str = (
+        _truncate(text, max_output_chars) for text in raw_texts
+    )
 
     # Compose output text for the caller / agent
     output_parts: list[str] = []
@@ -171,8 +213,8 @@ def _execute_code_in_worker(
         output_parts.append(stdout_str)
     if stderr_str:
         output_parts.append(f"[stderr]\n{stderr_str}")
-    if error_msg:
-        output_parts.append(f"[error]\n{error_msg}")
+    if error_str:
+        output_parts.append(f"[error]\n{error_str}")
 
     output_str = "\n".join(output_parts)
 
@@ -183,8 +225,9 @@ def _execute_code_in_worker(
         "success": success,
         "is_final_answer": is_final_answer,
         "final_answer_value": final_answer_value,
+        "truncated": any(len(text) > max_output_chars for text in raw_texts),
         "execution_time_ms": elapsed_ms,
-        "error": error_msg,
+        "error": error_str or None,
     }
 
 
@@ -192,6 +235,7 @@ def _worker_entrypoint(
     conn: multiprocessing.connection.Connection,
     config_json: str,
     tool_names: list[str],
+    max_output_chars: int,
 ) -> None:
     """Entrypoint executed in the isolated spawned child worker process.
 
@@ -212,7 +256,9 @@ def _worker_entrypoint(
     # Validate sandbox configuration received as raw JSON
     config = SandboxConfig.model_validate_json(config_json)
     harden_worker(config)
-    worker_globals = _build_worker_globals(conn, tool_names)
+    signal.signal(signal.SIGALRM, _on_timer)
+    timeout_seconds = float(config.max_execution_time_seconds)
+    worker_globals = _build_worker_globals(conn, tool_names, config)
 
     try:
         _send_json(conn, {"status": "READY"})
@@ -235,7 +281,12 @@ def _worker_entrypoint(
             if cmd == "EXECUTE":
                 code = str(message.get("code", ""))
                 try:
-                    res = _execute_code_in_worker(code, worker_globals)
+                    res = _execute_code_in_worker(
+                        code,
+                        worker_globals,
+                        timeout_seconds,
+                        max_output_chars,
+                    )
                     _send_json(
                         conn,
                         {
@@ -244,8 +295,27 @@ def _worker_entrypoint(
                             "data": res,
                         },
                     )
-                except KeyboardInterrupt:
-                    break
+                except (SystemExit, KeyboardInterrupt) as raised:
+                    # The parent raises the same exception on its side.
+                    exit_code = getattr(raised, "code", None)
+                    if not isinstance(exit_code, (int, str, type(None))):
+                        exit_code = str(exit_code)
+                    _send_json(
+                        conn,
+                        {
+                            "cmd": "CONTROL_FLOW",
+                            "type": (
+                                "SystemExit"
+                                if isinstance(raised, SystemExit)
+                                else "KeyboardInterrupt"
+                            ),
+                            "code": exit_code,
+                        },
+                    )
+                except MemoryError:
+                    # Free the variables first: sending needs some memory.
+                    worker_globals.clear()
+                    _send_json(conn, {"cmd": "MEMORY_LIMIT"})
                 except Exception as exc:
                     try:
                         _send_json(
@@ -259,7 +329,9 @@ def _worker_entrypoint(
                     except (OSError, BrokenPipeError):
                         break
             elif cmd == "RESET":
-                worker_globals = _build_worker_globals(conn, tool_names)
+                worker_globals = _build_worker_globals(
+                    conn, tool_names, config
+                )
                 _send_json(conn, {"status": "OK"})
             elif cmd == "SHUTDOWN":
                 break
@@ -298,8 +370,8 @@ class SandboxRunner:
             mcp_request_timeout_seconds: Maximum duration of ONE MCP
                 operation: the connection, or a single request. It does not
                 limit the whole task.
-            max_output_chars: Length above which the output of an
-                execution loses its end.
+            max_output_chars: Length above which stdout, stderr or the
+                error of an execution loses its end.
 
         Raises:
             MCPCommunicationError: If the MCP server cannot be reached.
@@ -311,6 +383,9 @@ class SandboxRunner:
         self._parent_conn: multiprocessing.connection.Connection | None = None
         self._worker_process: multiprocessing.process.BaseProcess | None = None
         self._worker_pgid: int | None = None
+        # True while the worker owes us an answer. Still True at the next
+        # call if an exception (Ctrl+C...) interrupted the wait.
+        self._answer_pending = False
         self._mcp_client: MCPClient | None = None
         self._mcp_tools: list[mcp_types.Tool] | None = None
         if mcp_spec is not None:
@@ -356,12 +431,13 @@ class SandboxRunner:
         """Text manual of the functions the LLM can call in the sandbox.
 
         Generated from the tools of the connected MCP server; without a
-        server it only describes final_answer.
+        server it only describes final_answer. The last line gives the
+        rules of the sandbox, from its config.
         """
         # Imported here for the same reason as in _connect_mcp.
         from src.mcp.dynamic_manual import build_manual
 
-        return build_manual(self._mcp_tools)
+        return build_manual(self._mcp_tools, self.config)
 
     def _close_mcp(self) -> None:
         """Close the MCP client, if any. Never raises."""
@@ -372,6 +448,7 @@ class SandboxRunner:
     def _start_worker(self) -> None:
         """Start or restart persistent spawned worker and wait for READY."""
         self._terminate_worker()
+        self._answer_pending = False
         parent_conn, child_conn = self._mp_context.Pipe(duplex=True)
         self._parent_conn = parent_conn
 
@@ -380,7 +457,9 @@ class SandboxRunner:
 
         process = self._mp_context.Process(
             target=_worker_entrypoint,
-            args=(child_conn, config_json, tool_names),
+            args=(
+                child_conn, config_json, tool_names, self.max_output_chars
+            ),
             daemon=True,
         )
         process.start()
@@ -396,6 +475,13 @@ class SandboxRunner:
                 raise RuntimeError(
                     f"Unexpected sandbox startup message: {ready_msg!r}"
                 )
+        except EOFError as exc:
+            self._terminate_worker()
+            raise RuntimeError(
+                "Sandbox worker stopped during startup, before running any "
+                "code. Check the limits of the config (max_memory_mb="
+                f"{self.config.max_memory_mb})."
+            ) from exc
         except Exception:
             self._terminate_worker()
             raise
@@ -464,30 +550,6 @@ class SandboxRunner:
         self._worker_process = None
         self._worker_pgid = None
 
-    def _truncate_output(
-        self,
-        text: str,
-        max_chars: int = DEFAULT_MAX_OUTPUT_CHARS,
-    ) -> tuple[str, bool]:
-        """Truncate output if it exceeds max_chars and append an explicit note.
-
-        Args:
-            text: Raw output string to inspect and potentially truncate.
-            max_chars: Maximum allowed character length before truncation.
-
-        Returns:
-            tuple[str, bool]: (processed_text, was_truncated)
-        """
-        if len(text) <= max_chars:
-            return text, False
-
-        notice = (
-            f"\n... [Tool output was truncated due to size limits: "
-            f"showing first {max_chars} of {len(text)} characters] ..."
-        )
-        truncated_text = text[:max_chars] + notice
-        return truncated_text, True
-
     def _failure_result(
         self,
         error_msg: str,
@@ -544,7 +606,8 @@ class SandboxRunner:
 
         try:
             _send_json(self._parent_conn, reply)
-        except TypeError as exc:
+        except (TypeError, ValueError, RecursionError) as exc:
+            # ValueError: the value contains itself.
             try:
                 _send_json(
                     self._parent_conn,
@@ -575,7 +638,10 @@ class SandboxRunner:
         charged only while the generated code runs: time spent in a
         parent-side MCP tool is deliberately not subtracted from it, since
         a tool action happens outside the sandbox and is not subject to
-        the sandbox timeout.
+        the sandbox timeout. The worker normally stops the code by itself
+        at the ceiling; this clock is slightly longer, for the code that
+        cannot be interrupted (one long C operation) or that catches the
+        interruption.
 
         ``task_deadline`` is an instant, not a counter, so nothing can
         suspend it. It is the caller's own deadline, and it is what keeps
@@ -590,12 +656,22 @@ class SandboxRunner:
 
         Returns:
             ExecutionResult with stdout, stderr, execution time, and status.
+
+        Raises:
+            SystemExit: If the code raised it, with the same exit code.
+            KeyboardInterrupt: If the code raised it. It then has a
+                message, unlike the one of a real Ctrl+C.
         """
         refusal = check_code(code, self.config)
         if refusal is not None:
             return self._failure_result(refusal)
 
-        if not self._worker_process or not self._worker_process.is_alive():
+        if (
+            not self._worker_process
+            or not self._worker_process.is_alive()
+            # Its late answer would be taken for the one of this code.
+            or self._answer_pending
+        ):
             self._start_worker()
 
         assert self._parent_conn is not None
@@ -604,7 +680,9 @@ class SandboxRunner:
         max_execution_time_seconds = float(
             self.config.max_execution_time_seconds
         )
-        execution_time_remaining = max_execution_time_seconds
+        execution_time_remaining = (
+            max_execution_time_seconds + TIMEOUT_GRACE_SECONDS
+        )
         task_deadline = (
             time.monotonic() + remaining_task_seconds
             if remaining_task_seconds is not None
@@ -615,6 +693,7 @@ class SandboxRunner:
             # A tool call must not outlast the task either.
             self._mcp_client.task_deadline = task_deadline
 
+        self._answer_pending = True
         # Dispatch execution request to child process
         try:
             _send_json(self._parent_conn, {"cmd": "EXECUTE", "code": code})
@@ -653,7 +732,8 @@ class SandboxRunner:
                     reason = (
                         f"Execution hit the sandbox timeout "
                         f"({max_execution_time_seconds}s) and was "
-                        "terminated."
+                        "terminated: its output is lost. The sandbox was "
+                        "restarted: its variables are lost."
                     )
                     # The task still has time, so another execute() is
                     # likely: a warm worker spares it the spawn. A startup
@@ -686,10 +766,12 @@ class SandboxRunner:
                 elapsed_ms = (time.monotonic() - exec_start) * 1000.0
                 return self._failure_result(
                     "Sandbox worker process terminated unexpectedly during "
-                    "execution (e.g. fatal signal or memory exhaustion).",
+                    "execution (e.g. fatal signal or memory limit of "
+                    f"{self.config.max_memory_mb} MB). It was restarted: "
+                    "its variables are lost.",
                     execution_time_ms=elapsed_ms,
                 )
-            except (OSError, json.JSONDecodeError, ValueError) as exc:
+            except (OSError, ValueError, RecursionError) as exc:
                 self._terminate_worker()
                 self._start_worker()
                 elapsed_ms = (time.monotonic() - exec_start) * 1000.0
@@ -713,6 +795,8 @@ class SandboxRunner:
                     )
                 continue
 
+            # Any other message ends the execution.
+            self._answer_pending = False
             if cmd == "EXECUTION_RESULT":
                 if message.get("status") != "OK":
                     err = str(message.get("error", "Unknown worker error"))
@@ -721,8 +805,12 @@ class SandboxRunner:
                         err, execution_time_ms=elapsed_ms
                     )
 
-                data = message.get("data")
-                if not isinstance(data, dict):
+                # The worker ran untrusted code: its answer is validated.
+                try:
+                    return ExecutionResult.model_validate(
+                        message.get("data")
+                    )
+                except ValidationError:
                     self._terminate_worker()
                     self._start_worker()
                     elapsed_ms = (time.monotonic() - exec_start) * 1000.0
@@ -731,22 +819,21 @@ class SandboxRunner:
                         execution_time_ms=elapsed_ms,
                     )
 
-                raw_output = str(data.get("output", ""))
-                truncated_output, was_truncated = self._truncate_output(
-                    raw_output, self.max_output_chars
-                )
-                return ExecutionResult(
-                    stdout=str(data.get("stdout", "")),
-                    stderr=str(data.get("stderr", "")),
-                    output=truncated_output,
-                    success=bool(data.get("success", True)),
-                    is_final_answer=bool(data.get("is_final_answer", False)),
-                    final_answer_value=data.get("final_answer_value"),
-                    truncated=was_truncated,
-                    execution_time_ms=float(
-                        data.get("execution_time_ms", 0.0)
-                    ),
-                    error=data.get("error"),
+            if cmd == "CONTROL_FLOW":
+                # Both must reach the agent loop. The worker is still
+                # alive: the caller decides what to do next.
+                if message.get("type") == "KeyboardInterrupt":
+                    raise KeyboardInterrupt("raised by the sandboxed code")
+                raise SystemExit(message.get("code"))
+
+            if cmd == "MEMORY_LIMIT":
+                self._start_worker()
+                elapsed_ms = (time.monotonic() - exec_start) * 1000.0
+                return self._failure_result(
+                    "Execution exceeded the memory limit of "
+                    f"{self.config.max_memory_mb} MB. The sandbox was "
+                    "restarted: its variables are lost.",
+                    execution_time_ms=elapsed_ms,
                 )
 
             self._terminate_worker()
@@ -763,6 +850,7 @@ class SandboxRunner:
             self._worker_process is not None
             and self._worker_process.is_alive()
             and self._parent_conn is not None
+            and not self._answer_pending
         ):
             try:
                 _send_json(self._parent_conn, {"cmd": "RESET"})
