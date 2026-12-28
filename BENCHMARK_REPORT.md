@@ -313,8 +313,9 @@ the average use per task of the runs that the provider did not stop.
   than a whole day of `gemini-3-flash-preview`.
 - For Cloudflare, we convert tokens at the published rate of this model: 60,000
   neurons per million input tokens and 90,909 per million output tokens. Our 14
-  runs used about 22,900 neurons in one day by this count, more than twice the
-  free limit, and no request was refused. So we did not observe this limit.
+  runs used about 22,900 neurons in one day by this count, and the account
+  dashboard shows 22,650 for this model. It reports the free limit as exceeded,
+  yet no request was refused during our runs. We would not rely on this margin.
 - Google applies its limits per project and Groq per organisation, so several
   keys of the same project or organisation share one quota.
 
@@ -501,3 +502,55 @@ submitted in the same reply, before it could see the test results.
   Lightning used its 30 iterations in both series to read and search the same
   file. It never tried an edit, although from step 6 every observation ended with
   a reminder to make one.
+
+## 5. Ablation study
+
+### 5.1 Method
+
+Each variant changes one thing in the agent and keeps everything else: same model
+(`gemini-3.5-flash-lite`), same 7 tasks, 2 series. The reference is the two series
+of section 2. The directory of each variant contains a `change.diff` with the
+exact change.
+
+| Variant | Change | Series |
+|---|---|---|
+| Without hints | The `hints_text` of the task is not given to the model | `2026-12-28_12-22-26`, `2026-12-28_12-27-44` |
+
+### 5.2 Results
+
+<!-- table:ablation -->
+| Variant | Tasks | Passed | Iterations | Input tokens | Output tokens | Time (s) |
+|---|---:|---:|---:|---:|---:|---:|
+| Reference | 4 tasks with hints | 7/8 | 4.8 | 14,726 | 409 | 13.0 |
+| Reference | 3 tasks without hints | 4/6 | 12.8 | 64,219 | 1,466 | 24.7 |
+| Without hints | 4 tasks with hints | 8/8 | 8.8 | 33,396 | 729 | 19.7 |
+| Without hints | 3 tasks without hints | 3/6 | 16.7 | 78,221 | 1,978 | 29.4 |
+<!-- /table:ablation -->
+
+Iterations by task, series 1 / series 2:
+
+<!-- table:ablation-detail -->
+| Variant | `sympy__sympy-13480` | `django__django-11066` | `scikit-learn__scikit-learn-13439` | `sympy__sympy-18189` | `sympy__sympy-14711` | `pydata__xarray-4629` | `pytest-dev__pytest-10051` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Reference | 3 / 3 | 2 (fail) / 4 | 10 / 10 | 3 / 3 | 5 / 7 | 4 / 4 | 27 (fail) / 30 (fail) |
+| Without hints | 3 / 4 | 4 / 3 | 11 / 17 | 12 / 16 | 25 (fail) / 16 | 4 / 4 | 21 (fail) / 30 (fail) |
+<!-- /table:ablation-detail -->
+
+### 5.3 Effect of the hints
+
+Only four tasks have hints. The three others receive exactly the same prompt in
+both variants, so they show how much the results vary by chance.
+
+- **No effect on the number of tasks solved.** The tasks with hints went from 7/8
+  to 8/8 without them, which is within chance: the only failure of the reference
+  is the empty patch described in section 4.4.
+- **On average, the cost cannot be separated from chance.** Without hints, the
+  four tasks took 4.0 more iterations. But the three tasks with an unchanged
+  prompt also took 3.8 more, mostly because of `sympy-14711`.
+- **One clear effect: `sympy-18189`.** It went from 3 iterations in both series to
+  12 and 16. Its hints contain the exact patch, so with them the model only has to
+  copy it. Without them, it found the fix by itself in both series.
+
+The agent therefore does not depend on hints to solve these tasks. We keep them:
+they are part of the task input, and they save steps when they contain the fix.
+A pass on `sympy-18189` with hints says little about a model.

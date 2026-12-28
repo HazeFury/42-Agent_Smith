@@ -1,0 +1,13 @@
+diff --git a/agent_swebench.py b/agent_swebench.py
+index c038e4a..7ad770e 100644
+--- a/agent_swebench.py
++++ b/agent_swebench.py
+@@ -157,8 +157,6 @@ the useful paths and line numbers in your Thought.'''
+ def build_task_prompt(task: SWEBenchTaskInput) -> str:
+     """Build the user prompt: the issue, then its hints if any."""
+     prompt = f"Issue:\n{task.problem_statement}"
+-    if task.hints_text.strip():
+-        prompt += f"\n\nHints:\n{task.hints_text}"
+     return prompt
+ 
+ 
