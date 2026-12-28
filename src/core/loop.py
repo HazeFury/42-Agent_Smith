@@ -18,6 +18,7 @@ from src.core.exceptions import (
 from src.core.extraction import CodeExtractor
 from src.core.logger import get_logger
 from src.core.prompt import PromptManager
+from src.core.shutdown import ShutdownRequested
 from src.models.models_private import ExecutionResult, LLMResponse, AgentLimits
 from src.models.models_public import SolutionOutput, StepMetrics
 
@@ -226,10 +227,15 @@ class AgentLoop:
                 request_attempts = self.llm.current_request_attempts
                 total_requests += request_attempts
 
-            step, exec_result = self._run_step(
+            step, exec_result, interruption = self._run_step(
                 iteration, response, request_attempts, deadline
             )
             steps.append(step)
+
+            if interruption is not None:
+                logger.warning(interruption)
+                error = interruption
+                break
 
             if exec_result is not None and exec_result.is_final_answer:
                 success = True
@@ -272,7 +278,7 @@ class AgentLoop:
         llm_response: LLMResponse,
         request_attempts: int,
         deadline: float | None = None,
-    ) -> tuple[StepMetrics, ExecutionResult | None]:
+    ) -> tuple[StepMetrics, ExecutionResult | None, str | None]:
         """Extract the code of an LLM response and execute it.
 
         Args:
@@ -286,11 +292,14 @@ class AgentLoop:
 
         Returns:
             The step metrics, whose ``sandbox_output`` is the observation
-            for the LLM (the raw output on a final answer), and the
-            execution result (``None`` if nothing was executed).
+            for the LLM (the raw output on a final answer), the
+            execution result (``None`` if nothing was executed), and why
+            the loop must stop if the code raised SystemExit or
+            KeyboardInterrupt (``None`` otherwise).
         """
         code = ""
         exec_result: ExecutionResult | None = None
+        interruption: str | None = None
         try:
             extraction = self.extractor.extract(llm_response.text)
         except CodeExtractionError as err:
@@ -302,10 +311,20 @@ class AgentLoop:
             remaining_task_seconds = (
                 deadline - time.monotonic() if deadline is not None else None
             )
-            exec_result = self.sandbox.execute(
-                code, remaining_task_seconds=remaining_task_seconds
-            )
-            if exec_result.is_final_answer:
+            try:
+                exec_result = self.sandbox.execute(
+                    code, remaining_task_seconds=remaining_task_seconds
+                )
+            except ShutdownRequested:
+                raise  # SIGTERM or Ctrl+C, not the generated code
+            except (SystemExit, KeyboardInterrupt) as exc:
+                interruption = (
+                    f"The sandboxed code raised {type(exc).__name__}: "
+                    "the agent stops here."
+                )
+            if exec_result is None:
+                observation = interruption or ""
+            elif exec_result.is_final_answer:
                 # Nothing is sent back to the LLM: record the raw output.
                 observation = exec_result.output
             else:
@@ -335,4 +354,4 @@ class AgentLoop:
             # 0 means the first attempt answered.
             retries=max(request_attempts - 1, 0),
         )
-        return step, exec_result
+        return step, exec_result, interruption

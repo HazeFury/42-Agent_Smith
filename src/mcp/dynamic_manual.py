@@ -14,6 +14,7 @@ import mcp.types as mcp_types
 
 from src.core.loop import CHARS_PER_TOKEN
 from src.mcp.bridge import python_tool_names
+from src.models.models_public import SandboxConfig
 
 JSON_TO_PYTHON = {
     "string": "str",
@@ -90,12 +91,37 @@ def _first_sentence(description: Optional[str]) -> str:
     return re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0]
 
 
-def build_manual(tools: Optional[List[mcp_types.Tool]]) -> str:
+def _sandbox_rules(config: SandboxConfig) -> str:
+    """Write in one line what the sandbox allows.
+
+    Knowing it from the start saves the LLM the iterations it would spend
+    to discover each refusal. The line is short, as it is sent every turn.
+    """
+    # "math" and "math.*" are the same information for the LLM.
+    imports = dict.fromkeys(
+        name.removesuffix(".*") for name in config.authorized_imports
+    )
+    return (
+        f"Sandbox rules: imports limited to {', '.join(imports) or 'none'}; "
+        "open() only under "
+        f"{', '.join(config.allowed_directories) or 'no directory'}; "
+        "no network, no eval/exec/input; "
+        f"{config.max_execution_time_seconds} s and "
+        f"{config.max_memory_mb} MB per execution."
+    )
+
+
+def build_manual(
+    tools: Optional[List[mcp_types.Tool]],
+    config: Optional[SandboxConfig] = None,
+) -> str:
     """Build the manual of the functions available in the sandbox.
 
     Args:
         tools: The tools listed by the connected MCP server, or None
             when no server is connected.
+        config: Limits of the sandbox, announced in a last line. None
+            adds nothing.
 
     Returns:
         A compact text, one line per function.
@@ -115,6 +141,8 @@ def build_manual(tools: Optional[List[mcp_types.Tool]]) -> str:
             )
         lines.append(f"- {HELPERS_LINE}")
         lines.append(PRINT_REMINDER)
+    if config is not None:
+        lines.append(_sandbox_rules(config))
     return "\n".join(lines)
 
 
