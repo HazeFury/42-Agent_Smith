@@ -262,8 +262,11 @@ def solve(
         with tempfile.TemporaryDirectory(prefix="agent_smith_") as tmp_dir:
             eval_script_file = Path(tmp_dir) / "eval.sh"
             eval_script_file.write_text(task.eval_script, encoding="utf-8")
+            # The sandbox runs on the host: /testbed only exists in the
+            # container, reached through the MCP tools. The generated code
+            # needs no directory.
             with SandboxRunner(
-                config=SandboxConfig(),
+                config=SandboxConfig(allowed_directories=[]),
                 mcp_spec=MCPServerSpec(
                     command=sys.executable,
                     args=[str(MCP_SERVER_SCRIPT)],
