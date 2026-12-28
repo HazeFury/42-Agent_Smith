@@ -1,0 +1,5 @@
+date: 2026-12-28_11-49-04
+commit: c65db2f
+tasks: scikit-learn__scikit-learn-13439 sympy__sympy-14711
+time_limit: 900
+model_args: --provider-url https://api.groq.com/openai/v1 --model-name qwen/qwen3.8-27b

@@ -176,6 +176,17 @@ def test_manual_is_added_in_a_delimited_section() -> None:
     assert prompt.endswith(f"{MANUAL_START}\n{manual}\n{MANUAL_END}")
 
 
+def test_instructions_come_between_the_common_prompt_and_the_manual() -> None:
+    prompt = PromptManager(
+        "the manual", instructions="the rules"
+    ).build_system_prompt()
+
+    assert prompt == (
+        f"{SYSTEM_PROMPT}\n\nthe rules\n\n"
+        f"{MANUAL_START}\nthe manual\n{MANUAL_END}"
+    )
+
+
 def test_sandbox_manual_reaches_the_system_prompt() -> None:
     config = SandboxConfig(max_execution_time_seconds=5)
     with SandboxRunner(config, mcp_spec=STDIO_SPEC) as sandbox:

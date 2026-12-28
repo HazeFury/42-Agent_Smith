@@ -325,3 +325,10 @@ def test_pinned_model_gets_each_key_once(
     )
 
     assert len(clients) == 2
+
+
+def test_the_swebench_cascade_survives_an_outage_of_its_first_provider(
+) -> None:
+    hosts = [provider.url for provider in PROVIDERS_AND_MODELS_SWEBENCH]
+
+    assert hosts[1] != hosts[0]

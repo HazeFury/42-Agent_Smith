@@ -60,7 +60,7 @@ MCP_SERVER_SCRIPT = Path(__file__).parent / "mcp_tools_mbpp.py"
 # the server is not left running it after the client has given up.
 # A request is also cut at the task deadline (MCPClient.task_deadline).
 MCP_REQUEST_TIMEOUT_SECONDS = RUN_TESTS_TIMEOUT_SECONDS + 5.0
-# Sent in the user prompt: everything here is specific to MBPP.
+# Added to the system prompt: rules common to all the MBPP tasks.
 MBPP_INSTRUCTIONS = '''Store your solution in a string, check it with \
 run_tests against ALL the given tests, print the result, and submit only on \
 success. In test_list, put the given test imports, then a print of every \
@@ -80,6 +80,9 @@ print(result)
 if '"success": true' in result:
     final_answer(solution)
 ```<end_code>
+
+Observation:
+{"success": true, "output": "4/4 tests passed.\\nPASS: [...]"}
 
 If success is false, nothing is submitted. Your function is wrong, not the \
 test: copy the given asserts exactly, never edit or drop one. Compare the \
@@ -102,12 +105,11 @@ def build_task_prompt(task: MBPPTaskInput) -> str:
         task: The task to solve.
 
     Returns:
-        The MBPP instructions, then the description, the function signature
-        and the public tests (preceded by their imports).
+        The description, the function signature and the public tests
+        (preceded by their imports).
     """
     tests = "\n".join(task.test_imports + task.test_list)
     return (
-        f"{MBPP_INSTRUCTIONS}\n\n"
         f"Task:\n{task.task_definition}\n\n"
         f"Function signature:\n{task.function_definition}\n\n"
         f"Your function must pass these tests:\n{tests}"
@@ -177,7 +179,9 @@ def solve(
                     ),
                 RetryingClient(llm_clients), sandbox,
                 CodeExtractor(),
-                PromptManager(sandbox.manual),
+                PromptManager(
+                    sandbox.manual, instructions=MBPP_INSTRUCTIONS
+                ),
                 )
 
             completed_task = agent_loop.run(

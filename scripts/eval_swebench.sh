@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ABOUTME: Runs agent_swebench on the SWE-bench tasks of the moulinette exam pool and prints a summary.
 # ABOUTME: Each task is dumped, solved under a hard timeout, then validated (correctness + metrics).
-# ABOUTME: Each run keeps its files in its own directory, with a summary.csv and a run_info.txt.
+# ABOUTME: Files go to evaluations/swebench/YYYY-MM-DD_HH-MM-SS/<task_id>/, the layout imposed by the subject (VI.5).
+# ABOUTME: Each run also has a summary.csv and a run_info.txt, next to its task directories.
 set -uo pipefail
 
 AGENT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,7 +23,7 @@ Usage: scripts/eval_swebench.sh [options]
   -i "ID ..."    instance ids (default: the 6 tasks of the exam pool)
   -t SECONDS     hard time limit per task (default: 900)
   -o DIR         base output directory (default: evaluations/); each run
-                 writes to its own DIR/<date>-<commit>-swebench/ subdirectory
+                 writes to its own DIR/swebench/<date>/ subdirectory
   -m NAME        model name passed to agent_swebench
   -u URL         provider url passed to agent_swebench
   -h             this help
@@ -52,14 +53,14 @@ fi
 
 COMMIT="$(git -C "$AGENT_DIR" rev-parse --short HEAD 2>/dev/null || echo nogit)"
 [ -n "$(git -C "$AGENT_DIR" status --porcelain 2>/dev/null)" ] && COMMIT="$COMMIT-dirty"
-STARTED="$(date +%Y%m%d-%H%M%S)"
+STARTED="$(date +%Y-%m-%d_%H-%M-%S)"
 
 mkdir -p "$OUT_DIR" || exit 1
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
-RUN_DIR="$OUT_DIR/$STARTED-$COMMIT-swebench"
+RUN_DIR="$OUT_DIR/swebench/$STARTED"
+mkdir -p "$OUT_DIR/swebench" || exit 1
+# No -p: an existing run directory must not be reused.
 mkdir "$RUN_DIR" || exit 1
-LOG_DIR="$RUN_DIR/logs"
-mkdir "$LOG_DIR"
 SUMMARY="$RUN_DIR/summary.csv"
 
 moulinette() {
@@ -85,7 +86,7 @@ echo
 # Appends one task to summary.csv as soon as it is over.
 # Arguments: task id, overall, correctness, metrics, elapsed seconds.
 record() {
-	python3 -I - "$SUMMARY" "$RUN_DIR/solution_$1.json" "$@" <<'PY'
+	python3 -I - "$SUMMARY" "$RUN_DIR/$1/solution.json" "$@" <<'PY'
 import csv, json, re, sys
 
 summary, solution, task_id, overall, correctness, metrics, elapsed = sys.argv[1:]
@@ -129,15 +130,20 @@ PASSED=0
 FAILED=0
 
 for id in "${TASK_IDS[@]}"; do
-	task_file="$RUN_DIR/task_${id}.json"
-	solution_file="$RUN_DIR/solution_${id}.json"
-	log_file="$LOG_DIR/task_${id}.log"
+	task_dir="$RUN_DIR/$id"
+	task_file="$task_dir/task.json"
+	solution_file="$task_dir/solution.json"
+	# Both logs cover the whole task: dump, agent, then validation.
+	stdout_log="$task_dir/stdout.log"
+	stderr_log="$task_dir/stderr.log"
+	mkdir -p "$task_dir"
 	rm -f "$solution_file"
-	: > "$log_file"
+	: > "$stdout_log"
+	: > "$stderr_log"
 
 	printf 'Task %-36s ' "$id"
 
-	if ! moulinette dump swebench --task-id "$id" --output "$task_file" >> "$log_file" 2>&1; then
+	if ! moulinette dump swebench --task-id "$id" --output "$task_file" >> "$stdout_log" 2>> "$stderr_log"; then
 		echo "DUMP ERROR"
 		record "$id" "DUMP ERROR" - - -
 		FAILED=$((FAILED + 1))
@@ -147,7 +153,7 @@ for id in "${TASK_IDS[@]}"; do
 	start=$(date +%s.%N)
 	moulinette run_agent --time-limit "$TIME_LIMIT" \
 		--cmd "uv run --directory $AGENT_DIR python -m agent_swebench --task-file $task_file --output $solution_file ${MODEL_ARGS[*]-}" \
-		>> "$log_file" 2>&1
+		>> "$stdout_log" 2>> "$stderr_log"
 	agent_status=$?
 	elapsed=$(python3 -I -c "print(f'{$(date +%s.%N) - $start:.1f}')")
 
@@ -163,9 +169,9 @@ for id in "${TASK_IDS[@]}"; do
 		continue
 	fi
 
-	validate_out="$(moulinette validate swebench "$task_file" "$solution_file" 2>&1)"
+	validate_out="$(moulinette validate swebench "$task_file" "$solution_file" 2>> "$stderr_log")"
 	clean_out="$(printf '%s' "$validate_out" | sed 's/\x1b\[[0-9;]*m//g')"
-	printf '%s\n' "$clean_out" >> "$log_file"
+	printf '%s\n' "$clean_out" >> "$stdout_log"
 
 	correctness=$(printf '%s\n' "$clean_out" | grep -m1 '^Correctness:' | awk '{print $2}')
 	metrics=$(printf '%s\n' "$clean_out" | grep -m1 '^Metrics:' | awk '{print $2}')

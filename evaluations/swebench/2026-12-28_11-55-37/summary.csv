@@ -1,0 +1,8 @@
+task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
+django__django-11066,PASSED,PASSED,VALID,4,8.0,11289,238,command-a-03-2025,,
+pydata__xarray-4629,PASSED,PASSED,VALID,4,20.3,12457,254,command-a-03-2025,,
+scikit-learn__scikit-learn-13439,FAILED,FAILED,VALID,20,52.2,81355,3239,command-a-03-2025,LLM call failed,"LLM call failed: [LLMQuotaExhaustedError] Quota exhausted on command-a-03-2025: {""error"":{""message"":""Please wait and try again later"",""type"":""Too Many Requests"",""param"":null,""code"":429},""id"":""86be8545-566f-4b2b-8f0b-776a1798e024""}"
+sympy__sympy-13480,PASSED,PASSED,VALID,2,21.9,3908,136,command-a-03-2025,,
+sympy__sympy-18189,PASSED,PASSED,VALID,4,27.8,11052,306,command-a-03-2025,,
+sympy__sympy-14711,FAILED,FAILED,VALID,12,40.9,57844,1445,command-a-03-2025,wrong solution,
+pytest-dev__pytest-10051,FAILED,FAILED,VALID,28,217.3,234372,9891,command-a-03-2025,TokenLimitExceededError,"[TokenLimitExceededError] number of output tokens is below the threshold limit of 100, after keeping 100 in reserve"

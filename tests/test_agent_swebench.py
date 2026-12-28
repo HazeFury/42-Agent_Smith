@@ -97,7 +97,7 @@ def test_an_unreadable_container_keeps_the_final_answer(
 
 
 def test_prompt_shows_the_hints_only_if_any() -> None:
-    assert "It crashes." in build_task_prompt(make_task(""))
+    assert build_task_prompt(make_task("")) == "Issue:\nIt crashes."
     assert "Hints:" not in build_task_prompt(make_task(" \n"))
     assert "Hints:\nlook here" in build_task_prompt(make_task("look here"))
 
@@ -120,3 +120,12 @@ def test_limits_are_those_of_the_grader() -> None:
     assert agent_swebench.MAX_ITERATIONS == 30
     assert agent_swebench.MAX_INPUT_TOKENS == 300_000
     assert agent_swebench.MAX_OUTPUT_TOKENS == 10_000
+
+
+def test_the_instructions_agree_with_the_sandbox() -> None:
+    """The sandbox has neither /testbed nor /tmp: only the tools do."""
+    instructions = agent_swebench.SWEBENCH_INSTRUCTIONS
+
+    assert "Never use open()" in instructions
+    assert "Do not write a script" in instructions
+    assert "/tmp" not in instructions

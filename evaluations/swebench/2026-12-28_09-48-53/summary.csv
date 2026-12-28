@@ -1,0 +1,8 @@
+task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
+django__django-11066,FAILED,FAILED,VALID,2,8.8,5672,631,gemini-3.5-flash-lite,The agent submitted an empty patch.,The agent submitted an empty patch.
+pydata__xarray-4629,PASSED,PASSED,VALID,4,7.9,13433,171,gemini-3.5-flash-lite,,
+scikit-learn__scikit-learn-13439,PASSED,PASSED,VALID,10,14.3,38157,740,gemini-3.5-flash-lite,,
+sympy__sympy-13480,PASSED,PASSED,VALID,3,8.4,6246,231,gemini-3.5-flash-lite,,
+sympy__sympy-18189,PASSED,PASSED,VALID,3,21.3,8660,213,gemini-3.5-flash-lite,,
+sympy__sympy-14711,PASSED,PASSED,VALID,5,8.1,12143,515,gemini-3.5-flash-lite,,
+pytest-dev__pytest-10051,FAILED,FAILED,VALID,27,42.1,122777,1484,gemini-3.5-flash-lite,wrong solution,

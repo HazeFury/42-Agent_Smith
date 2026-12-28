@@ -1,0 +1,8 @@
+task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
+django__django-11066,PASSED,PASSED,VALID,14,23.7,57883,1109,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning,,
+pydata__xarray-4629,PASSED,PASSED,VALID,5,10.8,13272,368,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning,,
+scikit-learn__scikit-learn-13439,FAILED,FAILED,VALID,30,176.1,116167,8113,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning,MaxIterationsReachedError,[MaxIterationsReachedError] Reached the maximum of 30 iterations without a final answer.
+sympy__sympy-13480,FAILED,FAILED,VALID,26,171.4,66078,9824,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning,TokenLimitExceededError,"[TokenLimitExceededError] number of output tokens is below the threshold limit of 100, after keeping 100 in reserve"
+sympy__sympy-18189,PASSED,PASSED,VALID,5,38.1,12410,1282,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning,,
+sympy__sympy-14711,FAILED,FAILED,VALID,22,239.9,133199,9900,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning,TokenLimitExceededError,"[TokenLimitExceededError] number of output tokens is below the threshold limit of 100, after keeping 100 in reserve"
+pytest-dev__pytest-10051,FAILED,FAILED,VALID,4,280.7,19008,9900,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning,TokenLimitExceededError,"[TokenLimitExceededError] number of output tokens is below the threshold limit of 100, after keeping 100 in reserve"

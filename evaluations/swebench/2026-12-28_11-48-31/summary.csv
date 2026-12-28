@@ -1,0 +1,8 @@
+task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
+django__django-11066,PASSED,PASSED,VALID,4,8.8,11288,237,command-a-03-2025,,
+pydata__xarray-4629,PASSED,PASSED,VALID,4,11.8,12456,253,command-a-03-2025,,
+scikit-learn__scikit-learn-13439,PASSED,PASSED,VALID,10,61.4,31827,1371,command-a-03-2025,,
+sympy__sympy-13480,PASSED,PASSED,VALID,2,12.4,3908,136,command-a-03-2025,,
+sympy__sympy-18189,PASSED,PASSED,VALID,4,45.3,11052,315,command-a-03-2025,,
+sympy__sympy-14711,PASSED,PASSED,VALID,12,28.8,48343,1194,command-a-03-2025,,
+pytest-dev__pytest-10051,PASSED,PASSED,VALID,19,83.1,82859,3539,command-a-03-2025,,

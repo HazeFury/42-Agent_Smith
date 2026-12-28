@@ -18,6 +18,12 @@ class AgentLimits(BaseModel):
     max_output_tokens: int = Field(
         ..., description="Maximal number of output tokens used for a task."
     )
+    max_output_tokens_per_call: int | None = Field(
+        default=None,
+        ge=1,
+        description="Maximal number of output tokens of one LLM call. None "
+        "lets a call use all that is left for the task.",
+    )
     full_exchanges: int = Field(
         default=2,
         ge=1,

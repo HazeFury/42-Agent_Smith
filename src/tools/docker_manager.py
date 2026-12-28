@@ -13,11 +13,6 @@ from src.tools.process import run_subprocess, TIMEOUT_EXIT_CODE
 
 logger = get_logger(__name__)
 
-#: Exit status GNU coreutils' `timeout` returns when it killed the
-#: command for exceeding its limit. It is `timeout`'s own convention,
-#: not a POSIX one: the command itself dies of SIGTERM, which would be
-#: 143, and `timeout` substitutes 124 so that a timeout stays
-#: distinguishable from a SIGTERM sent by anything else.
 DEFAULT_HOST_TIMEOUT_SECONDS = 120.0
 #: Safety net against a pull that hangs forever. If the image is missing,
 #: the pull is paid out of the 900 s task budget, and the grader's own

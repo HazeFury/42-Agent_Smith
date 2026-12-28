@@ -13,14 +13,10 @@ agent_smith/
 ├── mcp_tools_mbpp.py                # Serveur MCP MBPP (imposé à la racine par le sujet)
 ├── mcp_tools_swebench.py            # Serveur MCP SWE-bench (imposé à la racine par le sujet)
 │
-├── benchmark_artifacts/             # Fichiers solution.json officiels committés (preuves du rapport)
-│   ├── task_1/
-│   │   ├── model_a_solution.json
-│   │   └── ...
-│   └── ...
-│
-├── evaluations/                     # Sorties d'évaluation moulinette (ignoré par git)
-│   └── .gitkeep
+├── evaluations/                     # Sorties d'évaluation (ignorées par git, sauf les preuves du rapport)
+│   ├── .gitkeep
+│   └── swebench/<date>/             # summary.csv, run_info.txt
+│       └── <task_id>/               # task.json, solution.json, stdout.log, stderr.log
 │
 ├── tests/                           # Suite de tests unitaires et d'intégration
 │   ├── test_sandbox_security.py     # Vérification des verrous (import, builtins, paths, rlimit)

@@ -88,11 +88,13 @@ def run(
     max_output_tokens: int = 1500,
     max_input_tokens: int = 6000,
     deadline: float | None = None,
+    max_output_tokens_per_call: int | None = None,
 ) -> SolutionOutput:
     limits = AgentLimits(
         max_iterations=max_iterations,
         max_input_tokens=max_input_tokens,
         max_output_tokens=max_output_tokens,
+        max_output_tokens_per_call=max_output_tokens_per_call,
     )
     loop = AgentLoop(limits, llm, sandbox, CodeExtractor(), PromptManager())
     return loop.run("1", "mbpp", "task", deadline)
@@ -200,6 +202,16 @@ def test_default_limit_is_ten_iterations() -> None:
     assert output.iterations == output.total_requests == 10
     assert output.error is not None and "maximum of 10" in output.error
     assert output.error.startswith(f"[{MaxIterationsReachedError.__name__}]")
+
+
+def test_one_call_cannot_use_the_whole_output_budget() -> None:
+    """The cap applies until less than that is left for the task."""
+    llm = FakeLLM([CODE, CODE])
+    sandbox = FakeSandbox([ExecutionResult(output="1"), final("done")])
+
+    run(llm, sandbox, max_output_tokens=208, max_output_tokens_per_call=105)
+
+    assert llm.max_tokens == [105, 103]
 
 
 def test_output_budget_caps_max_tokens() -> None:

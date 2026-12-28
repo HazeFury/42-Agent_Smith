@@ -1,0 +1,8 @@
+task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
+django__django-11066,PASSED,PASSED,VALID,5,26.6,13844,256,gemini-3.5-flash-lite,,
+pydata__xarray-4629,PASSED,PASSED,VALID,4,20.8,14021,494,gemini-3.5-flash-lite,,
+scikit-learn__scikit-learn-13439,PASSED,PASSED,VALID,10,18.0,34870,1122,gemini-3.5-flash-lite,,
+sympy__sympy-13480,PASSED,PASSED,VALID,3,15.0,6495,241,gemini-3.5-flash-lite,,
+sympy__sympy-18189,PASSED,PASSED,VALID,4,25.2,11196,212,gemini-3.5-flash-lite,,
+sympy__sympy-14711,PASSED,PASSED,VALID,6,23.9,12861,391,gemini-3.5-flash-lite,,
+pytest-dev__pytest-10051,FAILED,FAILED,VALID,30,48.7,122976,1204,gemini-3.5-flash-lite,MaxIterationsReachedError,[MaxIterationsReachedError] Reached the maximum of 30 iterations without a final answer.

@@ -53,6 +53,9 @@ TEMPERATURE = 0.0
 MAX_ITERATIONS = 30
 MAX_INPUT_TOKENS = 300_000
 MAX_OUTPUT_TOKENS = 10_000
+# Measured: one call of 9 839 tokens, without any code, ended a task at its
+# second step. The longest useful call of the same series took 2 474.
+MAX_OUTPUT_TOKENS_PER_CALL = 4_000
 # The agent must remember what it did ten steps ago, but observations are
 # what costs input tokens: only the last ones are sent again in full.
 FULL_EXCHANGES = 3
@@ -77,9 +80,12 @@ DOCKER_ENV_VARS = (
 )
 PATCH_START = "diff --git "
 
-SWEBENCH_INSTRUCTIONS = '''Fix the issue below in the repository located in \
-/testbed. Your code does not run in the repository: open() and subprocess \
-cannot reach it, only the functions of the manual can.
+# Added to the system prompt: rules common to all the SWE-bench tasks. The
+# example is invented, it must never come from a real task.
+SWEBENCH_INSTRUCTIONS = '''Fix the issue given by the user in the \
+repository located in /testbed. Your code does not run in the repository: \
+only the functions of the manual can reach it. Never use open(), and never \
+import os or the packages of the repository.
 
 Method. Replies are scarce: put every call you can already write in the same \
 block.
@@ -92,25 +98,44 @@ run_tests() in the same block, after the edit.
 reply, without any other check. If they fail, correct the fix.
 
 Tools print nothing by themselves: a call without print() shows you nothing \
-and wastes a reply. Example of a search:
+and wastes a reply.
+
+Example of a whole task, one reply at a time. The observations are sent to \
+you: never write them yourself.
 
 Thought: I look for the function named in the issue.
 ```python
-print(search_code("def convert", "*.py"))
-print(search_code("convert(", "pkg/mod.py"))
+print(search_code("def gap", "*.py"))
+print(search_code("gap(", "pkg/mod.py"))
 ```<end_code>
 
-Example of an edit:
+Observation:
+/testbed/pkg/mod.py:41 def gap(a, b):
+/testbed/pkg/mod.py:41 def gap(a, b):
 
-Thought: The sign is wrong, I fix it and run the tests.
+Thought: gap is at pkg/mod.py:41, I read it.
 ```python
-print(edit_file("/testbed/pkg/mod.py", \'\'\'    return a - b
-\'\'\', \'\'\'    return a + b
+print(read_file("/testbed/pkg/mod.py", 35, 60))
+```<end_code>
+
+Observation:
+[...]
+41: def gap(a, b):
+42:     return a + b
+[...]
+
+Thought: The sign is wrong at line 42, I fix it and run the tests.
+```python
+print(edit_file("/testbed/pkg/mod.py", \'\'\'    return a + b
+\'\'\', \'\'\'    return a - b
 \'\'\'))
 print(run_tests())
 ```<end_code>
 
-Submission:
+Observation:
+Edited /testbed/pkg/mod.py.
+[...]
+12 passed
 
 Thought: The tests pass, I submit.
 ```python
@@ -121,18 +146,22 @@ Rules:
 - Always write print(tool(...)), run_tests() included.
 - old_str must be copied exactly from the file, without the line numbers, \
 and appear only once in it.
-- Do not edit the tests: they are restored before grading. Put your own \
-scripts in /tmp, never in /testbed.
+- Do not edit the tests: they are restored before grading.
+- Do not write a script to reproduce the issue: run_tests() already checks it.
 - Tests may fail for reasons unrelated to the issue: do not fix those.
 - Do not look for the solution online or in the git history.
 - You have 30 replies and 10000 output tokens in total: be brief, and never \
 rewrite a whole file. Old outputs are removed from the conversation, so note \
-the useful paths and line numbers in your Thought.'''
+the useful paths and line numbers in your Thought.
+
+Only your first code block is executed. To quote code in your Thought, write \
+it between single backticks, never in a block: the only block of your reply \
+is the code to execute.'''
 
 
 def build_task_prompt(task: SWEBenchTaskInput) -> str:
-    """Build the user prompt: instructions, issue, then hints if any."""
-    prompt = f"{SWEBENCH_INSTRUCTIONS}\n\nIssue:\n{task.problem_statement}"
+    """Build the user prompt: the issue, then its hints if any."""
+    prompt = f"Issue:\n{task.problem_statement}"
     if task.hints_text.strip():
         prompt += f"\n\nHints:\n{task.hints_text}"
     return prompt
@@ -233,8 +262,11 @@ def solve(
         with tempfile.TemporaryDirectory(prefix="agent_smith_") as tmp_dir:
             eval_script_file = Path(tmp_dir) / "eval.sh"
             eval_script_file.write_text(task.eval_script, encoding="utf-8")
+            # The sandbox runs on the host: /testbed only exists in the
+            # container, reached through the MCP tools. The generated code
+            # needs no directory.
             with SandboxRunner(
-                config=SandboxConfig(),
+                config=SandboxConfig(allowed_directories=[]),
                 mcp_spec=MCPServerSpec(
                     command=sys.executable,
                     args=[str(MCP_SERVER_SCRIPT)],
@@ -251,6 +283,7 @@ def solve(
                         max_iterations=MAX_ITERATIONS,
                         max_input_tokens=MAX_INPUT_TOKENS,
                         max_output_tokens=MAX_OUTPUT_TOKENS,
+                        max_output_tokens_per_call=MAX_OUTPUT_TOKENS_PER_CALL,
                         full_exchanges=FULL_EXCHANGES,
                         keep_old_exchanges=True,
                     ),
@@ -261,6 +294,7 @@ def solve(
                         sandbox.manual,
                         MAX_OBSERVATION_CHARS,
                         EMPTY_OUTPUT_HINT,
+                        SWEBENCH_INSTRUCTIONS,
                     ),
                     SWEBenchReminders(MAX_ITERATIONS, EDIT_REMINDER_STEP),
                 )

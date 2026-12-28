@@ -14,8 +14,11 @@ REGRESSION_IDS ?= 137 229 306 398 438 448 452 468
 # sys.path, where moulinette/swebench/ shadows the installed swebench.
 MOULINETTE ?= ../moulinette
 EVAL_DIR = $(CURDIR)/evaluations
-TASK_FILE = $(EVAL_DIR)/task_$(ID).json
-SOLUTION_FILE = $(EVAL_DIR)/solution_$(ID).json
+# Layout imposed by the subject (VI.5). := so that the date is read once.
+RUN_DATE := $(shell date +%Y-%m-%d_%H-%M-%S)
+TASK_DIR = $(EVAL_DIR)/mbpp/$(RUN_DATE)/$(ID)
+TASK_FILE = $(TASK_DIR)/task.json
+SOLUTION_FILE = $(TASK_DIR)/solution.json
 GRADER = cd $(MOULINETTE) && env -u VIRTUAL_ENV uv run python -m moulinette
 
 
@@ -39,13 +42,17 @@ setup:
 build: install
 	@uv build
 
+# bash, for the process substitutions: the agent output is shown live and
+# kept in the two log files.
+run: SHELL := /bin/bash
 run:
 	@test -d $(MOULINETTE) || \
 	(echo "Error: moulinette not found in $(MOULINETTE)."; exit 1)
-	@rm -f $(SOLUTION_FILE)
+	@mkdir -p $(TASK_DIR)
 	@$(GRADER) dump mbpp --task-id $(ID) --output $(TASK_FILE)
 	@uv run python -m agent_mbpp --task-file $(TASK_FILE) \
-		--output $(SOLUTION_FILE)
+		--output $(SOLUTION_FILE) \
+		> >(tee $(TASK_DIR)/stdout.log) 2> >(tee $(TASK_DIR)/stderr.log >&2)
 	@$(GRADER) validate mbpp $(TASK_FILE) $(SOLUTION_FILE)
 
 eval:
@@ -72,9 +79,9 @@ fclean: clean
 	@echo "Removing virtual environment and distribution files"
 	@rm -rf $(VENV)
 	@rm -rf dist/
-	@echo "Removing tasks, solutions and logs in $(EVAL_DIR)"
-	@mkdir -p $(EVAL_DIR)
-	@find $(EVAL_DIR) -mindepth 1 ! -name .gitkeep -delete
+	@echo "Removing the files of $(EVAL_DIR) that git ignores"
+	@# The runs behind BENCHMARK_REPORT.md are versioned: they must stay.
+	@git clean -fdXq $(EVAL_DIR)
 
 re: fclean all
 

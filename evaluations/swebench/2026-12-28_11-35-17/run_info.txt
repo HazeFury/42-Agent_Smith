@@ -1,0 +1,5 @@
+date: 2026-12-28_11-35-17
+commit: d140f69
+tasks: django__django-11066
+time_limit: 900
+model_args: --provider-url https://api.groq.com/openai/v1 --model-name qwen/qwen3.8-27b

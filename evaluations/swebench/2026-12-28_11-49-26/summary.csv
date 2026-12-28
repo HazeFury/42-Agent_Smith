@@ -1,0 +1,3 @@
+task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
+scikit-learn__scikit-learn-13439,PASSED,PASSED,VALID,3,7.6,7169,162,@cf/qwen/qwen2.5-coder-32b-instruct,,
+sympy__sympy-14711,PASSED,PASSED,VALID,6,17.9,12637,457,@cf/qwen/qwen2.5-coder-32b-instruct,,

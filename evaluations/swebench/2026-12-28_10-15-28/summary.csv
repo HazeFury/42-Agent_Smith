@@ -1,0 +1,8 @@
+task_id,overall,correctness,metrics,iterations,time_s,tokens_in,tokens_out,models,cause,error
+django__django-11066,PASSED,PASSED,VALID,4,15.5,12478,269,gemini-3.1-flash-lite,,
+pydata__xarray-4629,PASSED,PASSED,VALID,5,105.9,26091,1075,gemini-3.1-flash-lite,,
+scikit-learn__scikit-learn-13439,PASSED,PASSED,VALID,11,108.0,43469,1471,gemini-3.1-flash-lite,,
+sympy__sympy-13480,PASSED,PASSED,VALID,2,97.1,4099,143,gemini-3.1-flash-lite,,
+sympy__sympy-18189,PASSED,PASSED,VALID,4,23.7,13228,1013,gemini-3.1-flash-lite,,
+sympy__sympy-14711,PASSED,PASSED,VALID,5,12.0,21022,1052,gemini-3.1-flash-lite,,
+pytest-dev__pytest-10051,PASSED,PASSED,VALID,24,86.1,150084,4397,gemini-3.1-flash-lite,,

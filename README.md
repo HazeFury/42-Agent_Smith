@@ -48,7 +48,7 @@ This project is fully automated using Make. Here is the complete list of availab
 - ```make setup```: Checks your Python version and presence of the uv package manager. Exit if both check are not valid.
 
 **Execution & Debugging**
-- ```make run ID=2```: Dumps an MBPP task from the moulinette, solves it with agent_mbpp and validates the solution. Files are written to evaluations/. Use ```MOULINETTE=path``` if the moulinette is elsewhere.
+- ```make run ID=2```: Dumps an MBPP task from the moulinette, solves it with agent_mbpp and validates the solution. Files are written to evaluations/mbpp/YYYY-MM-DD_HH-MM-SS/ID/. Use ```MOULINETTE=path``` if the moulinette is elsewhere.
 - ```make run-agent TASK=task.json OUTPUT=solution.json```: Runs agent_mbpp alone on an existing task file.
 - ```make debug TASK=task.json OUTPUT=solution.json```: Runs agent_mbpp with the Python Debugger (pdb), allowing you to step through your code line by line.
 
@@ -61,7 +61,7 @@ This project is fully automated using Make. Here is the complete list of availab
 **Building & Cleaning**
 - ```make build```: Packages the project into distributable files inside a dist/ directory.
 - ```make clean```: Removes all temporary files, such as __pycache__ folders and linter caches.
-- ```make fclean```: Performs a deep clean. It executes the clean rule and also removes the virtual environment, build files and the content of evaluations/ (tasks, solutions and logs).
+- ```make fclean```: Performs a deep clean. It executes the clean rule and also removes the virtual environment, build files and the content of evaluations/, except the runs versioned for BENCHMARK_REPORT.md.
 - ```make re```: Rebuilds the project from scratch by running fclean followed by all.
 
 ***

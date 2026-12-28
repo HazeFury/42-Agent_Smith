@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ABOUTME: Runs agent_mbpp on several MBPP tasks of the moulinette and prints a summary.
 # ABOUTME: Each task is dumped, solved under a hard timeout, then validated (correctness + metrics).
-# ABOUTME: Each run keeps its files in its own directory, with a summary.csv and a run_info.txt.
+# ABOUTME: Files go to evaluations/mbpp/YYYY-MM-DD_HH-MM-SS/<task_id>/, the layout imposed by the subject (VI.5).
+# ABOUTME: Each run also has a summary.csv and a run_info.txt, next to its task directories.
 set -uo pipefail
 
 AGENT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,7 +27,7 @@ Usage: scripts/eval_mbpp.sh [options]
   -s SEED        seed of the random draw (drawn and recorded if omitted)
   -t SECONDS     hard time limit per task (default: 120)
   -o DIR         base output directory (default: evaluations/); each run
-                 writes to its own DIR/<date>-<commit>/ subdirectory
+                 writes to its own DIR/mbpp/<date>/ subdirectory
   -m NAME        model name passed to agent_mbpp
   -u URL         provider url passed to agent_mbpp
   -h             this help
@@ -63,21 +64,21 @@ if [ ! -f "$MOULINETTE/pyproject.toml" ]; then
 	exit 1
 fi
 
-# A directory per run, named after the code it measured: two runs can then
-# be compared instead of overwriting each other. "-dirty" marks uncommitted
-# changes, so that a result is never credited to a commit that did not run.
+# A directory per run: two runs can then be compared instead of overwriting
+# each other. The commit goes to run_info.txt, the subject leaving no room for
+# it in the path. "-dirty" marks uncommitted changes, so that a result is
+# never credited to a commit that did not run.
 COMMIT="$(git -C "$AGENT_DIR" rev-parse --short HEAD 2>/dev/null || echo nogit)"
 [ -n "$(git -C "$AGENT_DIR" status --porcelain 2>/dev/null)" ] && COMMIT="$COMMIT-dirty"
-STARTED="$(date +%Y%m%d-%H%M%S)"
+STARTED="$(date +%Y-%m-%d_%H-%M-%S)"
 
 # Absolute, because the moulinette runs from its own directory.
 mkdir -p "$OUT_DIR" || exit 1
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
-RUN_DIR="$OUT_DIR/$STARTED-$COMMIT"
+RUN_DIR="$OUT_DIR/mbpp/$STARTED"
+mkdir -p "$OUT_DIR/mbpp" || exit 1
 # No -p: an existing run directory must not be reused.
 mkdir "$RUN_DIR" || exit 1
-LOG_DIR="$RUN_DIR/logs"
-mkdir "$LOG_DIR"
 SUMMARY="$RUN_DIR/summary.csv"
 
 # The moulinette runs in its own project; VIRTUAL_ENV is unset so that uv
@@ -103,12 +104,12 @@ if seed:
     random.seed(int(seed))
 count = min(count, len(pool))
 print(json.dumps(random.sample(pool, count)))
-' "$COUNT" "$SEED" 2>"$LOG_DIR/list_tasks.log" | tail -n 1)"
+' "$COUNT" "$SEED" 2>"$RUN_DIR/list_tasks.log" | tail -n 1)"
 	if [ -z "$POOL_JSON" ]; then
 		echo "Error: cannot list the MBPP tasks of the moulinette." >&2
 		# Without this the real cause (a bad path, a missing dataset, a
 		# broken moulinette env) stays invisible.
-		sed 's/^/  | /' "$LOG_DIR/list_tasks.log" >&2
+		sed 's/^/  | /' "$RUN_DIR/list_tasks.log" >&2
 		exit 1
 	fi
 	# shellcheck disable=SC2207
@@ -148,7 +149,7 @@ print("-" if value is None else value)
 # agent that gave up from one that submitted a wrong solution.
 # Arguments: task id, overall, correctness, metrics, elapsed seconds.
 record() {
-	python3 -I - "$SUMMARY" "$RUN_DIR/solution_$1.json" "$@" <<'PY'
+	python3 -I - "$SUMMARY" "$RUN_DIR/$1/solution.json" "$@" <<'PY'
 import csv, json, re, sys
 
 summary, solution, task_id, overall, correctness, metrics, elapsed = sys.argv[1:]
@@ -192,15 +193,20 @@ PASSED=0
 FAILED=0
 
 for id in "${TASK_IDS[@]}"; do
-	task_file="$RUN_DIR/task_${id}.json"
-	solution_file="$RUN_DIR/solution_${id}.json"
-	log_file="$LOG_DIR/task_${id}.log"
+	task_dir="$RUN_DIR/$id"
+	task_file="$task_dir/task.json"
+	solution_file="$task_dir/solution.json"
+	# Both logs cover the whole task: dump, agent, then validation.
+	stdout_log="$task_dir/stdout.log"
+	stderr_log="$task_dir/stderr.log"
+	mkdir -p "$task_dir"
 	rm -f "$solution_file"
-	: > "$log_file"
+	: > "$stdout_log"
+	: > "$stderr_log"
 
 	printf 'Task %-5s ' "$id"
 
-	if ! moulinette dump mbpp --task-id "$id" --output "$task_file" >> "$log_file" 2>&1; then
+	if ! moulinette dump mbpp --task-id "$id" --output "$task_file" >> "$stdout_log" 2>> "$stderr_log"; then
 		echo "DUMP ERROR"
 		record "$id" "DUMP ERROR" - - -
 		FAILED=$((FAILED + 1))
@@ -210,7 +216,7 @@ for id in "${TASK_IDS[@]}"; do
 	start=$(date +%s.%N)
 	moulinette run_agent --time-limit "$TIME_LIMIT" \
 		--cmd "uv run --directory $AGENT_DIR python -m agent_mbpp --task-file $task_file --output $solution_file ${MODEL_ARGS[*]-}" \
-		>> "$log_file" 2>&1
+		>> "$stdout_log" 2>> "$stderr_log"
 	agent_status=$?
 	elapsed=$(python3 -I -c "print(f'{$(date +%s.%N) - $start:.1f}')")
 
@@ -226,8 +232,8 @@ for id in "${TASK_IDS[@]}"; do
 		continue
 	fi
 
-	validate_out="$(moulinette validate mbpp "$task_file" "$solution_file" 2>&1)"
-	printf '%s\n' "$validate_out" | sed 's/\x1b\[[0-9;]*m//g' >> "$log_file"
+	validate_out="$(moulinette validate mbpp "$task_file" "$solution_file" 2>> "$stderr_log")"
+	printf '%s\n' "$validate_out" | sed 's/\x1b\[[0-9;]*m//g' >> "$stdout_log"
 	clean_out="$(printf '%s' "$validate_out" | sed 's/\x1b\[[0-9;]*m//g')"
 
 	correctness=$(printf '%s\n' "$clean_out" | grep -m1 '^Correctness:' | awk '{print $2}')
@@ -239,7 +245,7 @@ for id in "${TASK_IDS[@]}"; do
 
 	iterations=$(field "$solution_file" iterations)
 	sol_time=$(field "$solution_file" total_time_seconds)
-	[ "$sol_time" != "-" ] && sol_time=$(python3 -I -c "print(f'{float('$sol_time'):.1f}')")
+	[ "$sol_time" != "-" ] && sol_time=$(python3 -I -c "print(f'{$sol_time:.1f}')")
 
 	if [ "$overall" = "PASSED" ]; then
 		PASSED=$((PASSED + 1))

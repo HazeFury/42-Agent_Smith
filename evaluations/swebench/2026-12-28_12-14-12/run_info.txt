@@ -1,0 +1,5 @@
+date: 2026-12-28_12-14-12
+commit: 97de312
+tasks: pytest-dev__pytest-10051
+time_limit: 900
+model_args: --provider-url https://api.cloudflare.com/client/v4/accounts/CLOUDFLARE_ACCOUNT_ID/ai/v1 --model-name @cf/qwen/qwen2.5-coder-32b-instruct

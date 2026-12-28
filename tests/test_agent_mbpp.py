@@ -4,7 +4,9 @@ from pathlib import Path
 
 import pytest
 
+from agent_mbpp import MBPP_INSTRUCTIONS, build_task_prompt
 from src.core.agent_cli import check_output_path
+from src.models.models_public import MBPPTaskInput
 
 
 def test_a_file_path_is_accepted(tmp_path: Path) -> None:
@@ -65,3 +67,17 @@ def test_a_parent_that_is_a_file_is_refused(tmp_path: Path) -> None:
         check_output_path(not_a_dir / "mbpp_solution.json")
 
     assert "cannot be created" in str(info.value)
+
+
+def test_the_user_prompt_holds_the_task_without_the_instructions() -> None:
+    """The instructions are in the system prompt, saved in solution.json."""
+    prompt = build_task_prompt(MBPPTaskInput(
+        task_id=1,
+        task_definition="Add two numbers.",
+        function_definition="def add(a, b):",
+        test_list=["assert add(2, 3) == 5"],
+    ))
+
+    assert prompt.startswith("Task:\nAdd two numbers.")
+    assert "assert add(2, 3) == 5" in prompt
+    assert MBPP_INSTRUCTIONS not in prompt

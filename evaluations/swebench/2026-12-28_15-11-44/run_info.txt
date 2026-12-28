@@ -1,0 +1,5 @@
+date: 2026-12-28_15-11-44
+commit: 508ecd5-dirty
+tasks: django__django-11066 pydata__xarray-4629 scikit-learn__scikit-learn-13439 sympy__sympy-13480 sympy__sympy-18189 sympy__sympy-14711
+time_limit: 900
+model_args: --provider-url https://generativelanguage.googleapis.com/v1beta/openai --model-name gemini-3.1-flash-lite
