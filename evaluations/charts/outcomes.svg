@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 446" width="760" height="446" role="img" aria-label="What happened to the 14 runs of each model" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<rect width="760" height="446" fill="#ffffff"/>
+<text x="20.0" y="30.0" font-size="17" fill="#191919" text-anchor="start" font-weight="600">What happened to the 14 runs of each model</text>
+<text x="20.0" y="51.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">7 tasks, 2 series</text>
+<rect x="210" y="67" width="12" height="12" rx="2" fill="#257de0"/>
+<text x="228.0" y="78.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Passed</text>
+<rect x="300" y="67" width="12" height="12" rx="2" fill="#f47230"/>
+<text x="318.0" y="78.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Failed</text>
+<rect x="390" y="67" width="12" height="12" rx="2" fill="#00b894"/>
+<text x="408.0" y="78.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">Stopped by the provider</text>
+<text x="198.0" y="112.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">gemini-3.1-flash-lite</text>
+<path d="M210.0 96h466.0q0 0 0 0v22q0 0 0 0h-466.0z" fill="#257de0"/>
+<text x="443.0" y="112.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="600">13</text>
+<path d="M678.0 96h32.0q4 0 4 4v14q0 4 -4 4h-32.0z" fill="#f47230"/>
+<text x="696.0" y="112.0" font-size="13" fill="#191919" text-anchor="middle" font-weight="600">1</text>
+<text x="198.0" y="146.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">laguna-xs-2.1</text>
+<path d="M210.0 130h430.0q0 0 0 0v22q0 0 0 0h-430.0z" fill="#257de0"/>
+<text x="425.0" y="146.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="600">12</text>
+<path d="M642.0 130h68.0q4 0 4 4v14q0 4 -4 4h-68.0z" fill="#f47230"/>
+<text x="678.0" y="146.0" font-size="13" fill="#191919" text-anchor="middle" font-weight="600">2</text>
+<text x="198.0" y="180.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">qwen2.5-coder-32b</text>
+<path d="M210.0 164h430.0q0 0 0 0v22q0 0 0 0h-430.0z" fill="#257de0"/>
+<text x="425.0" y="180.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="600">12</text>
+<path d="M642.0 164h68.0q4 0 4 4v14q0 4 -4 4h-68.0z" fill="#f47230"/>
+<text x="678.0" y="180.0" font-size="13" fill="#191919" text-anchor="middle" font-weight="600">2</text>
+<text x="198.0" y="214.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">gemini-3.5-flash-lite</text>
+<path d="M210.0 198h394.0q0 0 0 0v22q0 0 0 0h-394.0z" fill="#257de0"/>
+<text x="407.0" y="214.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="600">11</text>
+<path d="M606.0 198h104.0q4 0 4 4v14q0 4 -4 4h-104.0z" fill="#f47230"/>
+<text x="660.0" y="214.0" font-size="13" fill="#191919" text-anchor="middle" font-weight="600">3</text>
+<text x="198.0" y="248.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">nemotron-3.5-lightning</text>
+<path d="M210.0 232h394.0q0 0 0 0v22q0 0 0 0h-394.0z" fill="#257de0"/>
+<text x="407.0" y="248.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="600">11</text>
+<path d="M606.0 232h104.0q4 0 4 4v14q0 4 -4 4h-104.0z" fill="#f47230"/>
+<text x="660.0" y="248.0" font-size="13" fill="#191919" text-anchor="middle" font-weight="600">3</text>
+<text x="198.0" y="282.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">command-a-03-2025</text>
+<path d="M210.0 266h394.0q0 0 0 0v22q0 0 0 0h-394.0z" fill="#257de0"/>
+<text x="407.0" y="282.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="600">11</text>
+<path d="M606.0 266h70.0q0 0 0 0v22q0 0 0 0h-70.0z" fill="#f47230"/>
+<text x="641.0" y="282.0" font-size="13" fill="#191919" text-anchor="middle" font-weight="600">2</text>
+<path d="M678.0 266h32.0q4 0 4 4v14q0 4 -4 4h-32.0z" fill="#00b894"/>
+<text x="696.0" y="282.0" font-size="13" fill="#191919" text-anchor="middle" font-weight="600">1</text>
+<text x="198.0" y="316.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">nemotron-3-nano-omni</text>
+<path d="M210.0 300h250.0q0 0 0 0v22q0 0 0 0h-250.0z" fill="#257de0"/>
+<text x="335.0" y="316.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="600">7</text>
+<path d="M462.0 300h248.0q4 0 4 4v14q0 4 -4 4h-248.0z" fill="#f47230"/>
+<text x="588.0" y="316.0" font-size="13" fill="#191919" text-anchor="middle" font-weight="600">7</text>
+<text x="198.0" y="350.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">qwen3.8-27b</text>
+<path d="M210.0 334h214.0q0 0 0 0v22q0 0 0 0h-214.0z" fill="#257de0"/>
+<text x="317.0" y="350.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="600">6</text>
+<path d="M426.0 334h284.0q4 0 4 4v14q0 4 -4 4h-284.0z" fill="#00b894"/>
+<text x="570.0" y="350.0" font-size="13" fill="#191919" text-anchor="middle" font-weight="600">8</text>
+<text x="198.0" y="384.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">gemini-3-flash-preview</text>
+<path d="M210.0 368h178.0q0 0 0 0v22q0 0 0 0h-178.0z" fill="#257de0"/>
+<text x="299.0" y="384.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="600">5</text>
+<path d="M390.0 368h320.0q4 0 4 4v14q0 4 -4 4h-320.0z" fill="#00b894"/>
+<text x="552.0" y="384.0" font-size="13" fill="#191919" text-anchor="middle" font-weight="600">9</text>
+<text x="198.0" y="418.0" font-size="13" fill="#191919" text-anchor="end" font-weight="400">command-a-plus-05-2026</text>
+<path d="M210.0 402h70.0q0 0 0 0v22q0 0 0 0h-70.0z" fill="#257de0"/>
+<text x="245.0" y="418.0" font-size="13" fill="#ffffff" text-anchor="middle" font-weight="600">2</text>
+<path d="M282.0 402h428.0q4 0 4 4v14q0 4 -4 4h-428.0z" fill="#00b894"/>
+<text x="498.0" y="418.0" font-size="13" fill="#191919" text-anchor="middle" font-weight="600">12</text>
+</svg>
