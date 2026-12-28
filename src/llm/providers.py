@@ -82,15 +82,16 @@ PROVIDERS_AND_MODELS_MBPP = [
 # Measured on 2026-12-28 on the 6 tasks of the exam pool, two runs each
 # (BENCHMARK_REPORT.md):
 #   gemini-3.1-flash-lite   12/12 passed,  5.2 iterations on average
-#   nemotron-3.5-lightning  11/12 passed,  7.0
+#   laguna-xs-2.1           12/12 passed,  6.2
 #   gemini-3.5-flash-lite   11/12 passed,  4.8
-# Gemini 3.1 comes first for its success rate. Nemotron comes second to
-# keep the run alive when the whole of Google is down.
+# Gemini 3.1 comes first for its success rate. Laguna comes second to
+# keep the run alive when the whole of Google is down. It is slow (25 s
+# per answer), but its longest exam task took 369 s out of 900.
 PROVIDERS_AND_MODELS_SWEBENCH = [
     ProviderAndModel(PROVIDER_URL_DEFAULT, "gemini-3.1-flash-lite"),
     ProviderAndModel(
         "https://integrate.api.nvidia.com/v1",
-        "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "poolside/laguna-xs-2.1",
     ),
     ProviderAndModel(PROVIDER_URL_DEFAULT, "gemini-3.5-flash-lite"),
 ]
