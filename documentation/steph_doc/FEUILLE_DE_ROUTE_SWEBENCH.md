@@ -1956,7 +1956,7 @@ dès qu'il lui faut **exécuter** quelque chose, pas seulement lire ou
 | Sortie énorme | `pip list`, `grep -r` sans `head` | 200 lignes par flux, depuis la fin, avec marqueur chiffré. |
 | Programme interactif | `vim`, `python` seul, `git rebase -i` | stdin vide (`input=b""`) : il se termine au lieu de bloquer. |
 | Destruction | `rm -rf`, `git reset --hard`, `git clean -fd`, `git checkout .`, `git stash`, `sudo` | **Liste de blocage** (`DESTRUCTIVE_COMMANDS`) : refus en `ToolError` avant exécution, avec le conseil de remplacement. Barrière contre l'erreur de bonne foi, pas un bac à sable : `sh -c` ou un script la contourne. Le conteneur Docker jetable reste la vraie limite. `rm fichier` et `rm -f fichier` restent permis (scripts jetables dans `/tmp`). |
-| Réseau | `pip install`, `curl` | Aucune ici ; dépend de la configuration réseau du conteneur. |
+| Réseau | `pip install`, `curl` | **Conteneur sans réseau** (`--network none`, dans `DockerManager.start()`) : la commande échoue. |
 | État d'un appel à l'autre | `cd src` puis commande suivante | Rien ne persiste : chaque appel repart de `workdir`. Le modèle doit passer `workdir` ou chaîner avec `&&`. |
 
 Deux conséquences pour le prompt système (5.1) : dire au modèle
@@ -2434,10 +2434,15 @@ font partie de l'entrée fournie, et on le dit dans le rapport.
 
 ## Pièges relevés chez d'autres, à éviter
 
-**① `--network none` casse `pip install -e .`** L'installation éditable
-garde un pointeur vers l'ancien code, les tests passent sur du code non
-modifié, et **l'agent croit avoir réussi**. Parade :
-`--no-build-isolation --no-deps`.
+**① `--network none` peut casser `pip install -e .`** Cette commande est
+dans l'`eval_script` fourni avec la tâche. Sans réseau, `pip` ne peut pas
+télécharger ses outils de construction (mesuré sur `pytest-10051` ; les 6
+tâches d'examen passent). Le code Python modifié est quand même testé, car
+l'installation éditable pointe vers `/testbed`. Mais du code compilé
+(`.pyx`, `.c`) ne serait pas recompilé, et **l'agent ne le verrait pas** :
+`run_tests` n'affiche que la sortie des tests. Parade, dans
+`DockerManager.start()` : `PIP_NO_BUILD_ISOLATION=0` (pour cette option, 0
+veut dire « pas d'isolation »).
 
 **② Docker rootless sur les machines de 42.** Des erreurs `lchown` sur
 `docker cp` ou `put_archive`. À tester avant l'examen, pas pendant.

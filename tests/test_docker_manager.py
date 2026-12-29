@@ -125,12 +125,14 @@ def test_container_that_never_answers_is_an_error(
 def test_container_lives_as_long_as_its_input_stays_open(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The options that make the container end with the agent."""
+    """The container ends with the agent, and has no network."""
     fake = FakeDocker()
     manager = _manager(monkeypatch, fake)
     manager.start()
     assert fake.run_args == [
         "run", "--rm", "--interactive",
+        "--network", "none",
+        "--env", "PIP_NO_BUILD_ISOLATION=0",
         "--name", manager.container_name, "img:latest", "cat",
     ]
     assert fake.client is not None

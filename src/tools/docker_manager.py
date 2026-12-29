@@ -262,6 +262,12 @@ class DockerManager:
                     "run",
                     "--rm",
                     "--interactive",
+                    # No network: the agent cannot look for the solution
+                    # online.
+                    "--network", "none",
+                    # Offline, pip must build with the packages of the
+                    # image. For this option, 0 means "no isolation".
+                    "--env", "PIP_NO_BUILD_ISOLATION=0",
                     "--name", self.container_name,
                     self.image,
                     "cat",
