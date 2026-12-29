@@ -49,6 +49,14 @@ FORBIDDEN_ATTRIBUTES = frozenset(
     }
 )
 
+# In "case Point(a)", the class itself chooses which attribute is read, in
+# __match_args__: its name can be computed, so it cannot be checked here.
+POSITIONAL_PATTERN_REFUSAL = (
+    "a class pattern with positional values is blocked by the sandbox. "
+    "Write case Point(x=a) instead of case Point(a), and case int() as a "
+    "instead of case int(a)"
+)
+
 
 def import_refusal(name: str, config: SandboxConfig) -> str:
     """Write the message of a refused import, for the LLM."""
@@ -89,8 +97,9 @@ def _imports_in(node: ast.AST) -> list[str]:
 
 
 def check_code(code: str, config: SandboxConfig) -> Optional[str]:
-    """Look for forbidden imports and attributes, without running the code.
+    """Look for forbidden code, without running it.
 
+    Imports, attributes and positional class patterns are checked.
     Only real code counts: the content of a string is not analyzed.
 
     Args:
@@ -112,4 +121,6 @@ def check_code(code: str, config: SandboxConfig) -> Optional[str]:
         for name in _names_in(node):
             if name in FORBIDDEN_ATTRIBUTES:
                 return f"PermissionError: {attribute_refusal(name)}"
+        if isinstance(node, ast.MatchClass) and node.patterns:
+            return f"PermissionError: {POSITIONAL_PATTERN_REFUSAL}"
     return None

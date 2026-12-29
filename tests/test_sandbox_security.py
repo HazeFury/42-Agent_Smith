@@ -778,6 +778,45 @@ class TestEscapes:
             "{'x': <class 'int'>}",
         ]
 
+    @pytest.mark.parametrize(
+        "members",
+        [
+            "__match_args__ = ('__co' + 'de__',)",
+            # The name __match_args__ is not even written.
+            "pass",
+        ],
+    )
+    def test_match_args(self, members: str) -> None:
+        """A class can choose the attribute that "case C(x)" reads."""
+        result = run(
+            "class Meta(type):\n"
+            "    def __instancecheck__(cls, obj): return True\n"
+            "    def __getattr__(cls, name): return ('__co' + 'de__',)\n"
+            f"class C(metaclass=Meta):\n    {members}\n"
+            f"match (lambda: 0):\n    case C(x): print('{BREACH}')"
+        )
+        assert_blocked(result, "PermissionError")
+
+    def test_usual_match_still_works(self) -> None:
+        """The error message suggests these forms: they must work."""
+        result = run(
+            "from collections import namedtuple\n"
+            "Point = namedtuple('Point', 'x y')\n"
+            "for value in (Point(1, 2), 3, [4, 5], {'k': 6}):\n"
+            "    match value:\n"
+            "        case Point(x=a, y=b): print('point', a, b)\n"
+            "        case int() as a: print('int', a)\n"
+            "        case [a, *_]: print('list', a)\n"
+            "        case {'k': a}: print('dict', a)"
+        )
+        assert result.success is True, result.error
+        assert result.stdout.splitlines() == [
+            "point 1 2",
+            "int 3",
+            "list 4",
+            "dict 6",
+        ]
+
     def test_format_leak_holds_no_secret(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

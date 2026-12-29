@@ -22,6 +22,14 @@ from src.sandbox.static_check import check_code
             "match f:\n    case object(__globals__=g):\n        pass",
             "PermissionError: access to '__globals__'",
         ),
+        (
+            "match p:\n    case Point(a, y=b):\n        pass",
+            "PermissionError: a class pattern with positional values",
+        ),
+        (
+            "match p:\n    case Point(x=a) | [int() as a, *_]:\n        pass",
+            None,
+        ),
         ("import math\nfrom collections.abc import Sized", None),
         ("class A:\n    def __init__(self):\n        self._x = 1", None),
         ("print(type(1).__name__, (1).__class__)", None),

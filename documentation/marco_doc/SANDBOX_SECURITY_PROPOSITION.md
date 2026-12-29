@@ -94,7 +94,10 @@ ne voit pas.
 - Python peut exécuter les annotations écrites sous forme de texte
   (`x: "du code"`), par exemple avec `typing.get_type_hints()`. La sandbox
   refuse donc de les évaluer. On peut toujours en écrire, et les
-  annotations normales (`x: int`) marchent comme d'habitude.
+  annotations normales (`x: int`) marchent comme d'habitude ;
+- dans un `match`, `case Point(a, b)` est refusé : c'est la classe qui
+  choisit les attributs lus (`__match_args__`), et elle pourrait en choisir
+  un interdit. Il faut les nommer : `case Point(x=a, y=b)`.
 
 **Fichiers modifiés :** `src/sandbox/static_check.py`,
 `src/sandbox/guards.py`, `src/sandbox/core.py`,
