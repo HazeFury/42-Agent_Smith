@@ -4,7 +4,7 @@ _This project has been created as part of the 42 curriculum by marberge, stmaire
 
 An autonomous agent that solves programming tasks by writing and running Python code.
 
-**Contents:** [Description](#description) · [Instructions](#instructions) · [System architecture](#system-architecture) · [Agent loop](#agent-loop) · [Sandbox design](#sandbox-design) · [Tools](#tool-implementation-details) · [Benchmark](#benchmark-results-and-analysis) · [Resources](#resources)
+**Contents:** [Description](#description) · [Instructions](#instructions) · [System architecture](#system-architecture) · [Agent loop explanation](#agent-loop-explanation) · [Sandbox design](#sandbox-design) · [Tools](#tool-implementation-details) · [Benchmark](#benchmark-results-and-analysis) · [Resources](#resources)
 
 ## Description
 
@@ -133,26 +133,17 @@ Evaluation files are saved in `evaluations/<benchmark>/<date>/<task_id>/`.
 
 ## System architecture
 
-```text
-┌──────────────────────────────────┐
-│ Agent process                    │    HTTPS    ┌───────────────────────┐
-│   agent loop, code extraction,   │ ──────────► │ LLM providers         │
-│   LLM client, MCP client         │             │ Gemini, NVIDIA, Groq… │
-└───────┬──────────────────┬───────┘             └───────────────────────┘
-        │ JSON over a pipe │ MCP (stdio or HTTP)
-        ▼                  ▼
-┌────────────────┐ ┌────────────────┐            ┌───────────────────────┐
-│ Sandbox worker │ │ MCP server     │   Docker   │ Task container        │
-│ runs the code  │ │ runs the tools │ ─────────► │ repository: /testbed  │
-│ of the LLM     │ │                │            │ no network            │
-└────────────────┘ └────────────────┘            └───────────────────────┘
-                                                   (SWE-bench only)
-```
+![The agent process calls the LLM providers, the sandbox worker and the MCP server. For SWE-bench, the MCP server works in a Docker container](documentation/architecture.svg)
 
 - **The agent process** controls everything. It is the only one that uses the API keys and calls the LLM.
 - **The sandbox worker** runs the generated code in a separate process. It has no network access and no API key. When the code calls a tool, the worker asks the agent process to do it.
 - **The MCP server** runs the tools, outside the sandbox. It can be replaced by another server without any change in the agent.
 - **The task container** holds the repository to fix. The agent creates it for one task, then deletes it.
+
+Two diagrams give more details:
+
+- [Processes and threads](documentation/processes_and_threads.svg): the path of one call to `run_tests()`, step by step.
+- [SWE-bench architecture](documentation/swebench_architecture.svg): who controls the task container, and how it is removed.
 
 ### Main design choices
 
@@ -192,7 +183,7 @@ evaluations/    Results used in the benchmark report
 | The tools given to the LLM | [mcp_tools_mbpp.py](mcp_tools_mbpp.py) and [mcp_tools_swebench.py](mcp_tools_swebench.py) |
 | The default sandbox settings | `SandboxConfig` in [src/models/models_public.py](src/models/models_public.py) |
 
-## Agent loop
+## Agent loop explanation
 
 The loop is in [src/core/loop.py](src/core/loop.py). Both agents use it. Each iteration has four steps:
 
@@ -376,6 +367,16 @@ The six best models (averages per task):
 - **Failing is expensive.** A failed run uses 2 to 12 times more input tokens than a successful one.
 - **The prompt matters.** One wrong sentence in our prompt almost doubled the number of iterations. After the correction, the agent solved 12/12 exam tasks in 3.0 iterations on average, with about 10,500 input tokens per task (the limit is 300,000).
 
+### MBPP results
+
+We also ran the MBPP agent 100 times, on 90 different tasks of the test split, and checked each answer with the moulinette. Only `gemini-3.1-flash-lite` was needed: the agent never had to change model.
+
+| Solved | Solved in one iteration | Iterations | Input tokens | Output tokens | Time |
+|---:|---:|---:|---:|---:|---:|
+| **95/100** | 83/100 | 1.3 | 1,006 | 253 | 6.9 s |
+
+The last four columns are averages per run. The five failures, on four tasks, have the same cause: the agent tried several solutions, then stopped before it broke the limit of 6,000 input tokens. No run was longer than 41 s (the limit is 120 s).
+
 ### Limits of this study
 
 Seven tasks are enough to remove weak models, but not to rank the good ones precisely. We also used six of these tasks to develop the agent. The seventh, `pytest-10051`, is harder: only 2 of the 20 runs solved it.
@@ -384,28 +385,37 @@ Seven tasks are enough to remove weak models, but not to rank the good ones prec
 
 ### References
 
-**Agents and benchmarks**
+Resources in French are marked (FR).
 
-- [ReAct: Synergizing Reasoning and Acting in Language Models](https://arxiv.org/abs/2210.03629): the idea behind the Thought, Code, Observation loop
-- [Executable Code Actions Elicit Better LLM Agents](https://arxiv.org/abs/2402.01030): why an agent should write code instead of JSON
-- [SWE-agent](https://arxiv.org/abs/2405.15793): how to design tools for an agent
-- [SWE-bench](https://arxiv.org/abs/2310.06770) and its [leaderboard](https://www.swebench.com/)
-- [Program Synthesis with Large Language Models](https://arxiv.org/abs/2108.07732): the paper that introduced MBPP
+**Online courses**
 
-**Technical documentation**
+- Stéphane Robert (FR), the guides we used to learn:
+  - AI agents: [Comprendre les agents IA](https://www.stephane-robert.info/docs/developper/programmation/python/agents/)
+  - MCP: [Créer son premier serveur MCP avec FastMCP](https://www.stephane-robert.info/docs/developper/programmation/python/mcp-serveur/) and [Anatomie du protocole MCP](https://www.stephane-robert.info/docs/developper/programmation/python/mcp-protocole/)
+- Hugging Face: [AI Agents Course](https://huggingface.co/learn/agents-course/fr/unit0/introduction) (FR) and [MCP Course](https://huggingface.co/learn/mcp-course/unit0/introduction)
 
-- [Model Context Protocol](https://modelcontextprotocol.io/) and [FastMCP](https://gofastmcp.com)
-- [Python audit hooks (PEP 578)](https://peps.python.org/pep-0578/), and the Python modules [ast](https://docs.python.org/3.10/library/ast.html), [resource](https://docs.python.org/3.10/library/resource.html) and [multiprocessing](https://docs.python.org/3.10/library/multiprocessing.html)
-- [docker run](https://docs.docker.com/reference/cli/docker/container/run/), [uv](https://docs.astral.sh/uv/) and [Pydantic](https://docs.pydantic.dev/latest/)
+**Official documentation**
+
+| Part of the project | Documentation |
+|---|---|
+| Tools | [Model Context Protocol](https://modelcontextprotocol.io/) and [FastMCP](https://gofastmcp.com) |
+| Processes and threads | Python modules [multiprocessing](https://docs.python.org/fr/3.10/library/multiprocessing.html), [threading](https://docs.python.org/fr/3.10/library/threading.html) and [asyncio](https://docs.python.org/fr/3.10/library/asyncio.html) (FR) |
+| Sandbox | Python modules [ast](https://docs.python.org/fr/3.10/library/ast.html), [resource](https://docs.python.org/fr/3.10/library/resource.html) and [signal](https://docs.python.org/fr/3.10/library/signal.html) (partly FR), and [audit hooks (PEP 578)](https://peps.python.org/pep-0578/) |
+| Task container | [docker run](https://docs.docker.com/reference/cli/docker/container/run/) and [docker exec](https://docs.docker.com/reference/cli/docker/container/exec/) |
+| LLM providers | [Gemini](https://ai.google.dev/gemini-api/docs/openai), [Groq](https://console.groq.com/docs/openai), [NVIDIA](https://docs.api.nvidia.com/nim/reference/llm-apis), [Mistral](https://docs.mistral.ai/) and [Cohere](https://docs.cohere.com/docs/compatibility-api) |
+| Data models and packages | [Pydantic](https://docs.pydantic.dev/latest/) and [uv](https://docs.astral.sh/uv/) |
+| Benchmarks | [SWE-bench](https://www.swebench.com/SWE-bench/), its [leaderboard](https://www.swebench.com/) and [MBPP](https://github.com/google-research/google-research/tree/master/mbpp) |
+
 
 ### How we used AI
 
-We used two AI assistants, Claude Code and Google Antigravity, for these tasks:
+We used Claude Code as an AI assistant for these tasks:
 
 | Task | Part of the project |
 |---|---|
 | Research | A first comparison of free providers and models. We then measured the models ourselves |
 | Planning | A step-by-step plan for the MCP integration, and a summary of the FastMCP API |
 | Code and tests | Help with the MCP integration, the MBPP test tool and the SWE-bench agent |
-| Review | Checks of the project against the subject, to find bugs and unused code |
-| Documentation | First version of this README, based on the code and the benchmark report |
+| Scripts | The scripts that launch and check the tasks: [eval_mbpp.sh](scripts/eval_mbpp.sh) and [eval_swebench.sh](scripts/eval_swebench.sh) |
+| Audit | A check of the whole project against the subject, to find bugs and unused code |
+| Documentation | First version of this README, based on the code and the benchmark report, and the diagrams |

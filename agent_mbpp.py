@@ -51,9 +51,8 @@ MCP_SERVER_SCRIPT = Path(__file__).parent / "mcp_tools_mbpp.py"
 # Longer than run_tests, so that run_tests always ends by itself first.
 MCP_REQUEST_TIMEOUT_SECONDS = RUN_TESTS_TIMEOUT_SECONDS + 5.0
 MBPP_INSTRUCTIONS = '''Store your solution in a string, check it with \
-run_tests against ALL the given tests, print the result, and submit only on \
-success. In test_list, put the given test imports, then a print of every \
-tested call, then all the given asserts:
+run_tests, print the result, and submit only on success. The variable tests \
+already holds all the given tests: use it as is, never rewrite them:
 
 Thought: Add the two numbers.
 ```python
@@ -61,22 +60,18 @@ solution = r\'\'\'
 def add(a, b):
     return a + b
 \'\'\'
-result = run_tests(solution, [
-    "print(add(2, 3))", "print(add(-1, 1))",
-    "assert add(2, 3) == 5", "assert add(-1, 1) == 0",
-])
+result = run_tests(solution, tests)
 print(result)
 if '"success": true' in result:
     final_answer(solution)
 ```<end_code>
 
 Observation:
-{"success": true, "output": "4/4 tests passed.\\nPASS: [...]"}
+{"success": true, "output": "2/2 tests passed.\\nPASS: [...]"}
 
 If success is false, nothing is submitted. Your function is wrong, not the \
-test: copy the given asserts exactly, never edit or drop one. Compare the \
-printed values to the expected ones, try a different general rule and send \
-one full block again.
+test. Compare the values obtained to the expected ones, try a different \
+general rule and send one full block again.
 
 A hidden test calls your function on other inputs: never write a condition \
 on a test input. The given tests settle what the description leaves unclear, \
@@ -154,6 +149,8 @@ def solve(
     # If the sandbox does not start, the LLM clients must still be closed.
     try:
         with sandbox:
+            # The LLM does not have to copy the tests, which could change them.
+            sandbox.execute(f"tests = {task.test_imports + task.test_list!r}")
             agent_loop = AgentLoop(
                 AgentLimits(
                     max_iterations=MAX_ITERATIONS,
