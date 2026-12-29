@@ -350,6 +350,9 @@ def main() -> int:
                 provider_url=args.provider_url,
                 deadline=time_deadline,
             )
+            # The loop only times itself: count the start-up too, since the
+            # subject asks for the time "from agent start to finish".
+            solution.total_time_seconds = time.monotonic() - time_start
             # Avant la suppression du conteneur : si elle traine, la
             # solution est deja ecrite.
             solution.to_file(args.output)
