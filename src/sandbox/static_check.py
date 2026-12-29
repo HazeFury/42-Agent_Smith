@@ -25,6 +25,8 @@ FORBIDDEN_ATTRIBUTES = frozenset(
         "__code__",
         "__closure__",
         "__self__",
+        # From an annotation written as text to its compiled code.
+        "__forward_code__",
         # Reading any attribute under a computed name.
         "__dict__",
         "__getattribute__",

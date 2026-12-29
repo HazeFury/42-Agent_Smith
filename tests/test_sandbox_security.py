@@ -739,6 +739,45 @@ class TestEscapes:
         assert result.success is True, result.error
         assert result.stdout.split() == ["7", "1", "0123456789"]
 
+    @pytest.mark.parametrize(
+        "attack",
+        [
+            "typing.get_type_hints(f)",
+            "functools.singledispatch(f).register(f)",
+            "typing.List[TEXT].__args__[0]._evaluate({}, {}, frozenset())",
+            "getattr(typing.ForwardRef(TEXT), '__forward_code__')",
+        ],
+    )
+    def test_text_annotations_are_not_run(self, attack: str) -> None:
+        """Python would run their text, that the static check cannot see."""
+        result = run(
+            "import functools, typing\n"
+            f"TEXT = \"print('{BREACH}')\"\n"
+            f"def f(x: \"print('{BREACH}')\"): pass\n"
+            f"{attack}\nprint('{BREACH}')"
+        )
+        assert_blocked(result, "PermissionError")
+
+    def test_usual_annotations_still_work(self) -> None:
+        """Only evaluating text is refused, not writing it."""
+        result = run(
+            "import functools, typing\n"
+            "class Node:\n"
+            "    def add(self, other: 'Node') -> typing.List['Node']:\n"
+            "        return [self, other]\n"
+            "@functools.singledispatch\n"
+            "def f(x): return 'other'\n"
+            "@f.register\n"
+            "def _(x: int): return 'int'\n"
+            "print(len(Node().add(Node())), f(1), f('a'))\n"
+            "print(typing.get_type_hints(f.registry[int]))"
+        )
+        assert result.success is True, result.error
+        assert result.stdout.splitlines() == [
+            "2 int other",
+            "{'x': <class 'int'>}",
+        ]
+
     def test_format_leak_holds_no_secret(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

@@ -12,6 +12,7 @@ import resource
 import signal
 import sys
 import sysconfig
+import typing
 from collections.abc import Callable, Mapping, Sequence
 from types import ModuleType
 from typing import Any
@@ -253,6 +254,24 @@ def build_safe_builtins(config: SandboxConfig) -> dict[str, Any]:
     }
 
 
+def disable_text_annotations() -> None:
+    """Refuse to evaluate the annotations written as text (x: "int").
+
+    Python runs that text as code, which the static check never saw.
+    typing.get_type_hints(), functools.singledispatch() and List["int"]
+    all go through this method: blocking it covers them all. Writing such
+    annotations, or evaluating normal ones (x: int), still works.
+    """
+
+    def refused(*args: Any, **kwargs: Any) -> Any:
+        raise PermissionError(
+            "evaluating an annotation written as text is blocked by the "
+            "sandbox. Write x: int instead of x: 'int'"
+        )
+
+    setattr(typing.ForwardRef, "_evaluate", refused)
+
+
 def install_audit_hook(config: SandboxConfig) -> None:
     """Make Python itself refuse the dangerous actions.
 
@@ -332,7 +351,8 @@ def harden_worker(config: SandboxConfig) -> None:
     1. die with the parent process: needs ctypes, which the audit hook
        forbids;
     2. memory limit;
-    3. audit hook: last, since it cannot be removed and also applies to
+    3. no evaluation of the annotations written as text;
+    4. audit hook: last, since it cannot be removed and also applies to
        the code of the worker.
 
     An exception raised here stops the worker before it is ready: the
@@ -343,4 +363,5 @@ def harden_worker(config: SandboxConfig) -> None:
     """
     die_with_parent()
     limit_memory(config)
+    disable_text_annotations()
     install_audit_hook(config)
