@@ -1,9 +1,7 @@
-"""Tests for the code search tools (swebench_tools/search_tools.py).
+"""Tests for the search tools (search_tools.py).
 
-A real LocalRunner on a throwaway repository: grep is everywhere, and
-each test takes milliseconds. Note that no shell is involved, so the
-grep used is /usr/bin/grep, the same GNU grep the SWE-bench images
-ship, not whatever the user's shell aliases.
+They use a real LocalRunner on a temporary repository. The commands run without
+a shell, so an alias of ``grep`` has no effect.
 """
 
 from __future__ import annotations
@@ -56,15 +54,20 @@ def test_search_code_follows_the_format_the_subject_asks(
 ) -> None:
     """V.5.2: "<path>:<line_number> <line_content>", path first."""
     output = search_code(runner, runner.testbed_path, "validate_email", "*.py")
-    assert "/testbed/src/mail.py:1 def validate_email(m):" in _lines(output)
+    assert (
+        f"{runner.testbed_path}/src/mail.py:1 def validate_email(m):"
+        in _lines(output)
+    )
 
 
-def test_search_code_returns_the_paths_the_model_knows(
+def test_search_code_returns_paths_that_exist(
     runner: LocalRunner,
 ) -> None:
+    """Absolute and real: the grader may open what it is given."""
     output = search_code(runner, runner.testbed_path, "validate_email", "*.py")
-    assert runner.testbed_path not in output
-    assert all(line.startswith("/testbed/") for line in _lines(output))
+    paths = [Path(line.split(":")[0]) for line in _lines(output)]
+    assert paths
+    assert all(path.is_absolute() and path.is_file() for path in paths)
 
 
 def test_search_code_searches_the_whole_repository(
@@ -73,14 +76,17 @@ def test_search_code_searches_the_whole_repository(
     """file_pattern says which files, not one file: several can match."""
     output = search_code(runner, runner.testbed_path, "validate_email", "*.py")
     paths = {line.split(":")[0] for line in _lines(output)}
-    assert paths == {"/testbed/src/mail.py", "/testbed/src/user.py"}
+    assert paths == {
+        f"{runner.testbed_path}/src/mail.py",
+        f"{runner.testbed_path}/src/user.py",
+    }
 
 
 def test_search_code_reports_every_line_of_a_file(
     runner: LocalRunner,
 ) -> None:
     output = search_code(runner, runner.testbed_path, "validate_email", "*.py")
-    mail = [li for li in _lines(output) if li.startswith("/testbed/src/mail")]
+    mail = [li for li in _lines(output) if "/src/mail.py:" in li]
     assert len(mail) == 2
 
 
@@ -94,7 +100,7 @@ def test_search_code_without_a_file_pattern_looks_everywhere(
 ) -> None:
     output = search_code(runner, runner.testbed_path, "validate_email")
     assert (
-        "/testbed/README.md:1 validate_email is documented"
+        f"{runner.testbed_path}/README.md:1 validate_email is documented"
         in _lines(output)
     )
 
@@ -112,7 +118,8 @@ def test_search_code_takes_the_pattern_as_a_regular_expression(
 ) -> None:
     """Unlike file_pattern, which is a file name pattern."""
     output = search_code(runner, runner.testbed_path, "^def ", "*.py")
-    assert _lines(output) == ["/testbed/src/mail.py:1 def validate_email(m):"]
+    assert _lines(output) == [
+        f"{runner.testbed_path}/src/mail.py:1 def validate_email(m):"]
 
 
 def test_search_code_keeps_the_colons_of_the_content(
@@ -121,19 +128,18 @@ def test_search_code_keeps_the_colons_of_the_content(
     """maxsplit=2: only the first two colons separate the fields."""
     (repo / "src" / "d.py").write_text('d = {"a": 1, "b": 2}\n')
     output = search_code(runner, runner.testbed_path, "a.: 1", "*.py")
-    assert output == '/testbed/src/d.py:1 d = {"a": 1, "b": 2}'
+    assert output == f'{repo}/src/d.py:1 d = {{"a": 1, "b": 2}}'
 
 
 def test_search_code_keeps_the_indentation_of_the_line(
     runner: LocalRunner,
 ) -> None:
     output = search_code(runner, runner.testbed_path, "return True", "*.py")
-    assert output == "/testbed/src/mail.py:2     return True"
+    assert output == f"{runner.testbed_path}/src/mail.py:2     return True"
 
 
-# A path as file_pattern. grep --include only compares file names, so a
-# path never matched and the agent was told "No match" about a file that
-# did hold the text: 18 turns out of 30 lost on a real run.
+# grep --include only compares file names, so a path found nothing. A real run
+# lost 18 steps because of this.
 @pytest.mark.parametrize("path", [
     "src/mail.py",
     "/testbed/src/mail.py",
@@ -145,8 +151,8 @@ def test_search_code_accepts_the_path_of_a_file(
     output = search_code(
         runner, runner.testbed_path, "validate_email", path)
     assert _lines(output) == [
-        "/testbed/src/mail.py:1 def validate_email(m):",
-        '/testbed/src/mail.py:4 x = validate_email("a")',
+        f"{runner.testbed_path}/src/mail.py:1 def validate_email(m):",
+        f'{runner.testbed_path}/src/mail.py:4 x = validate_email("a")',
     ]
 
 
@@ -157,8 +163,8 @@ def test_search_code_accepts_the_path_of_a_directory(
 ) -> None:
     output = search_code(
         runner, runner.testbed_path, "validate_email", path)
-    assert "/testbed/src/mail.py:1" in output
-    assert "/testbed/src/user.py:1" in output
+    assert f"{runner.testbed_path}/src/mail.py:1" in output
+    assert f"{runner.testbed_path}/src/user.py:1" in output
     assert "README.md" not in output
 
 
@@ -168,7 +174,7 @@ def test_search_code_keeps_the_file_name_pattern_after_a_directory(
     output = search_code(
         runner, runner.testbed_path, "validate_email", "src/u*.py")
     assert _lines(output) == [
-        "/testbed/src/user.py:1 from mail import validate_email"]
+        f"{runner.testbed_path}/src/user.py:1 from mail import validate_email"]
 
 
 def test_search_code_accepts_a_pattern_that_starts_with_two_stars(
@@ -177,7 +183,7 @@ def test_search_code_accepts_a_pattern_that_starts_with_two_stars(
     output = search_code(
         runner, runner.testbed_path, "validate_email", "**/*.md")
     assert _lines(output) == [
-        "/testbed/README.md:1 validate_email is documented"]
+        f"{runner.testbed_path}/README.md:1 validate_email is documented"]
 
 
 def test_search_code_says_when_the_path_does_not_exist(
@@ -199,7 +205,7 @@ def test_search_code_refuses_a_path_outside_the_repository(
 def test_search_code_says_so_when_nothing_matches(
     runner: LocalRunner,
 ) -> None:
-    """grep exits 1 with no match: an answer, not a failure."""
+    """No match is an answer, not an error."""
     output = search_code(runner, runner.testbed_path, "nowhere_xyz", "*.py")
     assert "nowhere_xyz" in output
     assert output.strip() != ""
@@ -218,13 +224,13 @@ def test_a_pattern_starting_with_a_dash_is_a_pattern(
     """-e: otherwise grep would read it as one of its own options."""
     (repo / "src" / "flag.py").write_text("opt = '-m'\n")
     output = search_code(runner, runner.testbed_path, "-m", "*.py")
-    assert "/testbed/src/flag.py:1 opt = '-m'" in _lines(output)
+    assert f"{repo}/src/flag.py:1 opt = '-m'" in _lines(output)
 
 
 def test_search_code_refuses_a_broken_regular_expression(
     runner: LocalRunner,
 ) -> None:
-    """grep exits 2: the search could not run at all."""
+    """With a wrong pattern, ``grep`` cannot run: this is an error."""
     with pytest.raises(ToolError):
         search_code(runner, runner.testbed_path, "a[", "*.py")
 
@@ -239,15 +245,11 @@ def test_search_code_cuts_a_long_output_and_says_how_much(
     assert "[Truncated: showing 1 of 3 lines]" in output
 
 
-# --- search_function_or_class_definition_in_code ---------------------
-
-
 @pytest.fixture
 def defs_repo(tmp_path: Path) -> Path:
-    """A repository holding every shape a definition can take.
+    """Create a repository with every form of definition.
 
-    The line numbers are asserted on below, so adding a line here means
-    fixing the tests that name one.
+    The tests use its line numbers: adding a line here can break them.
     """
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "m.py").write_text(
@@ -272,7 +274,7 @@ def defs_repo(tmp_path: Path) -> Path:
         "result = validate(1)\n"                   # 19 noise
         "# def validate commented out\n"           # 20 noise
     )
-    # A definition is looked for in Python files only.
+    # Definitions are searched in Python files only.
     (tmp_path / "README.md").write_text("def validate(x) in the docs\n")
     for excluded in EXCLUDED_DIRS:
         (tmp_path / excluded).mkdir()
@@ -291,7 +293,7 @@ def test_a_definition_is_found_in_the_format_the_subject_asks(
 ) -> None:
     output = search_definition(defs_runner, str(defs_repo), "Validator")
 
-    assert output == "/testbed/src/m.py:5 class Validator:"
+    assert output == f"{defs_repo}/src/m.py:5 class Validator:"
 
 
 def test_a_function_and_a_method_of_the_same_name_are_both_found(
@@ -301,8 +303,8 @@ def test_a_function_and_a_method_of_the_same_name_are_both_found(
     output = search_definition(defs_runner, str(defs_repo), "validate")
 
     assert _lines(output) == [
-        "/testbed/src/m.py:1 def validate(x):",
-        "/testbed/src/m.py:6     def validate(self, x):",
+        f"{defs_repo}/src/m.py:1 def validate(x):",
+        f"{defs_repo}/src/m.py:6     def validate(self, x):",
     ]
 
 
@@ -313,7 +315,7 @@ def test_an_indented_definition_keeps_its_indentation(
     """The model counts on it to see which class a method belongs to."""
     output = search_definition(defs_runner, str(defs_repo), "validate")
 
-    assert "/testbed/src/m.py:6     def validate(self, x):" in output
+    assert f"{defs_repo}/src/m.py:6     def validate(self, x):" in output
 
 
 def test_an_async_definition_is_found(
@@ -326,7 +328,7 @@ def test_an_async_definition_is_found(
     )
 
     assert output == (
-        "/testbed/src/m.py:9     async def validate_async(self, x):"
+        f"{defs_repo}/src/m.py:9     async def validate_async(self, x):"
     )
 
 
@@ -338,7 +340,7 @@ def test_a_decorated_definition_gives_the_def_line_not_the_decorator(
         defs_runner, str(defs_repo), "validate_decorated"
     )
 
-    assert output == "/testbed/src/m.py:14 def validate_decorated(x):"
+    assert output == f"{defs_repo}/src/m.py:14 def validate_decorated(x):"
     assert "@decorator" not in output
 
 
@@ -346,8 +348,7 @@ def test_a_longer_name_that_starts_the_same_is_not_a_definition(
     defs_runner: LocalRunner,
     defs_repo: Path,
 ) -> None:
-    """What the word boundary buys: searching "get" would otherwise
-    return every getter of the repository."""
+    """Searching "validate" must not return "validate_async"."""
     output = search_definition(defs_runner, str(defs_repo), "validate")
 
     assert "validate_async" not in output
@@ -408,8 +409,7 @@ def test_a_pattern_or_a_path_is_refused_as_a_name(
     defs_repo: Path,
     not_a_name: str,
 ) -> None:
-    """The name goes into a regular expression, so a pattern would
-    either match too much or make grep fail with a wrong message."""
+    """The name must be a plain name, because it goes into a pattern."""
     with pytest.raises(ToolError) as err:
         search_definition(defs_runner, str(defs_repo), not_a_name)
 
@@ -430,10 +430,7 @@ def test_the_pattern_is_read_as_an_extended_regular_expression(
     defs_runner: LocalRunner,
     defs_repo: Path,
 ) -> None:
-    """Guards --extended-regexp. Dropped, grep takes "(def|class)"
-    literally, finds nothing ever, and says so with exit code 1: every
-    search would answer "No definition found" and nothing would warn.
-    """
+    """Without --extended-regexp, no definition would ever be found."""
     output = search_definition(defs_runner, str(defs_repo), "validate")
 
     assert len(_lines(output)) >= 2
@@ -453,15 +450,11 @@ def test_a_long_output_is_cut_and_says_how_much(
     assert "[Truncated: showing 1 of 2 lines]" in output
 
 
-# --- find_references -------------------------------------------------
-
-
 @pytest.fixture
 def refs_repo(tmp_path: Path) -> Path:
-    """A repository where a name is defined twice and used in many ways.
+    """Create a repository with a name defined twice and used many times.
 
-    The line numbers are asserted on below, so adding a line here means
-    fixing the tests that name one.
+    The tests use its line numbers: adding a line here can break them.
     """
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "mail.py").write_text(
@@ -481,7 +474,7 @@ def refs_repo(tmp_path: Path) -> Path:
         'text = "validate"\n'                 # 5  a string
         "# validate is called above\n"        # 6  a comment
     )
-    # Uses are looked for in Python files only.
+    # Uses are searched in Python files only.
     (tmp_path / "README.md").write_text("validate is documented\n")
     for excluded in EXCLUDED_DIRS:
         (tmp_path / excluded).mkdir()
@@ -502,20 +495,19 @@ def test_a_use_is_returned_in_the_format_the_subject_asks(
         refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
     )
 
-    assert "/testbed/src/user.py:3 result = validate(1)" in output
+    assert f"{refs_repo}/src/user.py:3 result = validate(1)" in output
 
 
 def test_the_definition_the_caller_points_at_is_left_out(
     refs_runner: LocalRunner,
     refs_repo: Path,
 ) -> None:
-    """A definition is not a use of itself, and find_references would
-    otherwise answer the same thing as the definition search."""
+    """A definition is not a use of itself."""
     output = find_references(
         refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
     )
 
-    assert "/testbed/src/mail.py:1 " not in output
+    assert f"{refs_repo}/src/mail.py:1 " not in output
     assert "def validate(x):" not in output
 
 
@@ -523,13 +515,12 @@ def test_a_same_named_definition_elsewhere_is_kept(
     refs_runner: LocalRunner,
     refs_repo: Path,
 ) -> None:
-    """Usually an override: changing the one above breaks it, so it is
-    the most useful line of the answer, not noise."""
+    """It is often an override, so the LLM must see it."""
     output = find_references(
         refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
     )
 
-    assert "/testbed/src/mail.py:6     def validate(self, x):" in output
+    assert f"{refs_repo}/src/mail.py:6     def validate(self, x):" in output
 
 
 def test_an_import_is_a_use(
@@ -541,7 +532,7 @@ def test_an_import_is_a_use(
         refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
     )
 
-    assert "/testbed/src/user.py:1 from mail import validate" in output
+    assert f"{refs_repo}/src/user.py:1 from mail import validate" in output
 
 
 def test_a_use_inside_a_method_is_found(
@@ -552,7 +543,7 @@ def test_a_use_inside_a_method_is_found(
         refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
     )
 
-    assert "/testbed/src/mail.py:7         return validate(x)" in output
+    assert f"{refs_repo}/src/mail.py:7         return validate(x)" in output
 
 
 def test_a_longer_name_that_starts_the_same_is_not_a_use(
@@ -576,9 +567,7 @@ def test_a_string_or_a_comment_is_returned_too(
     refs_repo: Path,
     text_not_code: str,
 ) -> None:
-    """Not a wish but a limit, asserted so that it stays known: grep
-    cannot tell code from text, and filtering half of these cases would
-    be worse than saying so in the docstring."""
+    """This is a known limit: ``grep`` cannot tell code from text."""
     output = find_references(
         refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
     )
@@ -619,13 +608,12 @@ def test_the_definition_is_recognised_however_its_path_is_written(
     refs_repo: Path,
     filepath: str,
 ) -> None:
-    """resolve_path then to_prompt_path normalise the three forms into
-    the one the matches are written in."""
+    """Every form of the path must give the same result."""
     output = find_references(
         refs_runner, str(refs_repo), "validate", filepath, 1
     )
 
-    assert "/testbed/src/mail.py:1 " not in output
+    assert f"{refs_repo}/src/mail.py:1 " not in output
 
 
 @pytest.mark.parametrize(
@@ -676,8 +664,7 @@ def test_the_same_sentence_comes_back_when_only_the_definition_matched(
     refs_runner: LocalRunner,
     tmp_path: Path,
 ) -> None:
-    """The filter can empty a non-empty result: the caller must not get
-    an empty string."""
+    """The LLM must never get an empty text."""
     lonely = tmp_path / "lonely"
     lonely.mkdir()
     (lonely / "m.py").write_text("def only_here(x):\n    return x\n")
@@ -696,21 +683,26 @@ def test_a_line_number_that_is_not_the_definition_drops_nothing(
     refs_runner: LocalRunner,
     refs_repo: Path,
 ) -> None:
-    """A limit, asserted so that it stays known: a wrong position is
-    tolerated and gives one reference too many, rather than an error."""
+    """This is a known limit: a wrong line gives one use too many."""
     output = find_references(
         refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 99
     )
 
-    assert "/testbed/src/mail.py:1 def validate(x):" in output
+    assert f"{refs_repo}/src/mail.py:1 def validate(x):" in output
 
 
-def test_the_host_path_never_leaks_in_the_uses(
+def test_a_real_path_given_back_by_a_search_is_accepted(
     refs_runner: LocalRunner,
     refs_repo: Path,
 ) -> None:
+    """The normal chain: find the definition, then ask for its uses."""
+    found = search_definition(refs_runner, str(refs_repo), "Validator")
+    filepath, line = found.split(" ")[0].split(":")
+
     output = find_references(
-        refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
+        refs_runner, str(refs_repo), "Validator", filepath, int(line)
     )
 
-    assert str(refs_repo) not in output
+    assert output == (
+        "No reference to Validator found outside its definition."
+    )

@@ -6,11 +6,7 @@ import mcp.types as mcp_types
 import pytest
 
 from src.mcp.client import MCPClient
-from src.mcp.dynamic_manual import (
-    _type_of,
-    build_manual,
-    estimate_tokens,
-)
+from src.mcp.dynamic_manual import _type_of, build_manual
 from src.models.models_public import SandboxConfig
 from tests.test_mcp_client import STDIO_SPEC
 
@@ -141,12 +137,6 @@ def test_only_the_first_sentence_is_kept() -> None:
     assert "pong" not in manual
 
 
-def test_estimate_tokens_is_chars_divided_by_three() -> None:
-    """The estimate uses CHARS_PER_TOKEN = 3, like the agent loop."""
-    assert estimate_tokens("x" * 30) == 10
-    assert estimate_tokens("") == 0
-
-
 def test_sandbox_rules_come_from_the_config() -> None:
     """The LLM reads the real limits, whatever the config."""
     config = SandboxConfig(
@@ -166,4 +156,4 @@ def test_sandbox_rules_stay_short() -> None:
     """They are sent at every turn, out of 6 000 input tokens on MBPP."""
     rules = build_manual(None, SandboxConfig()).splitlines()[-1]
     assert rules.startswith("Sandbox rules:")
-    assert estimate_tokens(rules) < 100
+    assert len(rules) < 300

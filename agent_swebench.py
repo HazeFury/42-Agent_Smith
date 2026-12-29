@@ -1,12 +1,11 @@
 """Command line entry point of the SWE-bench agent.
 
-Usage::
+Usage (after ``uv run``):
+    python -m agent_swebench --task-file task.json --output solution.json
 
-    uv run python -m agent_swebench --task-file task.json \\
-        --output solution.json [--model-name NAME] [--provider-url URL]
-
-The API keys of the provider are read from the environment or from a .env
-file. Logs are written to stderr.
+The options --model-name and --provider-url choose one model or one provider.
+The API keys are read from the environment or from a .env file. The logs go to
+stderr.
 """
 
 import os
@@ -53,35 +52,32 @@ TEMPERATURE = 0.0
 MAX_ITERATIONS = 30
 MAX_INPUT_TOKENS = 300_000
 MAX_OUTPUT_TOKENS = 10_000
-# Measured: one call of 9 839 tokens, without any code, ended a task at its
-# second step. The longest useful call of the same series took 2 474.
+# One call of 9,839 tokens once ended a task too early. The longest useful call
+# took 2,474 tokens.
 MAX_OUTPUT_TOKENS_PER_CALL = 4_000
-# The agent must remember what it did ten steps ago, but observations are
-# what costs input tokens: only the last ones are sent again in full.
+# Observations cost the most tokens: only the last ones are sent in full.
 FULL_EXCHANGES = 3
 MAX_OBSERVATION_CHARS = 8000
-# Without any edit at this step, the agent is told to try one.
+# If nothing was edited at this step, the agent is told to try an edit.
 EDIT_REMINDER_STEP = 6
-# The sandbox cuts the end of an output, where the test failures are. It
-# must let everything through, so that PromptManager cuts the middle.
+# High on purpose. The sandbox cuts the end of a long output, where the test
+# errors are. PromptManager cuts the middle instead.
 MAX_SANDBOX_OUTPUT_CHARS = 200_000
 EMPTY_OUTPUT_HINT = (
     "(nothing was printed, so this reply is wasted: tools return their "
     "result, always write print(tool(...)))"
 )
 MCP_SERVER_SCRIPT = Path(__file__).parent / "mcp_tools_swebench.py"
-# Above the longest run_tests, its kill delays included, so that the tool
-# ends by itself and reports its own timeout.
+# Longer than run_tests, so that run_tests always ends by itself first.
 MCP_REQUEST_TIMEOUT_SECONDS = RUN_TESTS_TIMEOUT_SECONDS + 30.0
-# The MCP client gives the server only a few safe variables (PATH, HOME...).
-# Without these, a non-default Docker daemon would not be found.
+# The MCP client only gives a few safe variables to the server. Docker may need
+# these ones too.
 DOCKER_ENV_VARS = (
     "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "XDG_RUNTIME_DIR"
 )
 PATCH_START = "diff --git "
 
-# Added to the system prompt: rules common to all the SWE-bench tasks. The
-# example is invented, it must never come from a real task.
+# The example is invented: it must never come from a real task.
 SWEBENCH_INSTRUCTIONS = '''Fix the issue given by the user in the \
 repository located in /testbed. Your code does not run in the repository: \
 only the functions of the manual can reach it. Never use open(), and never \
@@ -160,7 +156,7 @@ is the code to execute.'''
 
 
 def build_task_prompt(task: SWEBenchTaskInput) -> str:
-    """Build the user prompt: the issue, then its hints if any."""
+    """Build the user prompt: the issue, then its hints if there are any."""
     prompt = f"Issue:\n{task.problem_statement}"
     if task.hints_text.strip():
         prompt += f"\n\nHints:\n{task.hints_text}"
@@ -170,15 +166,16 @@ def build_task_prompt(task: SWEBenchTaskInput) -> str:
 def server_environment(
     container_name: str, eval_script_file: Path
 ) -> dict[str, str]:
-    """Build the environment of the MCP server.
+    """Build the environment variables of the MCP server.
+
+    The API keys are left out, because the server does not need them.
 
     Args:
-        container_name: Running container its tools must work in.
-        eval_script_file: File, on the host, holding the eval_script.
+        container_name: Running container used by the tools.
+        eval_script_file: File on the host that holds the eval_script.
 
     Returns:
-        The variables read by the server, and those locating the Docker
-        daemon. The API keys are left out: the server has no use for them.
+        The variables for the server and for the Docker client.
     """
     environment = {
         name: os.environ[name]
@@ -193,21 +190,19 @@ def server_environment(
 def with_container_patch(
     solution: SolutionOutput, docker: DockerManager
 ) -> SolutionOutput:
-    """Fall back on the diff of the container if no patch was submitted.
+    """Use the diff of the container if the agent submitted no patch.
 
-    A patch submitted by the agent is kept as it is. Otherwise, reading
-    the container delivers the work of a run that hit a limit before
-    calling final_answer(): it may still pass.
+    A run can hit a limit after a good fix, but before final_answer(). Its work
+    is then read from the container.
 
     Args:
         solution: Result of the agent loop.
-        docker: The container of the task, still running.
+        docker: The running container of the task.
 
     Returns:
-        The solution, with a patch if there is one. ``success`` and
-        ``error`` still say how the loop ended, except when nothing was
-        changed: that is never a success. Unchanged if the patch cannot
-        be read.
+        The solution, with a patch if there is one. If nothing was changed,
+        ``success`` is False. If the patch cannot be read, the solution stays
+        the same.
     """
     if solution.solution.startswith(PATCH_START):
         return solution
@@ -236,20 +231,20 @@ def solve(
 
     Args:
         task: The task to solve.
-        docker: The started container of the task.
-        model_name: Model identifier. None keeps the model configured for
-            each provider.
-        provider_url: Base URL of an OpenAI-compatible API. None uses
-            every configured provider, with fallback.
-        deadline: Instant (time.monotonic()) at which the loop must stop.
+        docker: The running container of the task.
+        model_name: The only model to use. None uses the model of each
+            provider.
+        provider_url: The only provider to use. None uses all of them, with
+            fallback.
+        deadline: Time, from time.monotonic(), at which the loop must stop.
 
     Returns:
-        The patch and the metrics of every step. LLM failures and a
-        missing final answer are reported in its ``error`` field.
+        The patch and the metrics of every step. An LLM error or a missing
+        final answer is reported in its ``error`` field.
 
     Raises:
-        AgentSmithException: If no provider is usable, or if the MCP
-            server cannot be reached.
+        AgentSmithException: If no provider can be used, or if the MCP server
+            cannot be reached.
     """
     llm_clients = build_clients(
         provider_url,
@@ -262,9 +257,8 @@ def solve(
         with tempfile.TemporaryDirectory(prefix="agent_smith_") as tmp_dir:
             eval_script_file = Path(tmp_dir) / "eval.sh"
             eval_script_file.write_text(task.eval_script, encoding="utf-8")
-            # The sandbox runs on the host: /testbed only exists in the
-            # container, reached through the MCP tools. The generated code
-            # needs no directory.
+            # The generated code needs no directory: it runs on the host, and
+            # /testbed only exists in the container.
             with SandboxRunner(
                 config=SandboxConfig(allowed_directories=[]),
                 mcp_spec=MCPServerSpec(
@@ -314,22 +308,17 @@ def main() -> int:
     """Solve the task given on the command line and write the solution.
 
     Returns:
-        The process exit code: 0 once the solution file is written, even if
-        the task was not solved; 1 on an error that prevented writing it;
-        128 + signal number after SIGTERM or SIGINT.
+        The exit code: 0 if the solution file is written, even for an unsolved
+        task; 1 if an error prevented it; 128 + the signal number after SIGTERM
+        or SIGINT.
 
     Raises:
-        SystemExit: Raised by argparse on ``--help`` or invalid arguments.
+        SystemExit: On ``--help`` or invalid arguments.
     """
-    # Meme convention que agent_mbpp : T0 est pris au debut de main(), le
-    # demarrage avant T0 est couvert par la marge.
     time_start = time.monotonic()
     time_deadline = time_start + TIME_LIMIT_SECONDS - SAFETY_MARGIN_SECONDS
 
-    # Arret propre, AVANT de demarrer le conteneur : le killpg de la
-    # moulinette n'atteint pas un conteneur Docker, gere par le demon.
-    # Cette ligne transforme le signal en exception pour que le code de
-    # nettoyage (with / finally) puisse s'executer.
+    # Before the container starts: after a signal, it must still be removed.
     install_signal_handlers()
 
     try:
@@ -339,8 +328,6 @@ def main() -> int:
         check_output_path(args.output)
         logger.info(f"Task loaded: {task.instance_id} ({task.docker_image})")
 
-        # Le conteneur est supprime a la sortie du with, quelle qu'en soit
-        # la raison (fin normale, erreur, SIGTERM converti en exception).
         with DockerManager(task.docker_image, task.instance_id) as docker:
             logger.info(f"Container ready: {docker.container_name}")
             solution = solve(
@@ -350,8 +337,9 @@ def main() -> int:
                 provider_url=args.provider_url,
                 deadline=time_deadline,
             )
-            # Avant la suppression du conteneur : si elle traine, la
-            # solution est deja ecrite.
+            # The loop only measures itself: add the start-up time.
+            solution.total_time_seconds = time.monotonic() - time_start
+            # Written first, because removing the container can be slow.
             solution.to_file(args.output)
         logger.info(
             f"success={solution.success}, "
@@ -369,8 +357,6 @@ def main() -> int:
         return 1
 
     except KeyboardInterrupt:
-        # Filet de securite : une KeyboardInterrupt levee par du code (et non
-        # par le signal, converti en ShutdownRequested) sort proprement.
         logger.warning("Execution interrupted by user or system.")
         return 130
 

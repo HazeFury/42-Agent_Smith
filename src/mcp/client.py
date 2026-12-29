@@ -1,23 +1,10 @@
 """Synchronous MCP client used by the sandbox.
 
-fastmcp.Client is 100% async while the rest of the agent is synchronous.
-MCPClient bridges the two with ONE asyncio event loop running in ONE
-background thread for the whole session:
+fastmcp.Client is asynchronous, but the rest of the agent is not. So MCPClient
+keeps one event loop in a background thread, and sends each request to it.
 
-    main thread                         MCP thread (event loop)
-    -----------                         -----------------------
-    connect()  ── start thread ──────►  _session(): async with Client(...)
-               ◄─ ready event ────────      ... waits for the stop event
-    call_tool() ─ run_coroutine_ ─────►  client.call_tool(...)
-               ◄─ threadsafe result ──
-    close()    ── set stop event ─────►  leaves `async with`, loop ends
-
-Why not asyncio.run() for each call? asyncio.run() creates a new event loop
-and CLOSES it when the call returns. An open MCP connection (stdio
-subprocess pipes, HTTP session) belongs to the loop that opened it: the next
-asyncio.run() could not reuse it, so every call would have to restart the
-server (slow) or would crash on a closed loop. One long-lived loop keeps
-the connection open between calls.
+asyncio.run() cannot be used for each call: it closes its event loop at the
+end, and the connection to the server would be lost.
 """
 
 import asyncio
@@ -57,25 +44,22 @@ T = TypeVar("T")
 
 
 class MCPClient:
-    """Synchronous facade over fastmcp.Client (one thread, one event loop).
+    """Synchronous version of fastmcp.Client.
 
-    Usage:
+    Example:
         with MCPClient(spec, request_timeout_seconds=30) as client:
-            tools = client.list_tools()
-            result = client.call_tool("run_tests", {"code": ..., ...})
+            result = client.call_tool("run_tests", arguments)
     """
 
     def __init__(
         self, spec: MCPServerSpec, request_timeout_seconds: float
     ) -> None:
-        """Store the settings; nothing is started before connect().
+        """Store the settings. The connection starts with connect().
 
         Args:
-            spec: How to reach the server (stdio command or HTTP URL).
-            request_timeout_seconds: Maximum duration of ONE operation:
-                the connection, or a single request (list_tools,
-                call_tool). It does not limit the whole task: for that,
-                see ``task_deadline``.
+            spec: How to reach the server: with a command or with a URL.
+            request_timeout_seconds: Maximum duration of one request. The limit
+                of the whole task is ``task_deadline``.
         """
         self.spec = spec
         #: Duration limit of ONE operation (connection or request).
@@ -93,7 +77,7 @@ class MCPClient:
         self._error: Optional[BaseException] = None
 
     def _make_transport(self) -> ClientTransport:
-        """Build the fastmcp transport described by the spec."""
+        """Build the fastmcp transport of this server."""
         if self.spec.url is not None:
             return StreamableHttpTransport(self.spec.url)
         assert self.spec.command is not None
@@ -107,10 +91,9 @@ class MCPClient:
         )
 
     async def _session(self) -> None:
-        """Open the connection, wait for close(), then leave `async with`.
+        """Keep the connection open until close() is called.
 
-        Entering and leaving the context happen in this single task, as
-        required by the async libraries underneath.
+        The connection must be opened and closed in the same async task.
         """
         self._stop = asyncio.Event()
         try:
@@ -125,7 +108,7 @@ class MCPClient:
             self._ready.set()
 
     def _run_loop(self) -> None:
-        """Body of the MCP thread: run _session() until it ends."""
+        """Run the MCP thread until the connection ends."""
         assert self._loop is not None
         asyncio.set_event_loop(self._loop)
         try:
@@ -134,10 +117,10 @@ class MCPClient:
             self._loop.close()
 
     def connect(self) -> None:
-        """Start the MCP thread and wait until the server is reachable.
+        """Start the MCP thread and wait for the connection.
 
         Raises:
-            MCPCommunicationError: If the connection fails or times out.
+            MCPCommunicationError: If the connection fails or takes too long.
         """
         if self._client is not None:
             return
@@ -164,7 +147,7 @@ class MCPClient:
         logger.info("Connected to MCP server %s", self._describe())
 
     def _describe(self) -> str:
-        """Human-readable server address, for logs."""
+        """Return the address of the server, for the logs."""
         if self.spec.url is not None:
             return self.spec.url
         return " ".join([self.spec.command or ""] + self.spec.args)
@@ -172,14 +155,18 @@ class MCPClient:
     def _call(
         self, request: Callable[[Client[Any]], Coroutine[Any, Any, T]]
     ) -> T:
-        """Run ``request(client)`` in the MCP thread and wait for the result.
+        """Run a request in the MCP thread and wait for its result.
 
-        ``request`` receives the connected fastmcp client and returns the
-        coroutine to run, e.g. ``lambda client: client.list_tools()``.
+        Args:
+            request: Function that takes the fastmcp client and returns a
+                coroutine, such as ``lambda client: client.list_tools()``.
+
+        Returns:
+            The result of the request.
 
         Raises:
-            MCPCommunicationError: If not connected, on timeout, or on any
-                transport / protocol error.
+            MCPCommunicationError: If the client is not connected, or if the
+                request fails or takes too long.
         """
         if self._client is None or self._loop is None:
             raise MCPCommunicationError("MCP client is not connected")
@@ -209,13 +196,13 @@ class MCPClient:
             ) from exc
 
     def list_tools(self) -> List[mcp_types.Tool]:
-        """List the tools offered by the server."""
+        """List the tools of the server."""
         return self._call(lambda client: client.list_tools())
 
     def call_tool(
         self, name: str, arguments: Dict[str, Any]
     ) -> CallToolResult:
-        """Call a tool. A tool-side error comes back with is_error=True."""
+        """Call a tool. If the tool fails, the result has is_error=True."""
         return self._call(
             lambda client: client.call_tool(
                 name, arguments, raise_on_error=False
@@ -223,23 +210,23 @@ class MCPClient:
         )
 
     def list_resources(self) -> List[mcp_types.Resource]:
-        """List the static resources offered by the server."""
+        """List the resources of the server."""
         return self._call(lambda client: client.list_resources())
 
     def read_resource(self, uri: str) -> List[
         Union[mcp_types.TextResourceContents, mcp_types.BlobResourceContents]
     ]:
-        """Read one resource by URI."""
+        """Read a resource from its URI."""
         return self._call(lambda client: client.read_resource(uri))
 
     def list_prompts(self) -> List[mcp_types.Prompt]:
-        """List the prompts offered by the server."""
+        """List the prompts of the server."""
         return self._call(lambda client: client.list_prompts())
 
     def get_prompt(
         self, name: str, arguments: Optional[Dict[str, Any]] = None
     ) -> mcp_types.GetPromptResult:
-        """Render a prompt with its arguments."""
+        """Return a prompt filled with its arguments."""
         return self._call(lambda client: client.get_prompt(name, arguments))
 
     def close(self) -> None:
@@ -263,10 +250,10 @@ class MCPClient:
             logger.info("Disconnected from MCP server %s", self._describe())
 
     def __enter__(self) -> "MCPClient":
-        """Connect when entering a `with` block."""
+        """Connect at the start of a ``with`` block."""
         self.connect()
         return self
 
     def __exit__(self, *exc_info: Any) -> None:
-        """Close when leaving a `with` block."""
+        """Close the connection at the end of a ``with`` block."""
         self.close()

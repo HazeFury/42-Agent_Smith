@@ -1,13 +1,8 @@
-"""Pre-flight check of the API keys and models of every provider.
+"""Check the API keys and the models of every provider.
 
-The agent itself tolerates a refused key: it drops it and rotates to the
-next one. This check exists to make that loss visible, since a dead key
-in the ``.env`` silently costs part of the rotation capacity.
-
-It is a local tool, kept out of the delivered agent: it lives in the
-``scripts/`` directory, which git ignores. Run it by hand before a batch
-of evaluations, never per task — inside the agent it would eat the time
-budget of the task and spend request quota on every run.
+The agent skips a refused key without stopping, so a bad key in the ``.env``
+file is easy to miss. This script shows it. Run it by hand before a series of
+evaluations: the agent never calls it.
 """
 
 import argparse
@@ -19,7 +14,12 @@ from dotenv import load_dotenv
 
 from src.core.exceptions import AgentSmithException
 from src.llm.api_keys import find_api_keys
-from src.llm.providers import ProviderAndModel, chosen_providers
+from src.llm.providers import (
+    PROVIDERS_AND_MODELS_MBPP,
+    PROVIDERS_AND_MODELS_SWEBENCH,
+    ProviderAndModel,
+    chosen_providers,
+)
 
 PROBE_TIMEOUT_SECONDS = 10.0
 EXAMPLES_SHOWN = 6
@@ -27,7 +27,7 @@ EXAMPLES_SHOWN = 6
 
 @dataclass(frozen=True)
 class KeyStatus:
-    """What the provider answered about one key."""
+    """Answer of a provider about one key."""
 
     masked: str
     usable: bool
@@ -36,12 +36,12 @@ class KeyStatus:
 
 
 def mask(api_key: str) -> str:
-    """Return the last 4 characters of a key, never the key itself."""
+    """Hide a key, except its last 4 characters."""
     return f"...{api_key[-4:]}" if len(api_key) > 4 else "..."
 
 
 def models_of(response: httpx.Response) -> tuple[str, ...]:
-    """Return the model ids an OpenAI-compatible answer advertises."""
+    """Return the names of the models listed by a provider."""
     try:
         data = response.json()["data"]
         return tuple(str(entry["id"]) for entry in data)
@@ -50,12 +50,10 @@ def models_of(response: httpx.Response) -> tuple[str, ...]:
 
 
 def model_is_offered(model: str, offered: tuple[str, ...]) -> bool:
-    """Say whether a configured model matches one of the ids offered.
+    """Tell whether a provider offers a model.
 
-    Some providers prefix their ids, Gemini answering
-    ``models/gemini-3.5-flash-lite`` for ``gemini-3.5-flash-lite``, so a
-    suffix after a slash counts as a match. Others use the slash inside
-    the id itself, hence the exact comparison first.
+    Some providers add a prefix to the name, such as ``models/`` for Gemini, so
+    a name that ends with ``/<model>`` is accepted too.
     """
     return any(
         model == identifier or identifier.endswith(f"/{model}")
@@ -66,22 +64,19 @@ def model_is_offered(model: str, offered: tuple[str, ...]) -> bool:
 def probe_key(
     provider_url: str, api_key: str, client: httpx.Client
 ) -> KeyStatus:
-    """Ask the provider for its model list with this key.
+    """Test one key by asking the provider for its list of models.
 
-    The request has no body and generates no token, so the answer
-    depends on the key alone: unlike a completion, a refusal cannot be
-    blamed on the payload. That is what makes the rule below provider
-    agnostic, with no message to parse.
+    This request uses no token, and its result depends only on the key.
 
     Args:
-        provider_url: Base URL of an OpenAI-compatible API.
-        api_key: The key to probe.
+        provider_url: Base URL of the provider.
+        api_key: The key to test.
         client: HTTP client used for the request.
 
     Returns:
-        The status of the key: usable on 200, usable but busy on 429,
-        refused otherwise. A network failure proves nothing about the
-        key, so it is reported as unchecked and the key is kept.
+        The status of the key: usable on 200, usable but busy on 429, refused
+        otherwise. After a network error, the key is kept and marked as not
+        checked.
     """
     url = f"{provider_url.rstrip('/')}/models"
     try:
@@ -108,18 +103,21 @@ def probe_key(
 def check_keys(
     provider_url: str, keys: list[str], client: httpx.Client
 ) -> list[KeyStatus]:
-    """Probe every key of a provider, in the order they were configured."""
+    """Test every key of a provider, in order."""
     return [probe_key(provider_url, key, client) for key in keys]
 
 
 def report_provider(
     provider: ProviderAndModel, client: httpx.Client
 ) -> bool:
-    """Print the state of one provider and say whether it is ready.
+    """Print the state of one provider.
+
+    Args:
+        provider: The provider and its model.
+        client: HTTP client used for the requests.
 
     Returns:
-        True if the provider can serve a request: at least one usable
-        key, and a model it really offers.
+        True if one key is usable and the model is offered.
     """
     keys = find_api_keys(provider.url)
     print(f"\n{provider.url}")
@@ -160,13 +158,12 @@ def report_provider(
 
 
 def main() -> int:
-    """Report the state of every configured provider.
+    """Print the state of every provider.
+
+    The ``.env`` file is never changed.
 
     Returns:
-        0 if the primary provider is ready, 1 otherwise or if a key is
-        refused. Nothing is ever written back to the ``.env``: a
-        transient network failure would delete a valid key, and a
-        secrets file is edited knowingly, by hand.
+        0 if the first provider is ready and no key is refused, else 1.
     """
     parser = argparse.ArgumentParser(prog="check_keys")
     parser.add_argument("--provider-url", type=str, default=None)
@@ -174,7 +171,13 @@ def main() -> int:
 
     load_dotenv()
     try:
-        providers = chosen_providers(args.provider_url)
+        # dict.fromkeys removes the duplicates and keeps the order.
+        providers = chosen_providers(
+            args.provider_url,
+            providers_and_models=list(dict.fromkeys(
+                PROVIDERS_AND_MODELS_MBPP + PROVIDERS_AND_MODELS_SWEBENCH
+            )),
+        )
     except AgentSmithException as err:
         print(str(err), file=sys.stderr)
         return 1

@@ -23,7 +23,6 @@ moulinette/
 
 # The runs behind BENCHMARK_REPORT.md are added with git add -f
 evaluations/*
-!evaluations/.gitkeep
 
 # Local exploration scripts
 scratch/

@@ -1,8 +1,7 @@
-"""Tests for resolve_path, the single gate the nine tools go through.
+"""Tests for resolve_path, used by all the tools that take a path.
 
-Pure string work: no Docker, no files on disk. Two repository roots are
-used throughout, because the function must behave in both modes: a host
-directory (the grader's isolated test) and /testbed (the container).
+Two repository roots are tested: a directory of the host, as in the moulinette,
+and /testbed, as in the container.
 """
 
 from __future__ import annotations
@@ -10,13 +9,10 @@ from __future__ import annotations
 import pytest
 
 from src.core.exceptions import ToolError
-from src.tools.swebench_tools.paths import resolve_path, to_prompt_path
+from src.tools.swebench_tools.paths import resolve_path
 
 LOCAL = "/home/user/repo"
 CONTAINER = "/testbed"
-
-
-# --- what the model asks for, translated ------------------------------
 
 
 @pytest.mark.parametrize("testbed", [LOCAL, CONTAINER])
@@ -47,12 +43,17 @@ def test_a_messy_but_legitimate_path_is_cleaned_up(testbed: str) -> None:
     )
 
 
+@pytest.mark.parametrize("testbed", [LOCAL, CONTAINER])
+def test_a_real_path_is_accepted_as_it_is(testbed: str) -> None:
+    """The tools return real paths: they must be usable as arguments."""
+    assert resolve_path(f"{testbed}/src/a.py", testbed) == (
+        f"{testbed}/src/a.py"
+    )
+
+
 def test_in_container_mode_the_translation_changes_nothing() -> None:
     """One prompt and one code path: here the translation is a no-op."""
     assert resolve_path("/testbed/src/a.py", CONTAINER) == "/testbed/src/a.py"
-
-
-# --- what must be refused ---------------------------------------------
 
 
 @pytest.mark.parametrize("testbed", [LOCAL, CONTAINER])
@@ -85,9 +86,6 @@ def test_a_sibling_of_the_real_root_is_not_inside_it() -> None:
         resolve_path("/home/user/repo_private/x.py", LOCAL)
 
 
-# --- the refusal must be usable by the model --------------------------
-
-
 def test_the_error_quotes_what_the_model_wrote() -> None:
     """Not the host path: the model has never heard of it."""
     with pytest.raises(ToolError) as err:
@@ -104,48 +102,3 @@ def test_the_error_says_what_to_do_instead() -> None:
     message = str(err.value)
     assert "/testbed" in message
     assert "inside" in message
-
-
-# --- the way back: to_prompt_path ------------------------------------
-
-
-@pytest.mark.parametrize("testbed", [LOCAL, CONTAINER])
-def test_a_real_path_becomes_the_path_the_model_knows(testbed: str) -> None:
-    assert (
-        to_prompt_path(f"{testbed}/src/a.py", testbed)
-        == "/testbed/src/a.py"
-    )
-
-
-@pytest.mark.parametrize("testbed", [LOCAL, CONTAINER])
-def test_the_root_itself_comes_back_as_the_prompt_root(testbed: str) -> None:
-    assert to_prompt_path(testbed, testbed) == "/testbed"
-
-
-def test_in_container_mode_the_way_back_changes_nothing() -> None:
-    assert (
-        to_prompt_path("/testbed/src/a.py", CONTAINER)
-        == "/testbed/src/a.py"
-    )
-
-
-def test_a_path_outside_the_repository_is_left_alone() -> None:
-    """It should not happen; hiding it would be worse than showing it."""
-    assert to_prompt_path("/etc/passwd", LOCAL) == "/etc/passwd"
-
-
-def test_a_sibling_of_the_root_is_not_rewritten() -> None:
-    """repo_private is not under repo, whatever the text says."""
-    assert (
-        to_prompt_path("/home/user/repo_private/x.py", LOCAL)
-        == "/home/user/repo_private/x.py"
-    )
-
-
-@pytest.mark.parametrize(
-    "given", ["/testbed/src/a.py", "src/a.py", "/testbed"]
-)
-def test_the_two_functions_undo_each_other(given: str) -> None:
-    """resolve_path then to_prompt_path gives back a /testbed path."""
-    real = resolve_path(given, LOCAL)
-    assert to_prompt_path(real, LOCAL) == resolve_path(given, CONTAINER)

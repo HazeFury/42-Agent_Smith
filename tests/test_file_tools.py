@@ -1,9 +1,6 @@
-"""Tests for the file system tools (swebench_tools/file_tools.py).
+"""Tests for the tools that read and list files (file_tools.py).
 
-A real LocalRunner on a throwaway repository built by pytest's
-tmp_path: `find` and `sed` are everywhere, and each test takes
-milliseconds. What is checked is what the tools add on top of those
-commands, and the contract the subject sets for their output.
+They use a real LocalRunner on a temporary repository.
 """
 
 from __future__ import annotations
@@ -46,23 +43,22 @@ def _lines(output: str) -> list[str]:
     return output.splitlines()
 
 
-def test_list_files_returns_the_paths_the_model_knows(
-    runner: LocalRunner,
+def test_list_files_returns_real_absolute_paths(
+    runner: LocalRunner, repo: Path
 ) -> None:
-    """Never the host path: the model has only ever heard of /testbed."""
+    """Paths that exist where the tool runs, wherever the root is."""
     output = list_files(runner, runner.testbed_path, "/testbed", "*.py")
     assert _lines(output) == [
-        "/testbed/src/a.py",
-        "/testbed/src/b.py",
-        "/testbed/tests/t.py",
+        f"{repo}/src/a.py",
+        f"{repo}/src/b.py",
+        f"{repo}/tests/t.py",
     ]
-    assert runner.testbed_path not in output
 
 
 def test_list_files_sorts_so_that_two_calls_can_be_compared(
     runner: LocalRunner,
 ) -> None:
-    """find returns filesystem order, which moves as files are added."""
+    """The order of ``find`` changes when files are added."""
     output = list_files(runner, runner.testbed_path, "/testbed", "*.py")
     assert _lines(output) == sorted(_lines(output))
 
@@ -76,7 +72,7 @@ def test_list_files_without_a_pattern_takes_everything(
     runner: LocalRunner,
 ) -> None:
     output = list_files(runner, runner.testbed_path, "/testbed")
-    assert "/testbed/README.md" in _lines(output)
+    assert f"{runner.testbed_path}/README.md" in _lines(output)
 
 
 @pytest.mark.parametrize("excluded", EXCLUDED_DIRS)
@@ -90,19 +86,22 @@ def test_list_files_leaves_out_the_noisy_directories(
 def test_list_files_lists_files_only(runner: LocalRunner) -> None:
     """`-type f`: the subject says list files, not directories."""
     output = list_files(runner, runner.testbed_path, "/testbed")
-    assert "/testbed/src" not in _lines(output)
+    assert f"{runner.testbed_path}/src" not in _lines(output)
 
 
 def test_list_files_searches_sub_directories(runner: LocalRunner) -> None:
     output = list_files(runner, runner.testbed_path, "/testbed", "*.py")
-    assert "/testbed/tests/t.py" in _lines(output)
+    assert f"{runner.testbed_path}/tests/t.py" in _lines(output)
 
 
 def test_list_files_can_start_from_a_sub_directory(
     runner: LocalRunner,
 ) -> None:
     output = list_files(runner, runner.testbed_path, "/testbed/src", "*.py")
-    assert _lines(output) == ["/testbed/src/a.py", "/testbed/src/b.py"]
+    assert _lines(output) == [
+        f"{runner.testbed_path}/src/a.py",
+        f"{runner.testbed_path}/src/b.py",
+    ]
 
 
 def test_list_files_handles_a_name_with_a_space(
@@ -112,7 +111,7 @@ def test_list_files_handles_a_name_with_a_space(
     (repo / "src" / "my dir").mkdir()
     (repo / "src" / "my dir" / "c.py").write_text("x\n")
     output = list_files(runner, runner.testbed_path, "/testbed", "*.py")
-    assert "/testbed/src/my dir/c.py" in _lines(output)
+    assert f"{repo}/src/my dir/c.py" in _lines(output)
 
 
 def test_list_files_says_so_when_nothing_matches(
@@ -148,9 +147,6 @@ def test_list_files_refuses_a_directory_that_does_not_exist(
     with pytest.raises(ToolError) as err:
         list_files(runner, runner.testbed_path, "/testbed/nope")
     assert runner.testbed_path not in str(err.value)
-
-
-# --- read_file --------------------------------------------------------
 
 
 @pytest.fixture
@@ -213,6 +209,26 @@ def test_read_file_stops_at_the_end_of_a_short_file(
     assert _lines(output) == ["3:         return 1", "4:     return 0"]
 
 
+def test_read_file_says_so_when_the_file_ends_before_the_range(
+    runner: LocalRunner, indented: Path
+) -> None:
+    """A model that got nothing asked for the same lines 12 times."""
+    output = read_file(
+        runner, runner.testbed_path, "/testbed/src/deep.py", 50, 99
+    )
+    assert output == (
+        "/testbed/src/deep.py has no line 50: the file is shorter."
+    )
+
+
+def test_read_file_still_shows_a_blank_line(
+    runner: LocalRunner, repo: Path
+) -> None:
+    """A blank line is a line: it must not be taken for the end."""
+    (repo / "blank.py").write_text("x\n\ny\n")
+    assert read_file(runner, runner.testbed_path, "blank.py", 2, 2) == "2: "
+
+
 def test_read_file_refuses_a_start_line_below_one(
     runner: LocalRunner, indented: Path
 ) -> None:
@@ -258,7 +274,7 @@ def test_read_file_refuses_a_file_outside_the_repository(
 def test_read_file_hides_the_host_path_when_the_file_is_missing(
     runner: LocalRunner,
 ) -> None:
-    """sed names the real path in its stderr; the model must not see it."""
+    """The error of ``sed`` shows the real path: the LLM must not see it."""
     with pytest.raises(ToolError) as err:
         read_file(runner, runner.testbed_path, "/testbed/nope.py", 1, 3)
     assert runner.testbed_path not in str(err.value)

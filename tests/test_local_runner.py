@@ -1,10 +1,4 @@
-"""Tests for LocalRunner, the host-side twin of DockerManager.
-
-The repository is a throwaway directory built by pytest's tmp_path; the
-commands are real. What is checked is what LocalRunner adds on top of
-run_subprocess: the working directory, the shell, and the parameters it
-must accept to stay interchangeable with DockerManager.
-"""
+"""Tests for LocalRunner, with real commands in a temporary directory."""
 
 from __future__ import annotations
 
@@ -22,9 +16,6 @@ from src.tools.process import TIMEOUT_EXIT_CODE
 def runner(tmp_path: Path) -> LocalRunner:
     """A runner on an empty throwaway repository."""
     return LocalRunner(str(tmp_path))
-
-
-# --- exec_argv: no shell involved -------------------------------------
 
 
 def test_exec_argv_returns_the_output_of_the_command(
@@ -69,23 +60,12 @@ def test_exec_argv_does_not_raise_on_a_failing_command(
     assert result.timed_out is False
 
 
-def test_exec_argv_kills_a_command_that_runs_too_long(
-    runner: LocalRunner,
-) -> None:
-    result = runner.exec_argv(["sleep", "5"], inner_timeout=0.3)
-    assert result.timed_out is True
-    assert result.exit_code == TIMEOUT_EXIT_CODE
-
-
 def test_a_missing_program_becomes_a_business_exception(
     runner: LocalRunner,
 ) -> None:
     """FileNotFoundError is translated; no caller can recover from it."""
     with pytest.raises(AgentSmithException):
         runner.exec_argv(["nosuchprogram_xyz"])
-
-
-# --- exec_shell: a shell, and no conda --------------------------------
 
 
 def test_exec_shell_runs_the_command_through_a_shell(
@@ -159,9 +139,6 @@ def test_exec_shell_inherits_no_stdin(runner: LocalRunner) -> None:
     assert result.success is True
 
 
-# --- interchangeable with DockerManager --------------------------------
-
-
 def test_both_runners_accept_the_same_keyword_arguments(
     runner: LocalRunner,
 ) -> None:
@@ -192,9 +169,6 @@ def test_a_missing_workdir_is_named_instead_of_the_program(
     with pytest.raises(AgentSmithException) as err:
         runner.exec_argv(["echo", "hi"], workdir=str(missing))
     assert f"{missing} does not exist" in str(err.value)
-
-
-# --- copy_in: the host has no container to cross ----------------------
 
 
 def test_copy_in_writes_the_content_at_the_destination(

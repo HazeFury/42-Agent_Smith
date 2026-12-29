@@ -1,5 +1,3 @@
-NAME = agent_smith
-VERSION = 0.1.0
 VENV = .venv
 PYTHON_VERSION = 3.10
 TASK ?= task.json
@@ -7,14 +5,13 @@ OUTPUT ?= solution.json
 ID ?= 2
 N ?= 10
 ARGS ?=
-# Tasks that already failed once: run them first after changing the agent.
+# Tasks that failed before: run them first after a change in the agent.
 REGRESSION_IDS ?= 137 229 306 398 438 448 452 468
-# The project root holding pyproject.toml, not the inner package: the
-# grader cd's here and `python -m` puts the current directory first on
-# sys.path, where moulinette/swebench/ shadows the installed swebench.
+# The root of the moulinette project, not its inner moulinette/ directory:
+# from there, the imports fail.
 MOULINETTE ?= ../moulinette
 EVAL_DIR = $(CURDIR)/evaluations
-# Layout imposed by the subject (VI.5). := so that the date is read once.
+# Layout of the subject (VI.5). With :=, the date is read only once.
 RUN_DATE := $(shell date +%Y-%m-%d_%H-%M-%S)
 TASK_DIR = $(EVAL_DIR)/mbpp/$(RUN_DATE)/$(ID)
 TASK_FILE = $(TASK_DIR)/task.json
@@ -42,8 +39,7 @@ setup:
 build: install
 	@uv build
 
-# bash, for the process substitutions: the agent output is shown live and
-# kept in the two log files.
+# bash is needed to show the output and save it at the same time.
 run: SHELL := /bin/bash
 run:
 	@test -d $(MOULINETTE) || \
@@ -72,7 +68,7 @@ debug:
 
 clean:
 	@echo "Removing temporary files or caches"
-	@rm -rf .mypy_cache .pytest_cache .pytest_cache src/*.egg-info
+	@rm -rf .mypy_cache .pytest_cache src/*.egg-info
 	@find . -type d -name "__pycache__" -exec rm -rf {} +
 
 fclean: clean
@@ -80,7 +76,7 @@ fclean: clean
 	@rm -rf $(VENV)
 	@rm -rf dist/
 	@echo "Removing the files of $(EVAL_DIR) that git ignores"
-	@# The runs behind BENCHMARK_REPORT.md are versioned: they must stay.
+	@# The runs used in BENCHMARK_REPORT.md are in git: they must stay.
 	@git clean -fdXq $(EVAL_DIR)
 
 re: fclean all
@@ -99,8 +95,4 @@ test:
 	@echo "Running test suite..."
 	@uv run pytest $(ARGS) -v
 
-test-file:
-	@uv run pytest $(ARGS) -v
-
-
-.PHONY: all install setup run eval eval-regression eval-swe run-agent build debug clean fclean re lint lint-strict test test-file
+.PHONY: all install setup run eval eval-regression eval-swe run-agent build debug clean fclean re lint lint-strict test

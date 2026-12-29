@@ -1,10 +1,7 @@
-"""Centralized logging module for Agent Smith.
+"""Logs of Agent Smith.
 
-This module guarantees:
-- Strict output redirection to sys.stderr to preserve sys.stdout for evaluation
-  harnesses and stdio protocols.
-- Hierarchical logger naming to accurately pinpoint the origin of every event.
-- Lazy auto-initialization when setup_agent_logging is not explicitly invoked.
+All the logs go to stderr, because stdout is used by the MCP protocol and by
+the moulinette.
 """
 
 import logging
@@ -13,22 +10,14 @@ import sys
 
 
 def setup_agent_logging(level: str | None = None) -> None:
-    """Configure the root 'agent_smith' project logger to emit on sys.stderr.
+    """Configure the ``agent_smith`` logger to write to stderr.
 
-    This function should be called once at application entry points
-    (e.g., main.py, agent_mbpp.py, agent_swebench.py, sandbox CLI).
+    Call it once, at the start of a program.
 
     Args:
-        level: Minimum log level string ('DEBUG', 'INFO', 'WARNING',
-            'ERROR'). None reads AGENT_SMITH_LOG_LEVEL, and falls back
-            to 'INFO'.
+        level: Lowest level to show, such as "DEBUG". None reads
+            AGENT_SMITH_LOG_LEVEL, and uses "INFO" if it is not set.
     """
-    # The level comes from the environment so that DEBUG can be turned on
-    # without editing any code. Details such as an ordinary non-zero exit
-    # are logged at DEBUG: printed on every run they would be noise for
-    # nothing, drowning the few messages that call for action, but they
-    # stay available for a run that needs diagnosing:
-    #     AGENT_SMITH_LOG_LEVEL=DEBUG python agent_swebench.py ...
     level = level or os.environ.get("AGENT_SMITH_LOG_LEVEL", "INFO")
 
     logger = logging.getLogger("agent_smith")
@@ -45,22 +34,18 @@ def setup_agent_logging(level: str | None = None) -> None:
         handler.setFormatter(formatter)
         logger.addHandler(handler)
 
-        # Do not propagate to root logger to prevent duplicated messages
+        # Without this line, each message could be printed twice.
         logger.propagate = False
 
 
 def get_logger(module_name: str) -> logging.Logger:
-    """Return a child logger attached to the 'agent_smith' hierarchy.
-
-    Recommended usage across modules:
-        from src.core.logger import get_logger
-        logger = get_logger(__name__)
+    """Return the logger of a module.
 
     Args:
-        module_name: Originating module name (pass '__name__').
+        module_name: Name of the module: pass ``__name__``.
 
     Returns:
-        Configured and typed logging.Logger instance.
+        A child of the ``agent_smith`` logger.
     """
     if not logging.getLogger("agent_smith").handlers:
         setup_agent_logging()

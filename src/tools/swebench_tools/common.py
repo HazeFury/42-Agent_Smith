@@ -1,13 +1,7 @@
-"""A foundation shared by the nine SWE-bench tools.
-
-What the tools have in common—defined just once—includes the truncation of
-observations and the directories excluded
-from any search."""
+"""Code shared by the SWE-bench tools."""
 
 from typing import Literal
 
-#: Searching inside these is noise: binary objects, vendored code and
-#: compiled bytecode, none of which the LLM can act on.
 EXCLUDED_DIRS = (".git", ".venv", "__pycache__")
 
 
@@ -16,21 +10,17 @@ def truncate(
     max_lines: int,
     keep: Literal["head", "tail"] = "head",
 ) -> str:
-    """Cut a long output down, saying how much was left out.
+    """Shorten a long text and say how much was removed.
 
-    The LLM must know that something is missing and how much, so that
-    it can narrow its request instead of reasoning on a silent partial
-    answer.
+    The LLM must know that something is missing, so that it can ask for less.
 
     Args:
-        text: The full output.
-        max_lines: How many lines to keep.
-        keep: "head" for search and read tools, "tail" for command and
-            test output, where the errors and the summary are.
+        text: The full text.
+        max_lines: Number of lines to keep.
+        keep: "head" keeps the start, "tail" keeps the end.
 
     Returns:
-        The text, cut down, with a marker saying how many lines of the
-        whole output are shown.
+        The text, with a line that says how many lines are shown.
     """
     lines = text.splitlines()
     if len(lines) <= max_lines:

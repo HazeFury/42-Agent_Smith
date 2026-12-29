@@ -1,14 +1,8 @@
 """Messages sent to the LLM: system prompt, manual and observations."""
 
-# Contenu du prompt systeme (section V.1 du sujet).
-# Faits ailleurs, volontairement : les outils, les imports autorises et les
-# limites de la sandbox sont annonces par le manuel genere depuis le
-# serveur MCP et SandboxConfig (src/mcp/dynamic_manual.py), et
-# les exemples Thought/Code/Observation vivent dans MBPP_INSTRUCTIONS et
-# SWEBENCH_INSTRUCTIONS, du cote du benchmark. PromptManager les ajoute au
-# prompt systeme, donc ils sont enregistres dans solution.json.
-# Generic on purpose: no benchmark and no tool name. The tools come from the
-# manual, the method and examples from the instructions of the benchmark.
+# Only general rules. The tools are described in the manual
+# (src/mcp/dynamic_manual.py), and each benchmark adds its own method and
+# examples.
 SYSTEM_PROMPT = '''You solve programming tasks by writing Python code.
 
 Reply with one short Thought (2 sentences max), then exactly ONE code \
@@ -29,27 +23,21 @@ EMPTY_OUTPUT_HINT = (
     "and calls final_answer)"
 )
 TRACEBACK_HEADER = "Traceback (most recent call last):"
-# How Python names a frame of the code the sandbox compiled.
+# How Python names a line of the generated code in a traceback.
 SANDBOX_FRAME = 'File "<sandbox>", line '
 
 
 def keep_sandbox_frames(text: str) -> str:
-    """Drop the traceback frames that precede the generated code.
+    """Remove the lines of a traceback that come from the sandbox itself.
 
-    A traceback starts with the frames of the sandbox worker. They point
-    to a file the LLM never saw and cannot fix, and they cost input
-    tokens at every turn, so everything between the traceback header and
-    the first <sandbox> frame is dropped.
-
-    What follows that frame is kept, including the frames of the code
-    the generated solution runs through exec(), which Python reports
-    under "<string>": they name the failing function and its line.
+    The LLM cannot fix them, and they cost tokens at every step. The lines
+    about the generated code are kept.
 
     Args:
-        text: Sandbox output, with or without a traceback.
+        text: Output of the sandbox, with or without a traceback.
 
     Returns:
-        The text without the worker frames.
+        The text without the lines of the sandbox.
     """
     lines = text.splitlines(keepends=True)
     kept: list[str] = []
@@ -60,11 +48,8 @@ def keep_sandbox_frames(text: str) -> str:
         index += 1
         if line.rstrip() != TRACEBACK_HEADER:
             continue
-        # The worker frames sit between the header and the first frame
-        # of the generated code, so jump over them. When there is no
-        # such frame the index stays put and nothing is dropped: the
-        # error is not in the generated code then, and the worker frames
-        # are what says where it is.
+        # Skip the lines of the sandbox, up to the generated code. If there is
+        # no generated code in the traceback, keep everything.
         for ahead in range(index, len(lines)):
             if lines[ahead].lstrip().startswith(SANDBOX_FRAME):
                 index = ahead
@@ -86,15 +71,14 @@ class PromptManager:
         empty_output_hint: str = EMPTY_OUTPUT_HINT,
         instructions: str = "",
     ) -> None:
-        """Store the manual, the instructions and the observation settings.
+        """Store the texts and the limits.
 
         Args:
-            manual: Text from SandboxRunner.manual; empty for no manual.
-            max_observation_chars: Length above which an observation loses
-                its middle.
-            empty_output_hint: Observation of a code that printed nothing.
-            instructions: Rules and examples shared by all the tasks of a
-                benchmark; empty for none.
+            manual: Description of the sandbox functions. Empty for none.
+            max_observation_chars: Maximum length of an observation. A longer
+                one loses its middle.
+            empty_output_hint: Observation sent when the code printed nothing.
+            instructions: Rules and examples of the benchmark. Empty for none.
         """
         self.manual = manual
         self.max_observation_chars = max_observation_chars
@@ -110,20 +94,16 @@ class PromptManager:
             sections.append(f"{MANUAL_START}\n{self.manual}\n{MANUAL_END}")
         return "\n\n".join(sections)
 
-    # TODO: verifier que les outils d'edition signalent les erreurs de
-    # syntaxe et de lint dans leur sortie, comme l'exige le sujet.
     def format_observation(
             self, sandbox_output: str, feedback: str = "") -> str:
-        """Build the message sent back to the LLM after an execution.
-
-        The runner frames of a traceback are dropped: they describe the
-        plumbing, which the LLM cannot act on, and they cost input
-        tokens on every turn.
+        """Build the message sent to the LLM after an execution.
 
         Args:
-            sandbox_output: Sandbox output, which already reports
-                errors, timeouts and truncation.
-            feedback: Warning about how the response was interpreted.
+            sandbox_output: Output of the sandbox, errors included.
+            feedback: Warning about the format of the last answer.
+
+        Returns:
+            The message, without the sandbox lines and shortened if needed.
         """
         sandbox_output = keep_sandbox_frames(sandbox_output)
         if not sandbox_output.strip():
@@ -136,13 +116,13 @@ class PromptManager:
         return observation
 
     def format_extraction_failure(self, reason: str) -> str:
-        """Build the message sent when no code could be executed."""
+        """Build the message sent when no code could be run."""
         return f"Observation:\n{reason}"
 
     @staticmethod
     def shorten_long_observation(
             text: str, max_observation_chars: int) -> str:
-        """Keep the head and the tail of a text longer than max_chars."""
+        """Keep the start and the end of a text that is too long."""
         if len(text) <= max_observation_chars:
             return text
         head = text[:max_observation_chars//3]

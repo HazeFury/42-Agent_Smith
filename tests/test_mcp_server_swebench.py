@@ -1,9 +1,7 @@
-"""Tests for the SWE-bench MCP server, started the way the grader does it.
+"""Tests for the SWE-bench MCP server, started as the moulinette does.
 
-The grader sets TESTBED_PATH to the root of a repository, starts
-``python mcp_tools_swebench.py`` and calls the tools. Here the same is done
-on a throwaway git repository, through the real stdio transport and without
-any Docker container (the server falls back to its local mode).
+The server is started with TESTBED_PATH set to a temporary git repository,
+without Docker, and its tools are called through a real connection.
 """
 
 import os
@@ -54,7 +52,7 @@ def make_repository(root: Path) -> Path:
     return root
 
 
-def start_client(repository: Path) -> MCPClient:
+def start_client(repository: Path | str) -> MCPClient:
     spec = MCPServerSpec(
         command=sys.executable,
         args=[str(SERVER_SCRIPT)],
@@ -101,8 +99,6 @@ def fresh_client(fresh_repository: Path) -> Iterator[MCPClient]:
     started.close()
 
 
-# --- 1. what the server offers ----------------------------------------------
-
 def test_the_nine_tools_are_listed(client: MCPClient) -> None:
     names = {tool.name for tool in client.list_tools()}
 
@@ -129,8 +125,6 @@ def test_the_prompt_renders_the_issue(client: MCPClient) -> None:
     assert "f returns the wrong a" in content.text
 
 
-# --- 2. the repository is /testbed, found through TESTBED_PATH --------------
-
 def test_read_file_numbers_the_lines_like_cat_n(client: MCPClient) -> None:
     result = client.call_tool("read_file", {"filepath": "/testbed/src/x.py"})
 
@@ -138,35 +132,63 @@ def test_read_file_numbers_the_lines_like_cat_n(client: MCPClient) -> None:
     assert result.data.splitlines()[:2] == ["1: a = 1", "2: b = 2"]
 
 
-def test_list_files_gives_testbed_paths(client: MCPClient) -> None:
+def test_list_files_gives_real_paths(
+    client: MCPClient, shared_repository: Path
+) -> None:
     result = client.call_tool("list_files", {})
 
-    assert result.data == "/testbed/src/x.py"
+    assert result.data == f"{shared_repository}/src/x.py"
 
 
-# --- 3. the search tools answer in the format of the subject ----------------
+def test_a_returned_path_can_be_given_back(client: MCPClient) -> None:
+    listed = client.call_tool("list_files", {})
+    result = client.call_tool("read_file", {"filepath": listed.data})
 
-SEARCH_LINE = re.compile(r"^/testbed/\S+\.py:\d+ .*$")
+    assert result.is_error is False
+    assert result.data.startswith("1: a = 1")
+
+
+@pytest.mark.parametrize("spelling", ["{parent}//{name}", "{parent}/./{name}"])
+def test_an_untidy_testbed_path_is_cleaned_up(
+    fresh_repository: Path, spelling: str
+) -> None:
+    """Otherwise find_references does not recognise the definition."""
+    untidy = spelling.format(
+        parent=fresh_repository.parent, name=fresh_repository.name)
+    started = start_client(untidy)
+    try:
+        result = started.call_tool(
+            "find_references",
+            {"name": "f", "filepath": "/testbed/src/x.py", "line": 5})
+    finally:
+        started.close()
+
+    assert result.data == "No reference to f found outside its definition."
+
+
+SEARCH_LINE = re.compile(r"^/\S+\.py:\d+ .*$")
 
 
 @pytest.mark.parametrize("tool, arguments, expected", [
-    ("search_code", {"pattern": "a = 1"}, "/testbed/src/x.py:1 a = 1"),
+    ("search_code", {"pattern": "a = 1"}, "src/x.py:1 a = 1"),
     ("search_function_or_class_definition_in_code", {"name": "f"},
-     "/testbed/src/x.py:5 def f():"),
+     "src/x.py:5 def f():"),
     ("find_references",
      {"name": "a", "filepath": "/testbed/src/x.py", "line": 1},
-     "/testbed/src/x.py:6     return a"),
+     "src/x.py:6     return a"),
 ])
 def test_search_tools_use_the_subject_format(
-    client: MCPClient, tool: str, arguments: dict[str, object], expected: str
+    client: MCPClient,
+    shared_repository: Path,
+    tool: str,
+    arguments: dict[str, object],
+    expected: str,
 ) -> None:
     result = client.call_tool(tool, arguments)
 
-    assert result.data == expected
+    assert result.data == f"{shared_repository}/{expected}"
     assert SEARCH_LINE.match(result.data)
 
-
-# --- 4. an edit really changes the repository and shows in the patch --------
 
 def test_edit_then_get_patch_gives_a_git_diff(
     fresh_client: MCPClient,
@@ -196,8 +218,6 @@ def test_get_patch_says_so_when_nothing_changed(client: MCPClient) -> None:
     assert result.data.startswith("The patch is empty")
 
 
-# --- 5. run_command reports exit code, stdout and stderr --------------------
-
 def test_run_command_reports_the_three_values(client: MCPClient) -> None:
     result = client.call_tool("run_command", {"command": "echo hi"})
 
@@ -213,8 +233,6 @@ def test_a_failing_command_is_an_answer_not_an_error(
     assert result.is_error is False
     assert "--- exit_code ---\n2" in result.data
 
-
-# --- 6. nothing outside the repository can be reached -----------------------
 
 @pytest.mark.parametrize("tool, arguments", [
     ("read_file", {"filepath": "/etc/passwd"}),
@@ -233,16 +251,12 @@ def test_a_path_outside_the_repository_is_refused(
     assert "outside the repository" in text_of(result)
 
 
-# --- 7. no Docker container: the local mode is used -------------------------
-
 def test_run_tests_without_a_script_says_so(client: MCPClient) -> None:
     result = client.call_tool("run_tests", {})
 
     assert result.is_error is True
     assert "No eval_script configured" in text_of(result)
 
-
-# --- the same server over streamable HTTP -----------------------------------
 
 @pytest.fixture
 def http_client(fresh_repository: Path) -> Iterator[MCPClient]:

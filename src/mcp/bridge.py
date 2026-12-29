@@ -1,9 +1,7 @@
-"""Bridge between MCP tools and the sandbox namespace.
+"""Turn the MCP tools into Python functions for the sandbox.
 
-Each MCP tool becomes a plain synchronous Python function that the LLM's
-code can call in the sandbox. An MCP tool name can be anything
-("get-weather", "2fa", "print"...), so each function also needs a valid,
-non-conflicting Python name.
+An MCP tool can have any name, such as "get-weather" or "print". Each function
+may then need another name, valid in Python and not already used.
 """
 
 import builtins
@@ -34,10 +32,10 @@ PREFIX = "mcp_"
 
 
 def _clean_name(mcp_name: str) -> str:
-    """Turn one MCP tool name into a safe Python identifier.
+    """Turn the name of an MCP tool into a valid Python name.
 
-    Example: "get-weather" -> "get_weather", "2fa" -> "mcp_2fa",
-    "print" -> "mcp_print".
+    For example, "get-weather" becomes "get_weather", "2fa" becomes "mcp_2fa"
+    and "print" becomes "mcp_print".
     """
     name = re.sub(r"[^A-Za-z0-9_]", "_", mcp_name)
     if (
@@ -52,14 +50,13 @@ def _clean_name(mcp_name: str) -> str:
 
 
 def python_tool_names(mcp_names: Iterable[str]) -> Dict[str, str]:
-    """Map each MCP tool name to a unique Python name.
+    """Give a unique Python name to each MCP tool.
 
-    Names that are already valid keep their name. The other ones are
-    cleaned; if two of them end up identical, a suffix _2, _3... is added,
-    in alphabetical order so the result does not depend on the server.
+    The valid names are kept. The others are cleaned, and get a suffix such as
+    _2 if two of them become the same.
 
     Args:
-        mcp_names: Tool names as listed by the MCP server.
+        mcp_names: Names of the tools on the MCP server.
 
     Returns:
         A dict {python_name: mcp_name}.
@@ -86,7 +83,7 @@ def python_tool_names(mcp_names: Iterable[str]) -> Dict[str, str]:
 
 
 def _is_json_serializable(value: Any) -> bool:
-    """Tell whether ``value`` can be sent as JSON (to the sandbox)."""
+    """Tell whether a value can be sent as JSON."""
     try:
         json.dumps(value)
     except (TypeError, ValueError):
@@ -95,7 +92,7 @@ def _is_json_serializable(value: Any) -> bool:
 
 
 def _text_of(result: CallToolResult) -> str:
-    """Join the text blocks of a tool result."""
+    """Join the text parts of a tool result."""
     return "\n".join(
         block.text for block in result.content
         if isinstance(block, mcp_types.TextContent)
@@ -103,10 +100,17 @@ def _text_of(result: CallToolResult) -> str:
 
 
 def _to_json_value(mcp_name: str, result: CallToolResult) -> Any:
-    """Convert a tool result into a JSON-serializable Python value.
+    """Convert a tool result into a value that can be sent as JSON.
+
+    Args:
+        mcp_name: Name of the tool.
+        result: Answer of the MCP server.
+
+    Returns:
+        The value for the sandbox.
 
     Raises:
-        RuntimeError: If the tool reported an error (message of the server).
+        RuntimeError: If the tool reported an error.
     """
     if result.is_error:
         raise RuntimeError(_text_of(result) or f"tool {mcp_name!r} failed")
@@ -118,7 +122,7 @@ def _to_json_value(mcp_name: str, result: CallToolResult) -> Any:
 def _make_tool_function(
     client: MCPClient, python_name: str, tool: mcp_types.Tool
 ) -> Callable[..., Any]:
-    """Build the Python function that calls one MCP tool (factory)."""
+    """Build the Python function that calls one MCP tool."""
     mcp_name = tool.name
     param_names = list(tool.input_schema.get("properties", {}))
 
@@ -144,13 +148,13 @@ def _make_tool_function(
 
 
 def _make_mcp_helpers(client: MCPClient) -> Dict[str, Callable[..., Any]]:
-    """Build the 4 helpers giving the sandbox access to resources/prompts.
+    """Build the four functions that read the MCP resources and prompts.
 
     Their names are in RESERVED_NAMES, so no MCP tool can take them.
     """
 
     def mcp_list_resources() -> List[Dict[str, Any]]:
-        """List the server's resources: [{uri, name, description}]."""
+        """List the resources of the server: [{uri, name, description}]."""
         return [
             {"uri": str(res.uri), "name": res.name,
              "description": res.description}
@@ -158,14 +162,14 @@ def _make_mcp_helpers(client: MCPClient) -> Dict[str, Callable[..., Any]]:
         ]
 
     def mcp_read_resource(uri: str) -> str:
-        """Return the text of the resource ``uri``."""
+        """Return the text of a resource."""
         return "\n".join(
             part.text for part in client.read_resource(uri)
             if isinstance(part, mcp_types.TextResourceContents)
         )
 
     def mcp_list_prompts() -> List[Dict[str, Any]]:
-        """List the server's prompts: [{name, description, arguments}]."""
+        """List the prompts of the server: [{name, description, arguments}]."""
         return [
             {"name": prompt.name, "description": prompt.description,
              "arguments": [arg.name for arg in prompt.arguments or []]}
@@ -173,7 +177,7 @@ def _make_mcp_helpers(client: MCPClient) -> Dict[str, Callable[..., Any]]:
         ]
 
     def mcp_get_prompt(name: str, **arguments: Any) -> str:
-        """Return the text of the prompt ``name`` filled with arguments."""
+        """Return the text of a prompt, filled with its arguments."""
         result = client.get_prompt(name, arguments)
         return "\n".join(
             message.content.text for message in result.messages
@@ -189,16 +193,16 @@ def _make_mcp_helpers(client: MCPClient) -> Dict[str, Callable[..., Any]]:
 
 
 def build_tools_namespace(client: MCPClient) -> Dict[str, Callable[..., Any]]:
-    """Build {python_name: function} for the sandbox.
+    """Build the functions that the LLM code can call in the sandbox.
 
-    It holds one function per MCP tool (under its Python name) plus the
-    four mcp_* helpers for resources and prompts.
+    There is one function per MCP tool, and four mcp_* functions for the
+    resources and the prompts.
 
     Args:
         client: A connected MCPClient.
 
     Returns:
-        Synchronous functions returning JSON-serializable values.
+        A dict {python_name: function}. Each result can be sent as JSON.
     """
     tools = {tool.name: tool for tool in client.list_tools()}
     namespace = {

@@ -56,7 +56,7 @@ def test_empty_stdio_command_is_rejected(cmd: str) -> None:
 
 
 def test_unbalanced_quotes_are_rejected() -> None:
-    """shlex refuses a command with an unclosed quote."""
+    """A command with an unclosed quote is refused."""
     with pytest.raises(ValueError):
         MCPServerSpec.from_stdio_command('python "oops')
 

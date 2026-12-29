@@ -30,7 +30,7 @@ def test_long_text_keeps_head_and_tail() -> None:
 
     result = shorten(text, 90)
 
-    # One third of the limit for the head, two thirds for the tail.
+    # One third for the start, two thirds for the end.
     assert result == (
         "A" * 30 + "\n[...500 characters removed...]\n" + "C" * 60
     )
@@ -127,8 +127,7 @@ def test_the_observation_of_a_failed_assert_shows_only_the_code() -> None:
 
 
 def test_the_frames_of_the_exec_ed_solution_are_kept() -> None:
-    """The prompt makes the LLM exec() its solution, so the frame that
-    names the failing function is reported under "<string>"."""
+    """These lines give the name of the function that failed."""
     text = (
         'Traceback (most recent call last):\n'
         '  File "/runner/core.py", line 137, in _run\n'
