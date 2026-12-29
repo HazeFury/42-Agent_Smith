@@ -41,7 +41,7 @@ Main features:
 
 ```bash
 make install            # create the virtual environment and install the dependencies
-cp .env.example .env    # then add your API keys to .env
+cp -n .env.example .env    # then add your API keys to .env
 ```
 
 `uv sync` also installs the dependencies, without `make`.
@@ -78,6 +78,17 @@ uv run moulinette_eval validate mbpp /tmp/task.json /tmp/solution.json
 make eval-swe IDS="sympy__sympy-14711"
 ```
 
+The exam pool of the moulinette has 6 tasks (`EXAM_POOL` in `moulinette/swebench/interact.py`, in the moulinette directory):
+
+- `django__django-11066`
+- `pydata__xarray-4629`
+- `scikit-learn__scikit-learn-13439`
+- `sympy__sympy-13480`
+- `sympy__sympy-14711`
+- `sympy__sympy-18189`
+
+To run several tasks, separate the ids with spaces. Without `IDS`, `make eval-swe` runs all 6.
+
 To do it by hand, follow the steps above with `swebench` instead of `mbpp`, and `agent_swebench` instead of `agent_mbpp`. Each task uses a Docker image of several gigabytes. To download the images in advance, run `uv run moulinette_eval warmup` in the moulinette directory.
 
 ### Choose a model
@@ -89,6 +100,19 @@ uv run python -m agent_mbpp --task-file task.json --output solution.json \
     --model-name "gemini-3.1-flash-lite" \
     --provider-url "https://generativelanguage.googleapis.com/v1beta/openai"
 ```
+
+Give both options together: without `--provider-url`, the model is requested from Google. These are the models of our default lists:
+
+| `--model-name` | `--provider-url` | Used for |
+|---|---|---|
+| `gemini-3.1-flash-lite` | `https://generativelanguage.googleapis.com/v1beta/openai` | MBPP, SWE-bench |
+| `gemini-3.5-flash-lite` | `https://generativelanguage.googleapis.com/v1beta/openai` | SWE-bench |
+| `poolside/laguna-xs-2.1` | `https://integrate.api.nvidia.com/v1` | MBPP, SWE-bench |
+| `qwen/qwen3.8-27b` | `https://api.groq.com/openai/v1` | MBPP |
+| `codestral-2508` | `https://api.mistral.ai/v1` | MBPP |
+| `command-a-03-2025` | `https://api.cohere.ai/compatibility/v1` | SWE-bench |
+
+You need an API key for the provider you choose.
 
 ### Use the sandbox alone
 
@@ -108,7 +132,17 @@ Type Python code at the prompt. Type `exit` or press Ctrl+D to quit.
 
 ### Run the exam scripts
 
-The exam scripts are provided with the subject. They expect this repository in `student/`, next to `moulinette/` and `exams/`:
+The exam scripts are provided with the subject. Put these four items in the same directory, and run the commands from there:
+
+```text
+.
+├── student/       # this repository
+├── moulinette/
+├── exams/
+└── .env           # your API keys
+```
+
+If your files are in other places, change the paths in the options.
 
 ```bash
 ./exams/exam_mbpp.sh --student-path ./student --moulinette-path ./moulinette --env-file .env
@@ -147,9 +181,10 @@ Two diagrams give more details:
 
 ### Main design choices
 
+As the subject requires, the LLM calls the tools with Python code, not JSON. For the rest, these are our main choices:
+
 | Choice | Reason |
 |---|---|
-| The LLM writes Python, not JSON | One step can contain several tool calls, loops and conditions, so the agent needs fewer iterations |
 | The code runs in a separate process | If the code blocks or crashes, we can stop it without stopping the agent |
 | The worker starts with `spawn`, not `fork` | `fork` would copy the memory of the agent, API keys included. `spawn` starts with a clean memory |
 | The sandbox and the tools run outside the task container | There is nothing to install in the Docker images, and both benchmarks use the same architecture |
