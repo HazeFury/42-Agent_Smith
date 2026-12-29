@@ -1,4 +1,4 @@
-"""Command line helpers shared by agent_mbpp and agent_swebench."""
+"""Command line functions shared by the two agents."""
 
 import argparse
 import os
@@ -21,22 +21,18 @@ def parse_args(
 
     Args:
         prog: Name of the program, shown by ``--help``.
-        argv: Arguments to parse; ``sys.argv[1:]`` if None.
+        argv: Arguments to parse. None reads the real command line.
 
     Returns:
-        The namespace with ``task_file``, ``output``, ``model_name`` and
+        The values of ``task_file``, ``output``, ``model_name`` and
         ``provider_url``.
 
     Raises:
-        SystemExit: On ``--help`` or on invalid or missing arguments.
+        SystemExit: On ``--help`` or invalid arguments.
     """
     parser = argparse.ArgumentParser(prog=prog)
     parser.add_argument("--task-file", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    # Left out, every configured provider is used, each with its own
-    # model, and the fallback between them stays available. Either
-    # option pins the run to a single provider, for debugging and for
-    # measuring one model.
     parser.add_argument(
         "--model-name",
         type=str,
@@ -55,18 +51,17 @@ def parse_args(
 
 
 def load_task(path: Path, model: type[TaskT]) -> TaskT:
-    """Read and validate a task file.
+    """Read and check a task file.
 
     Args:
         path: JSON file of the task.
-        model: Pydantic class the file must match, e.g. MBPPTaskInput.
+        model: Pydantic class of the task, such as MBPPTaskInput.
 
     Returns:
-        The validated task, an instance of ``model``.
+        The task, as an instance of ``model``.
 
     Raises:
-        TaskValidationError: If the file cannot be read, is not UTF-8 or
-            does not match ``model``.
+        TaskValidationError: If the file cannot be read or is not valid.
     """
     try:
         content = path.read_text(encoding="utf-8")
@@ -76,22 +71,17 @@ def load_task(path: Path, model: type[TaskT]) -> TaskT:
 
 
 def check_output_path(path: Path) -> None:
-    """Fail now if the solution could not be written later.
+    """Stop now if the solution file cannot be written later.
 
-    Called before the agent runs, because the solution is written only
-    once the task is over: an unusable path discovered at that point
-    costs the whole run and loses its result.
-
-    ``--output`` is a file named by the caller, as the moulinette reads
-    back the very path it passed, so a directory is refused instead of
-    being filled with a name of our own.
+    The solution is written at the end of the run. A bad path found at that
+    moment would lose all the work.
 
     Args:
-        path: The ``--output`` path, a file to create or overwrite.
+        path: The file given with ``--output``.
 
     Raises:
-        SystemExit: If the path is a directory, or if its parent is
-            missing and cannot be created, or is not writable.
+        SystemExit: If the path is a directory, or if its parent cannot be
+            created or written.
     """
     if path.is_dir():
         sys.exit(

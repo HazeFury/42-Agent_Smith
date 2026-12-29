@@ -1,11 +1,11 @@
-"""MCP server exposing the MBPP evaluation tool (run_tests).
+"""MCP server with the run_tests tool of MBPP.
 
-Usage (from the repository root):
+Usage:
     python mcp_tools_mbpp.py                      # stdio (default)
     python mcp_tools_mbpp.py --transport http     # http://127.0.0.1:8000/mcp
 
-In stdio mode stdout carries the MCP protocol: never print() here, log with
-src.core.logger (stderr) instead.
+In stdio mode, stdout carries the MCP protocol: never use print() here, use the
+logger, which writes to stderr.
 """
 
 import argparse
@@ -25,13 +25,13 @@ mcp = FastMCP("agent-smith-mbpp")
 def run_tests(code: str, test_list: List[str]) -> str:
     """Run Python code, then each assertion of test_list against it.
 
-    Returns a JSON string {"success": bool, "output": str}: success is true
-    only if every assertion passes; output has one line per test (PASS, or
-    FAIL with the value obtained / the error).
+    Args:
+        code: Python code to test.
+        test_list: Assertions, such as "assert add(1, 2) == 3".
 
-    For instance, run_tests("def add(a, b):\\n    return a + b",
-    ["assert add(1, 2) == 3"]) returns
-    '{"success": true, "output": "1/1 tests passed.\\nPASS: ..."}'.
+    Returns:
+        A JSON string {"success": bool, "output": str}. "success" is true only
+        if all the tests pass. "output" has one line per test.
     """
     return mbpp_tools.run_tests(code, test_list)
 

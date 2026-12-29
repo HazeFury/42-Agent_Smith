@@ -1,9 +1,7 @@
-"""Tests for graceful shutdown on signals (src.core.shutdown).
+"""Tests for the clean stop, with real signals sent to pytest.
 
-These tests send real signals to the pytest process. The autouse
-``restore_handlers`` fixture puts the original handlers back after each
-case; without it, one test would leave the next one with a foreign
-handler installed.
+The fixture ``restore_handlers`` puts the original handlers back after each
+test.
 """
 
 from __future__ import annotations
@@ -91,8 +89,8 @@ class TestSignalHandling:
 
         with pytest.raises(ShutdownRequested) as caught:
             os.kill(os.getpid(), signal.SIGTERM)
-            # A signal is delivered between two bytecodes; this loop
-            # guarantees a delivery point.
+            # Python handles a signal between two instructions: this loop gives
+            # it time to do so.
             for _ in range(1_000_000):
                 pass
 

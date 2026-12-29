@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# ABOUTME: Runs agent_swebench on the SWE-bench tasks of the moulinette exam pool and prints a summary.
-# ABOUTME: Each task is dumped, solved under a hard timeout, then validated (correctness + metrics).
-# ABOUTME: Files go to evaluations/swebench/YYYY-MM-DD_HH-MM-SS/<task_id>/, the layout imposed by the subject (VI.5).
-# ABOUTME: Each run also has a summary.csv and a run_info.txt, next to its task directories.
+# Run agent_swebench on SWE-bench tasks, check each solution with the
+# moulinette, and print a summary.
+# Results: evaluations/swebench/<date>/<task_id>/ (layout of the subject, VI.5).
 set -uo pipefail
 
 AGENT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# The moulinette project root, NOT the inner package directory (see eval_mbpp.sh).
+# The root of the moulinette project, not its inner moulinette/ directory:
+# from there, the imports fail.
 MOULINETTE="${MOULINETTE:-$AGENT_DIR/../moulinette}"
-# The 6 tasks of the moulinette EXAM_POOL (SEED_POOL + sympy__sympy-14711).
+# The 6 tasks of the exam (EXAM_POOL in the moulinette).
 DEFAULT_IDS="django__django-11066 pydata__xarray-4629 scikit-learn__scikit-learn-13439 sympy__sympy-13480 sympy__sympy-18189 sympy__sympy-14711"
 IDS="$DEFAULT_IDS"
-# Doit rester egal a TIME_LIMIT_SECONDS de agent_swebench.py.
+# Must be equal to TIME_LIMIT_SECONDS in agent_swebench.py.
 TIME_LIMIT=900
 OUT_DIR="$AGENT_DIR/evaluations"
 MODEL_ARGS=()
@@ -59,7 +59,7 @@ mkdir -p "$OUT_DIR" || exit 1
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 RUN_DIR="$OUT_DIR/swebench/$STARTED"
 mkdir -p "$OUT_DIR/swebench" || exit 1
-# No -p: an existing run directory must not be reused.
+# No -p: stop if the directory already exists.
 mkdir "$RUN_DIR" || exit 1
 SUMMARY="$RUN_DIR/summary.csv"
 
@@ -83,7 +83,7 @@ echo "Commit: $COMMIT — time limit: ${TIME_LIMIT}s per task"
 echo "Results in $RUN_DIR"
 echo
 
-# Appends one task to summary.csv as soon as it is over.
+# Add one task to summary.csv.
 # Arguments: task id, overall, correctness, metrics, elapsed seconds.
 record() {
 	python3 -I - "$SUMMARY" "$RUN_DIR/$1/solution.json" "$@" <<'PY'
@@ -133,7 +133,6 @@ for id in "${TASK_IDS[@]}"; do
 	task_dir="$RUN_DIR/$id"
 	task_file="$task_dir/task.json"
 	solution_file="$task_dir/solution.json"
-	# Both logs cover the whole task: dump, agent, then validation.
 	stdout_log="$task_dir/stdout.log"
 	stderr_log="$task_dir/stderr.log"
 	mkdir -p "$task_dir"

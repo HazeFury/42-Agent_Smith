@@ -1,3 +1,5 @@
+"""Tests for the search of the API keys in the environment."""
+
 import pytest
 
 from src.core.exceptions import AgentSmithException

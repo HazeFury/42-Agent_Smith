@@ -1,8 +1,6 @@
-"""MBPP tool: run_tests(code, test_list) (subject V.3.2).
+"""The run_tests tool of MBPP (subject, V.3.2).
 
-The candidate code, then each assertion, is executed in a SandboxRunner
-worker (separate process, wiped environment, timeout). The result is always
-the JSON string ``{"success": bool, "output": str}``.
+The code and its tests run in a sandbox, in a separate process.
 """
 
 import ast
@@ -46,10 +44,10 @@ to it (remaining_task_seconds) is used up."""
 
 
 def _result(success: bool, output: str) -> str:
-    """Build the JSON string returned by run_tests.
+    """Build the JSON text returned by run_tests.
 
-    A cut output says so: the LLM must never have to guess that a tool
-    output was shortened to fit a size limit.
+    If the output is shortened, it says so: the LLM must know that something is
+    missing.
     """
     if len(output) > MAX_OUTPUT_CHARS:
         output = output[:MAX_OUTPUT_CHARS] + (
@@ -60,13 +58,13 @@ def _result(success: bool, output: str) -> str:
 
 
 def _last_line(error: Optional[str]) -> str:
-    """Keep the last line of a traceback, e.g. 'NameError: x'."""
+    """Return the last line of a traceback, such as "NameError: x"."""
     lines = (error or "unknown error").strip().splitlines()
     return lines[-1][:MAX_LINE_CHARS]
 
 
 def _left_side(test: str) -> Optional[str]:
-    """Return the source of X if ``test`` is 'assert X == Y', else None."""
+    """Return the source of X if the test is "assert X == Y", else None."""
     try:
         node = ast.parse(test).body[0]
     except (SyntaxError, IndexError):
@@ -97,38 +95,29 @@ def run_tests(
     step_timeout_seconds: float = STEP_TIMEOUT_SECONDS,
     run_tests_timeout_seconds: float = RUN_TESTS_TIMEOUT_SECONDS,
 ) -> str:
-    """Execute ``code`` then each assertion of ``test_list``.
+    """Run the code, then each test.
 
-    Each step runs in the same sandbox worker, so the tests see the
-    functions defined by ``code``. A timeout or too much memory stops the
-    run, because the sandbox may restart its worker and forget those
-    functions.
+    Everything runs in the same sandbox, so the tests see the functions of the
+    code. A timeout or a memory error stops the run.
 
     Args:
-        code: Candidate solution source code.
-        test_list: Assertions such as ``"assert f(2) == 4"``.
-        step_timeout_seconds: Time limit for ONE step: the execution of
-            ``code``, or one test taken alone.
-        run_tests_timeout_seconds: Time limit for the WHOLE run (``code``
-            plus all the tests). It must stay under the request timeout of the
-            MCP client calling this function
-            (MCPClient.request_timeout_seconds), so that the run ends
-            here and not behind the caller's back.
+        code: Python code to test.
+        test_list: Tests, such as ``"assert f(2) == 4"``.
+        step_timeout_seconds: Time limit of one step: the code, or one test.
+        run_tests_timeout_seconds: Time limit of the whole run. It must be
+            shorter than the request timeout of the MCP client.
 
     Returns:
-        ``json.dumps({"success": bool, "output": str})``. ``success`` is
-        True only if every assertion passes; ``output`` has one line per
-        test. This function never raises.
+        A JSON text ``{"success": bool, "output": str}``. ``success`` is true
+        only if all the tests pass. ``output`` has one line per test.
     """
     if not test_list:
         return _result(False, "ERROR: test_list is empty.")
-    # The sandbox takes whole seconds for its per-step limit.
+    # The sandbox only accepts whole seconds.
     step_timeout_whole_seconds = max(1, math.ceil(step_timeout_seconds))
-    # The sandbox cuts every step at this duration.
     config = SandboxConfig(
         max_execution_time_seconds=step_timeout_whole_seconds
     )
-    # Instant (monotonic clock) at which the whole run must be over.
     run_tests_deadline = time.monotonic() + run_tests_timeout_seconds
     try:
         with SandboxRunner(config) as sandbox:
@@ -154,8 +143,7 @@ def run_tests(
                 )
                 if res.success:
                     passed += 1
-                    # The prompt asks the LLM to put prints in test_list:
-                    # dropping what they printed would answer nothing.
+                    # The LLM may print values to check them: send them back.
                     shown = " ".join(res.stdout.split())[:MAX_LINE_CHARS]
                     lines.append(
                         f"PASS: {test} -> {shown}" if shown
@@ -181,8 +169,8 @@ def run_tests(
                     detail = _failure_detail(sandbox, test, res.error or "")
                     lines.append(f"FAIL: {test} -> {detail}")
     except (SystemExit, KeyboardInterrupt) as exc:
-        # The sandbox passes on the ones raised by the tested code. For
-        # run_tests it is only a failure: the MCP server must go on.
+        # The tested code raised it: the test failed, but the server must go
+        # on.
         return _result(
             False, f"ERROR: the code raised {type(exc).__name__}: {exc}"
         )

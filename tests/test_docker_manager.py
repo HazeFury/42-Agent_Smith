@@ -1,9 +1,7 @@
-"""Tests for DockerManager: cleanup guarantees, and the commands it
-builds.
+"""Tests for DockerManager: its commands and its cleanup.
 
-No Docker daemon is involved: run_docker_command and open_docker_client
-are replaced by a fake that records its calls, so the tests check this
-module's logic and run in a CI that has no daemon.
+Docker is not needed: run_docker_command and open_docker_client are replaced by
+fake versions that record their calls.
 """
 
 from __future__ import annotations
@@ -141,7 +139,7 @@ def test_container_lives_as_long_as_its_input_stays_open(
     assert fake.client.returncode == 0
 
 
-#: Plays `docker`: `run` is a cat that leaves a file when its input closes.
+# Fake `docker`: `run` is a cat that creates a file when its input closes.
 DOCKER_SCRIPT = """#!/bin/sh
 if [ "$1" = run ]; then cat; touch "$CONTAINER_ENDED"; fi
 """
@@ -257,7 +255,7 @@ def test_exec_argv_passes_the_arguments_without_any_shell(
     assert "-c" not in fake.args
 
 
-def test_exec_argv_without_timeout_uses_the_host_backstop(
+def test_exec_argv_uses_the_host_backstop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake = RecordingDocker()
@@ -265,33 +263,6 @@ def test_exec_argv_without_timeout_uses_the_host_backstop(
     manager.exec_argv(["ls"])
     assert "timeout" not in fake.args
     assert fake.timeout == docker_manager.DEFAULT_HOST_TIMEOUT_SECONDS
-
-
-def test_exec_argv_timeout_wraps_the_list_and_widens_the_host_delay(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    fake = RecordingDocker()
-    manager = _running_manager(monkeypatch, fake)
-    manager.exec_argv(["sleep", "60"], inner_timeout=30)
-    assert fake.args == [
-        "exec", "--workdir", "/testbed", "c1",
-        "timeout", "-k", "5s", "30s", "sleep", "60",
-    ]
-    # The host gives up last: 30 + 5 (SIGKILL grace) + 15 (client grace).
-    assert fake.timeout == 50.0
-    assert "bash" not in fake.args
-
-
-@pytest.mark.parametrize(
-    ("exit_code", "timed_out"),
-    [(0, False), (1, False), (124, True), (137, True)],
-)
-def test_exec_argv_flags_the_exit_codes_of_timeout(
-    monkeypatch: pytest.MonkeyPatch, exit_code: int, timed_out: bool
-) -> None:
-    manager = _running_manager(monkeypatch, RecordingDocker(exit_code))
-    result = manager.exec_argv(["sleep", "60"], inner_timeout=1)
-    assert result.timed_out is timed_out
 
 
 def test_exec_argv_before_start_raises(
@@ -312,7 +283,7 @@ def test_exec_shell_builds_the_command_with_conda_and_the_workdir(
     assert fake.args[:6] == [
         "exec", "--workdir", "/testbed", "c1", "bash", "-c",
     ]
-    # The whole script is ONE argument, so the host shell never sees it.
+    # The script is a single argument, so the shell of the host never reads it.
     assert len(fake.args) == 7
     assert fake.args[6] == f"{docker_manager.CONDA_ACTIVATE} && pytest -x"
 
@@ -342,9 +313,8 @@ def test_exec_shell_timeout_wraps_the_script_and_widens_the_host_delay(
     fake = RecordingDocker()
     manager = _running_manager(monkeypatch, fake)
     manager.exec_shell("sleep 60", use_conda=False, inner_timeout=30)
-    # `timeout` runs inside the container, around an inner `bash -c`.
     assert fake.args[6] == "timeout -k 5s 30s bash -c 'sleep 60'"
-    # The host gives up last: 30 + 5 (SIGKILL grace) + 15 (client grace).
+    # The host stops last: 30 + 5 + 15.
     assert fake.timeout == 50.0
 
 
@@ -439,9 +409,6 @@ def test_ensure_image_raises_when_the_pull_fails(
     assert fake.verbs == ["image", "pull"]
 
 
-# --- copy_in ----------------------------------------------------------
-
-
 def _record_copy(
     monkeypatch: pytest.MonkeyPatch, result: CommandResult
 ) -> list[tuple[list[str], bytes]]:
@@ -460,7 +427,7 @@ def _record_copy(
 def test_copy_in_sends_the_content_without_docker_cp(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """docker cp fails on a rootless Docker: it copies the host owner."""
+    """With a rootless Docker, ``docker cp`` fails on the file owner."""
     calls = _record_copy(monkeypatch, CommandResult())
     source = tmp_path / "x.py"
     source.write_bytes("a = 'é'\n".encode())

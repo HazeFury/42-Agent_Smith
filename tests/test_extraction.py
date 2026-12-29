@@ -22,10 +22,6 @@ def _printed(call: str) -> str:
     return f"result = {call}\nprint(result)"
 
 
-# --------------------------------------------------------------------------
-# MarkdownExtractor
-# --------------------------------------------------------------------------
-
 def test_markdown_simple_block() -> None:
     """A closed python block is extracted, not truncated."""
     text = "```python\nprint('hi')\n```"
@@ -178,11 +174,6 @@ def test_markdown_windows_line_endings() -> None:
     assert result.code.strip() == "x = 1"
 
 
-# --------------------------------------------------------------------------
-# XMLExtractor
-# --------------------------------------------------------------------------
-
-
 def test_xml_single_parameter() -> None:
     """A simple invoke becomes a Python call."""
     text = (
@@ -246,7 +237,7 @@ def test_xml_multiline_value_keeps_indentation() -> None:
     result = XMLExtractor().extract(text)
 
     assert result is not None
-    # Run the generated call against a stub tool that returns its kwargs.
+    # Run the generated call with a fake tool that returns its arguments.
     namespace: dict[str, object] = {"edit_file": lambda **kwargs: kwargs}
     exec(result.code, namespace)
     assert namespace["result"] == {"content": "def f():\n    return 1\n"}
@@ -302,11 +293,6 @@ def test_xml_invalid_tool_name_raises() -> None:
         XMLExtractor().extract(text)
 
 
-# --------------------------------------------------------------------------
-# JSONExtractor
-# --------------------------------------------------------------------------
-
-
 def _tool_call(payload: str) -> str:
     return f"<tool_call>{payload}</tool_call>"
 
@@ -360,7 +346,7 @@ def test_json_value_types_are_preserved() -> None:
     result = JSONExtractor().extract(text)
 
     assert result is not None
-    # Run the generated call against a stub tool that returns its kwargs.
+    # Run the generated call with a fake tool that returns its arguments.
     namespace: dict[str, object] = {"tool": lambda **kwargs: kwargs}
     exec(result.code, namespace)
     assert namespace["result"] == {
@@ -466,11 +452,6 @@ def test_json_invalid_tool_name_raises() -> None:
     """A tool name that is not an identifier is rejected."""
     with pytest.raises(CodeExtractionError):
         JSONExtractor().extract(_tool_call('{"name": "x(); import os"}'))
-
-
-# --------------------------------------------------------------------------
-# ReActExtractor
-# --------------------------------------------------------------------------
 
 
 def test_react_simple_call() -> None:
@@ -630,11 +611,6 @@ def test_react_invalid_tool_name_raises() -> None:
         ReActExtractor().extract("Action: x(); import os\n")
 
 
-# --------------------------------------------------------------------------
-# CodeExtractor (dispatcher)
-# --------------------------------------------------------------------------
-
-
 class _StubExtractor(BaseExtractor):
     """Test double: returns a fixed result and records the text received."""
 
@@ -761,7 +737,7 @@ def test_feedback_explains_unclosed_block() -> None:
 
 @pytest.mark.parametrize("tag", ["py", "python3", "Python", "PY"])
 def test_markdown_python_tag_variants_closed(tag: str) -> None:
-    """py / python3 (any case) are accepted as Python blocks."""
+    """The tags py and python3, in any case, are accepted as Python."""
     result = MarkdownExtractor().extract(f"```{tag}\nx = 1\n```")
 
     assert result is not None
@@ -784,11 +760,6 @@ def test_markdown_other_language_tags_still_ignored(tag: str) -> None:
     """Non-Python tags (even similar ones) are not executed."""
     assert MarkdownExtractor().extract(f"```{tag}\nx = 1\n```") is None
     assert MarkdownExtractor().extract(f"```{tag}\nx = 1") is None
-
-
-# --------------------------------------------------------------------------
-# Ignored blocks / tool calls
-# --------------------------------------------------------------------------
 
 
 def test_markdown_two_blocks_first_used_second_ignored() -> None:
@@ -919,11 +890,6 @@ def test_feedback_combines_truncated_and_ignored() -> None:
     assert len(lines) == 2
     assert "no closing" in lines[0]
     assert "2 other code block(s)" in lines[1]
-
-
-# --------------------------------------------------------------------------
-# Error messages (feedback for the LLM)
-# --------------------------------------------------------------------------
 
 
 def test_invalid_tool_name_message_names_the_tool() -> None:

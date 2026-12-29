@@ -1,9 +1,4 @@
-"""Tests for the shared base of the tools (swebench_tools/common.py).
-
-A pure function: no runner, no files. What matters is that the model
-is never left guessing — it must see that something is missing, and
-how much.
-"""
+"""Tests for the code shared by the SWE-bench tools (common.py)."""
 
 from __future__ import annotations
 

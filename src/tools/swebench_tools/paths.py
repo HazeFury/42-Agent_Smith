@@ -1,44 +1,34 @@
-"""Map the paths the model gives onto the real repository."""
+"""Convert the paths given by the LLM into real paths."""
 
 import os
 from pathlib import Path
 
 from src.core.exceptions import ToolError
 
-#: What the prompt always calls the repository root, in both modes.
-#: Absolute, like the paths the model writes: a relative value here
-#: would never match them, and every path would be refused.
+# The LLM always sees this path, even if the repository is somewhere else.
 PROMPT_ROOT = "/testbed"
 
 
 def resolve_path(filepath_llm: str, testbed_path: str) -> str:
-    """Turn a path the model gave into a real path inside the repository.
+    """Convert a path given by the LLM into a real path of the repository.
 
-    The prompt always says /testbed, in both modes. Here that prefix
-    becomes the real root. The result is normalised, so that '..' is
-    resolved before the path is checked, and refused if it leaves the
-    repository.
+    The LLM often writes paths under /testbed. This prefix is replaced by the
+    real root of the repository.
 
     Args:
-        filepath_llm: Path as the model wrote it: under /testbed, or
-            relative to the repository.
-        testbed_path: The real root. Must be absolute and normalised
-            already.
+        filepath_llm: Path under /testbed, real path, or relative path.
+        testbed_path: Real root of the repository, as an absolute path.
 
     Returns:
         An absolute path inside the repository.
 
     Raises:
-        ToolError: If the path leaves the repository.
+        ToolError: If the path is outside the repository.
     """
-
     path_llm = Path(filepath_llm)
     if path_llm.is_relative_to(PROMPT_ROOT):
-        # enlève testbed/
         path_llm = path_llm.relative_to(PROMPT_ROOT)
-        # ajoute le vrai chemin de testbed_path,
-        # contenu dans la variable d'environnement
-        # et normalise en retirant les ./ et ../
+        # normpath removes the "..", which could lead outside the repository.
     resolved_path = os.path.normpath(Path(testbed_path)/path_llm)
 
     if not Path(resolved_path).is_relative_to(testbed_path):

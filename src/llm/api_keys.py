@@ -1,4 +1,4 @@
-"""Selection of the API keys matching a provider URL."""
+"""Find the API keys of a provider in the environment."""
 
 import os
 from urllib.parse import urlparse
@@ -9,7 +9,7 @@ PROVIDER_URL_DEFAULT = (
     "https://generativelanguage.googleapis.com/v1beta/openai"
 )
 
-# Provider host -> prefix of its environment variable.
+# Start of the variable name for each provider, such as GROQ_API_KEYS.
 PROVIDER_PREFIXES = {
     "generativelanguage.googleapis.com": "GEMINI",
     "api.groq.com": "GROQ",
@@ -22,17 +22,16 @@ PROVIDER_PREFIXES = {
 
 
 def env_names(provider_url: str) -> tuple[str, str]:
-    """Return the plural and singular key variables of this provider.
+    """Return the two variables that can hold the keys of a provider.
 
     Args:
-        provider_url: Base URL of an OpenAI-compatible API.
+        provider_url: Base URL of the provider.
 
     Returns:
-        The two names to look up, e.g. ``GEMINI_API_KEYS`` and
-        ``GEMINI_API_KEY``.
+        Two names, such as ``GEMINI_API_KEYS`` and ``GEMINI_API_KEY``.
 
     Raises:
-        AgentSmithException: If the host is not a known provider.
+        AgentSmithException: If the provider is unknown.
     """
     host = urlparse(provider_url).hostname or ""
     prefix = PROVIDER_PREFIXES.get(host)
@@ -42,19 +41,17 @@ def env_names(provider_url: str) -> tuple[str, str]:
 
 
 def find_api_keys(provider_url: str) -> list[str]:
-    """Return the API keys configured for this provider, if any.
-
-    Used when a provider is optional, a fallback for instance: an
-    unconfigured provider is skipped, not an error.
+    """Return the API keys of a provider.
 
     Args:
-        provider_url: Base URL of an OpenAI-compatible API.
+        provider_url: Base URL of the provider.
 
     Returns:
-        The keys in the order they were configured, empty if none.
+        The keys, in the order of the environment variable. Empty if there is
+        none.
 
     Raises:
-        AgentSmithException: If the host is not a known provider.
+        AgentSmithException: If the provider is unknown.
     """
     plural, singular = env_names(provider_url)
     raw_keys_list = os.getenv(plural) or os.getenv(singular) or ""

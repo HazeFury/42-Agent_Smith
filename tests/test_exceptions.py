@@ -8,9 +8,6 @@ from src.core.exceptions import (
     LLMQuotaExhaustedError,
     MaxIterationsReachedError,
     MCPCommunicationError,
-    SandboxMemoryError,
-    SandboxSecurityError,
-    SandboxTimeoutError,
     TaskDeadlineExceededError,
     TaskValidationError,
     TokenLimitExceededError,
@@ -28,9 +25,6 @@ def test_custom_exceptions_inherit_from_agent_smith_exception() -> None:
     subclasses = [
         TaskValidationError,
         CodeExtractionError,
-        SandboxSecurityError,
-        SandboxTimeoutError,
-        SandboxMemoryError,
         MCPCommunicationError,
         LLMQuotaExhaustedError,
         TokenLimitExceededError,
@@ -76,8 +70,8 @@ def test_child_exceptions_are_caught_by_parent_handler() -> None:
     caught_child_names = []
 
     test_instances = [
-        SandboxSecurityError("Access denied to /etc"),
-        SandboxTimeoutError("30s exceeded"),
+        MCPCommunicationError("Server closed"),
+        TaskValidationError("Missing field"),
         LLMQuotaExhaustedError("Rate limited on all keys"),
     ]
 
@@ -88,13 +82,13 @@ def test_child_exceptions_are_caught_by_parent_handler() -> None:
             caught_child_names.append(caught.__class__.__name__)
 
     assert caught_child_names == [
-        "SandboxSecurityError",
-        "SandboxTimeoutError",
+        "MCPCommunicationError",
+        "TaskValidationError",
         "LLMQuotaExhaustedError",
     ]
 
 
 def test_exception_string_representation() -> None:
     """Verify string formatting follows [ClassName] message convention."""
-    err = SandboxSecurityError("Unauthorized file open")
-    assert str(err) == "[SandboxSecurityError] Unauthorized file open"
+    err = CodeExtractionError("No code block")
+    assert str(err) == "[CodeExtractionError] No code block"

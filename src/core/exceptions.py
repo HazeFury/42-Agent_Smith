@@ -1,93 +1,84 @@
-"""Centralized exception hierarchy for Agent Smith.
-This module provides structured exception types that allow graceful error
-handling across the agent loop, sandbox, MCP layer, and LLM providers without
-masking critical system signals (KeyboardInterrupt, SystemExit).
+"""All the exceptions of Agent Smith.
+
+The errors inherit from AgentSmithException. The two signals inherit from
+BaseException, so that ``except Exception`` does not catch them.
 """
 
 
 class AgentSmithException(Exception):
-    """Base exception for all handled errors within Agent Smith."""
+    """Base class of all the errors handled by Agent Smith."""
 
     def __init__(self, message: str = "") -> None:
+        """Store the message."""
         super().__init__(message)
         self.message = message
 
     def __str__(self) -> str:
+        """Return the name of the exception, then its message."""
         return f"[{self.__class__.__name__}] {self.message}"
 
 
 class CodeExtractionError(AgentSmithException):
-    """Raised when no valid executable code block is found in LLM output."""
+    """Raised when the LLM output has no valid code to run."""
 
 
 class TaskValidationError(AgentSmithException):
-    """Raised when task.json fails schema validation or is malformed."""
-
-
-class SandboxSecurityError(AgentSmithException):
-    """Raised on security violation (forbidden import, bad path, network)."""
-
-
-class SandboxTimeoutError(AgentSmithException):
-    """Raised when sandbox execution exceeds max_execution_time_seconds."""
-
-
-class SandboxMemoryError(AgentSmithException):
-    """Raised when sandbox execution exceeds allowed RAM quota."""
+    """Raised when the task file cannot be read or is not valid."""
 
 
 class MCPCommunicationError(AgentSmithException):
-    """Raised on connection failure, transport break, or RPC error in MCP."""
+    """Raised when a call to the MCP server fails."""
 
 
 class DockerError(AgentSmithException):
-    """Raised when a Docker operation fails (pull, start, exec, cleanup)."""
+    """Raised when a Docker command fails."""
 
 
 class ToolError(AgentSmithException):
-    """Raised when a tool is called with arguments it must refuse."""
+    """Raised when a tool refuses its arguments or cannot run."""
 
 
 class LLMQuotaExhaustedError(AgentSmithException):
-    """Raised when a provider API key exhausted quota (429 rate limit)."""
+    """Raised when an API key has no quota left (HTTP 429)."""
 
 
 class TokenLimitExceededError(AgentSmithException):
-    """Raised when cumulative token usage exceeds the hard benchmark limit."""
+    """Raised when the token limit of the task is reached."""
 
 
 class MaxIterationsReachedError(AgentSmithException):
-    """Raised when the agent loop hits max_iterations without final_answer."""
+    """Raised when all the iterations are used without a final answer."""
 
 
 class TaskDeadlineExceededError(AgentSmithException):
-    """Raised when too little time is left to run one more iteration."""
+    """Raised when there is not enough time left to continue."""
 
 
 class LLMTemporaryBreakdownError(AgentSmithException):
-    """Raised when a provider can not temporary answer."""
+    """Raised when a provider cannot answer for the moment."""
 
 
 class LLMAuthError(AgentSmithException):
-    """Raised when one API key is refused: invalid, revoked or disabled.
+    """Raised when an API key is refused.
 
-    Permanent for this key, which must be dropped for the rest of the run;
-    the other keys of the provider may still work.
+    This key is not used again during the run. The other keys of the provider
+    may still work.
     """
 
 
 class LLMModelNotFoundError(AgentSmithException):
-    """Raised when a provider does not serve the model it was asked for."""
+    """Raised when a provider does not have the requested model."""
 
 
 class FinalAnswerSignal(BaseException):
-    """Control-flow signal raised by the injected final_answer() callable.
+    """Raised by final_answer() to stop the generated code.
 
-    Inherits directly from BaseException so that user/agent code catching
-    generic `except Exception:` cannot accidentally swallow this signal.
+    It inherits from BaseException, so that an ``except Exception`` in the
+    generated code does not catch it.
     """
 
     def __init__(self, answer: str) -> None:
+        """Store the answer as text."""
         super().__init__(answer)
         self.answer = str(answer)
 
@@ -95,5 +86,5 @@ class FinalAnswerSignal(BaseException):
 class ExecutionTimeoutSignal(BaseException):
     """Raised inside the generated code when its time is over.
 
-    Inherits from BaseException for the same reason as FinalAnswerSignal.
+    It inherits from BaseException for the same reason as FinalAnswerSignal.
     """

@@ -1,12 +1,11 @@
 """Command line entry point of the MBPP agent.
 
-Usage::
+Usage:
+    uv run python -m agent_mbpp --task-file task.json --output solution.json
 
-    uv run python -m agent_mbpp --task-file task.json \\
-        --output solution.json [--model-name NAME] [--provider-url URL]
-
-The API keys of the provider are read from the environment or from a .env
-file. Logs are written to stderr.
+The options --model-name and --provider-url choose one model or one provider.
+The API keys are read from the environment or from a .env file. The logs go to
+stderr.
 """
 
 import sys
@@ -38,29 +37,19 @@ from src.sandbox import SandboxRunner
 from src.tools.mbpp_tools import RUN_TESTS_TIMEOUT_SECONDS
 
 TIME_LIMIT_SECONDS = 120
-# Ceiling on ONE LLM call, out of the 120 s of the task. Measured on
-# evaluations/: 87 calls, median 3.2 s, p99 19.9 s, slowest 20.7 s, so
-# 30 s is still ample for a healthy call. It only ever bites on a
-# silent provider, and it is what leaves room for three rotations
-# instead of one before the task deadline.
+# Limit for one LLM call. The slowest of 87 measured calls took 21 s, so 30 s
+# is enough, and it leaves time to try other providers.
 LLM_CALL_TIMEOUT_SECONDS = 30.0
-# Covers startup (uv, imports) before T0 and the final write of the
-# solution: the grader kills the agent at TIME_LIMIT_SECONDS.
+# The grader kills the agent at TIME_LIMIT_SECONDS: keep some time to start the
+# agent and to write the solution.
 SAFETY_MARGIN_SECONDS = 10.0
-# Asked for, but not obtained. Measured on gemini-3.5-flash-lite: three
-# consecutive calls with the very same prompt gave three different
-# answers (283, 291, 294 output tokens).
 TEMPERATURE = 0.0
 MAX_ITERATIONS = 10
 MAX_INPUT_TOKENS = 6000
 MAX_OUTPUT_TOKENS = 1500
 MCP_SERVER_SCRIPT = Path(__file__).parent / "mcp_tools_mbpp.py"
-# Limit for each MCP request. It must stay above the total budget of
-# run_tests (RUN_TESTS_TIMEOUT_SECONDS), so that run_tests ends by itself and
-# the server is not left running it after the client has given up.
-# A request is also cut at the task deadline (MCPClient.task_deadline).
+# Longer than run_tests, so that run_tests always ends by itself first.
 MCP_REQUEST_TIMEOUT_SECONDS = RUN_TESTS_TIMEOUT_SECONDS + 5.0
-# Added to the system prompt: rules common to all the MBPP tasks.
 MBPP_INSTRUCTIONS = '''Store your solution in a string, check it with \
 run_tests against ALL the given tests, print the result, and submit only on \
 success. In test_list, put the given test imports, then a print of every \
@@ -105,8 +94,8 @@ def build_task_prompt(task: MBPPTaskInput) -> str:
         task: The task to solve.
 
     Returns:
-        The description, the function signature and the public tests
-        (preceded by their imports).
+        The description, the function signature, and the public tests with
+        their imports.
     """
     tests = "\n".join(task.test_imports + task.test_list)
     return (
@@ -124,29 +113,24 @@ def solve(
 ) -> SolutionOutput:
     """Run the agent loop on one task.
 
-    A sandbox and an LLM client are created for this run and closed before
-    returning, even if the run fails.
-    One client per API key of every configured provider; failed calls
-    are retried, and the rotation falls back from one provider to the
-    next in the order of PROVIDERS_AND_MODELS_MBPP.
+    The providers are tried in the order of PROVIDERS_AND_MODELS_MBPP. The
+    sandbox and the LLM clients are always closed at the end, even after an
+    error.
 
     Args:
         task: The task to solve.
-        model_name: Model identifier, as expected by the provider.
-            None keeps the model configured for each provider.
-        provider_url: Base URL of an OpenAI-compatible API. None uses
-            every configured provider, with fallback.
-        deadline: deadline for the end of a task.
+        model_name: The only model to use. None uses the model of each
+            provider.
+        provider_url: The only provider to use. None uses all of them, with
+            fallback.
+        deadline: Time, from time.monotonic(), at which the loop must stop.
 
     Returns:
-        The solution and the metrics of every step. LLM failures and a
-        missing final answer are reported in its ``error`` field.
+        The solution and the metrics of every step. An LLM error or a missing
+        final answer is reported in its ``error`` field.
 
     Raises:
-        SystemExit: If no provider is usable, or if one is named that is
-            not a known host. Both are known before the sandbox starts
-            and before any call, so the run ends here rather than
-            spending its budget to report them later.
+        SystemExit: If no provider can be used.
     """
     try:
         llm_clients = build_clients(
@@ -167,8 +151,7 @@ def solve(
         ),
         mcp_request_timeout_seconds=MCP_REQUEST_TIMEOUT_SECONDS,
     )
-    # Outside the sandbox block: the clients are built before it, so a
-    # sandbox that fails to start must not leak their connection pools.
+    # If the sandbox does not start, the LLM clients must still be closed.
     try:
         with sandbox:
             agent_loop = AgentLoop(
@@ -202,19 +185,17 @@ def main() -> int:
     """Solve the task given on the command line and write the solution.
 
     Returns:
-        The process exit code: 0 once the solution file is written, even if
-        the task was not solved; 1 on an error that prevented writing it;
-        128 + signal number after SIGTERM or SIGINT.
+        The exit code: 0 if the solution file is written, even for an unsolved
+        task; 1 if an error prevented it; 128 + the signal number after SIGTERM
+        or SIGINT.
 
     Raises:
-        SystemExit: Raised by argparse on ``--help`` or invalid arguments.
+        SystemExit: On ``--help`` or invalid arguments.
     """
     time_start = time.monotonic()
     time_deadline = time_start + TIME_LIMIT_SECONDS - SAFETY_MARGIN_SECONDS
 
-    # Arret propre, avant toute ressource a liberer : SIGTERM et SIGINT
-    # deviennent des SystemExit, donc les blocs finally et les __exit__
-    # des gestionnaires de contexte s'executent.
+    # First of all: after a signal, the cleanup code must still run.
     install_signal_handlers()
     logger = get_logger(__name__)
 
@@ -229,8 +210,7 @@ def main() -> int:
             provider_url=args.provider_url,
             deadline=time_deadline
             )
-        # The loop only times itself: count the start-up too, since the
-        # subject asks for the time "from agent start to finish".
+        # The loop only measures itself: add the start-up time.
         solution.total_time_seconds = time.monotonic() - time_start
         solution.to_file(args.output)
         time_remaining = time_deadline - time.monotonic()
@@ -248,8 +228,6 @@ def main() -> int:
         return 1
 
     except KeyboardInterrupt:
-        # Filet de securite : une KeyboardInterrupt levee par du code (et non
-        # par le signal, converti en ShutdownRequested) sort proprement.
         logger.warning("Execution interrupted by user or system.")
         return 130
 

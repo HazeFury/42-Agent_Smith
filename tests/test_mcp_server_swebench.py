@@ -1,9 +1,7 @@
-"""Tests for the SWE-bench MCP server, started the way the grader does it.
+"""Tests for the SWE-bench MCP server, started as the moulinette does.
 
-The grader sets TESTBED_PATH to the root of a repository, starts
-``python mcp_tools_swebench.py`` and calls the tools. Here the same is done
-on a throwaway git repository, through the real stdio transport and without
-any Docker container (the server falls back to its local mode).
+The server is started with TESTBED_PATH set to a temporary git repository,
+without Docker, and its tools are called through a real connection.
 """
 
 import os
@@ -101,8 +99,6 @@ def fresh_client(fresh_repository: Path) -> Iterator[MCPClient]:
     started.close()
 
 
-# --- 1. what the server offers ----------------------------------------------
-
 def test_the_nine_tools_are_listed(client: MCPClient) -> None:
     names = {tool.name for tool in client.list_tools()}
 
@@ -128,8 +124,6 @@ def test_the_prompt_renders_the_issue(client: MCPClient) -> None:
     assert isinstance(content, TextContent)
     assert "f returns the wrong a" in content.text
 
-
-# --- 2. the repository is found through TESTBED_PATH ------------------------
 
 def test_read_file_numbers_the_lines_like_cat_n(client: MCPClient) -> None:
     result = client.call_tool("read_file", {"filepath": "/testbed/src/x.py"})
@@ -172,8 +166,6 @@ def test_an_untidy_testbed_path_is_cleaned_up(
     assert result.data == "No reference to f found outside its definition."
 
 
-# --- 3. the search tools answer in the format of the subject ----------------
-
 SEARCH_LINE = re.compile(r"^/\S+\.py:\d+ .*$")
 
 
@@ -197,8 +189,6 @@ def test_search_tools_use_the_subject_format(
     assert result.data == f"{shared_repository}/{expected}"
     assert SEARCH_LINE.match(result.data)
 
-
-# --- 4. an edit really changes the repository and shows in the patch --------
 
 def test_edit_then_get_patch_gives_a_git_diff(
     fresh_client: MCPClient,
@@ -228,8 +218,6 @@ def test_get_patch_says_so_when_nothing_changed(client: MCPClient) -> None:
     assert result.data.startswith("The patch is empty")
 
 
-# --- 5. run_command reports exit code, stdout and stderr --------------------
-
 def test_run_command_reports_the_three_values(client: MCPClient) -> None:
     result = client.call_tool("run_command", {"command": "echo hi"})
 
@@ -245,8 +233,6 @@ def test_a_failing_command_is_an_answer_not_an_error(
     assert result.is_error is False
     assert "--- exit_code ---\n2" in result.data
 
-
-# --- 6. nothing outside the repository can be reached -----------------------
 
 @pytest.mark.parametrize("tool, arguments", [
     ("read_file", {"filepath": "/etc/passwd"}),
@@ -265,16 +251,12 @@ def test_a_path_outside_the_repository_is_refused(
     assert "outside the repository" in text_of(result)
 
 
-# --- 7. no Docker container: the local mode is used -------------------------
-
 def test_run_tests_without_a_script_says_so(client: MCPClient) -> None:
     result = client.call_tool("run_tests", {})
 
     assert result.is_error is True
     assert "No eval_script configured" in text_of(result)
 
-
-# --- the same server over streamable HTTP -----------------------------------
 
 @pytest.fixture
 def http_client(fresh_repository: Path) -> Iterator[MCPClient]:

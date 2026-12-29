@@ -1,4 +1,4 @@
-"""Tools that change the repository or run things in it (V.5.1, V.5.3)."""
+"""Tools that run commands in the repository (subject, V.5.3)."""
 
 import re
 import tempfile
@@ -10,21 +10,15 @@ from src.tools.local_runner import LocalRunner
 from src.tools.swebench_tools.common import truncate
 from src.tools.swebench_tools.paths import PROMPT_ROOT, resolve_path
 
-#: Tests of a large repository take minutes, not seconds. The agent
-#: passes its own value, so that the budget of a run stays in one place.
+# The tests of a big project can take several minutes.
 RUN_TESTS_TIMEOUT_SECONDS = 300.0
 
-#: Shorter than the tests: what the model runs here is meant to answer
-#: quickly, and a command that hangs costs it a step for nothing.
+# Shorter than the tests: a blocked command only wastes time.
 RUN_COMMAND_TIMEOUT_SECONDS = 100.0
 
-#: Commands that destroy work or leave the repository, as (pattern,
-#: advice). A first barrier, not a sandbox: a pattern on text can be
-#: dodged (`sh -c`, a script), and the disposable container remains
-#: what really limits the damage. What it catches is the honest
-#: mistake, the one a model makes while trying to "start clean". Plain
-#: `rm file` and `rm -f file` stay allowed: the model deletes its own
-#: scratch scripts in /tmp.
+# Commands that can destroy the work, with advice for the LLM. This only
+# prevents mistakes: the real protection is the container. A simple `rm file`
+# is allowed, so that the LLM can delete its own test scripts.
 DESTRUCTIVE_COMMANDS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(pattern), advice)
     for pattern, advice in (
@@ -49,9 +43,7 @@ DESTRUCTIVE_COMMANDS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     )
 )
 
-#: Where the eval_script is put before being run. Outside /testbed on
-#: purpose: get_patch does `git add -A`, so a file left in the
-#: repository would end up in the patch that gets graded.
+# Outside /testbed, or get_patch would add this file to the patch.
 EVAL_SCRIPT_PATH = "/tmp/eval.sh"
 START_MARKER = ">>>>> Start Test Output"
 END_MARKER = ">>>>> End Test Output"
@@ -65,35 +57,26 @@ def run_tests(
         ) -> str:
     """Run the evaluation script of the task and report the tests.
 
-    The script runs whole: it restores the test files before and
-    after, so only a real fix makes the tests pass. Only the test
-    output is reported. The rest is thousands of lines of conda, git
-    and command traces, and an observation is paid again at every
-    later step.
+    Only the output of the tests is returned. The rest of the script prints
+    thousands of lines that would waste the tokens of the LLM.
 
     Args:
-        runner: Where the command runs, container or host.
-        eval_script: The script of the task, as text.
-        inner_timeout: How long to let the tests run.
+        runner: Runs the commands, in the container or on the host.
+        eval_script: Text of the script.
+        inner_timeout: Seconds before the tests are stopped.
 
     Returns:
-        The test output, cut from the end if long, where the failures
-        and the summary are. A raw tail with a note when the script
-        timed out or printed no markers.
+        The end of the test output, where the failures and the summary are. A
+        message comes first if the tests took too long or were not found.
     """
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir) / "eval.sh"
         tmp_path.write_text(eval_script, encoding="utf-8")
         runner.copy_in(tmp_path, EVAL_SCRIPT_PATH)
 
-    # 2>&1 is required: the script writes its markers with `:`, which
-    # prints nothing, so they appear only in the trace `set -x` sends
-    # to stderr, while the tests write on stdout. Merged, both end up
-    # in one stream, in order.
-    #
-    # A redirection needs a shell. No conda: the script activates its
-    # own environment in its first lines, and a CONDA_ACTIVATE prefix
-    # would have to succeed before bash even reads it.
+    # 2>&1 is needed: the markers are written on stderr (by `set -x`) and the
+    # tests on stdout. Together, they stay in order.
+    # No conda here: the script starts it by itself.
     script_result = runner.exec_shell(
         f"bash {EVAL_SCRIPT_PATH} 2>&1",
         inner_timeout=inner_timeout,
@@ -101,9 +84,8 @@ def run_tests(
     )
     output = script_result.stdout
 
-    # Before the markers: a run cut in half has the first and not the
-    # second, and "markers not found" would hide the real cause. Tests
-    # believed failed send the model to fix code that works.
+    # Checked before the markers: after a timeout, the end marker is missing,
+    # and the LLM must know the real reason.
     if script_result.timed_out:
         return (
             f"Tests did not finish within {inner_timeout:.0f}s. The "
@@ -111,10 +93,8 @@ def run_tests(
             + truncate(output, MAX_LINES_TO_REPORT, keep="tail")
         )
 
-    # Whole lines: a marker arrives wrapped in its trace,
-    # `+ : '>>>>> Start Test Output'`, so cutting on the marker alone
-    # would leave the `+ : '` and the closing quote. A later start
-    # marker drops what an earlier one collected.
+    # A marker is only a part of its line: `+ : '>>>>> Start Test Output'`. So
+    # the text is cut by whole lines.
     collected: list[str] = []
     started = False
     inside = None
@@ -134,35 +114,31 @@ def run_tests(
             + truncate(output, MAX_LINES_TO_REPORT, keep="tail")
         )
 
-    # keep="tail": a test run ends with its failures and its summary.
+    # The errors and the summary are at the end.
     return truncate(inside.strip(), MAX_LINES_TO_REPORT, keep="tail")
 
 
 def get_patch(runner: LocalRunner | DockerManager) -> str:
-    """Return the agent's work as a patch, the way it will be graded.
+    """Return all the changes of the repository as a patch.
 
-    `git add -A` first: without it a file the agent created is left
-    out of the diff, and nothing says so. core.fileMode=false drops
-    the permission noise Docker adds. The output is never cut: it is
-    the answer itself.
+    ``git add -A`` comes first: without it, the new files would be missing. The
+    patch is never shortened, because it is the final answer.
 
     Args:
-        runner: Where the command runs, container or host.
+        runner: Runs the commands, in the container or on the host.
 
     Returns:
-        The patch, or a sentence when nothing has been changed yet.
+        The patch, or a sentence if nothing was changed.
 
     Raises:
-        ToolError: If git could not run.
+        ToolError: If git fails.
     """
     result = runner.exec_shell(
         "git add -A && git -c core.fileMode=false diff HEAD",
         use_conda=False,
     )
 
-    # Before the empty check: a git that failed also prints nothing,
-    # and "the patch is empty" would send the agent to redo work it
-    # has already done.
+    # Checked before the empty patch: when git fails, it prints nothing too.
     if not result.success:
         raise ToolError(
             f"Could not read the patch: {result.stderr.strip()}"
@@ -183,30 +159,25 @@ def run_command(
         workdir: str = PROMPT_ROOT,
         inner_timeout: float = RUN_COMMAND_TIMEOUT_SECONDS,
         ) -> str:
-    """Run a shell command in the repository and report all of it.
+    """Run a shell command in the repository.
 
-    The way out when the other tools are not enough: a real shell, so
-    `&&`, pipes and redirections all work. A command that fails is not
-    an error here, it is the answer: its exit code is reported like the
-    rest.
+    A command that fails is not an error: its exit code is in the result.
 
     Args:
-        runner: Where the command runs, container or host.
-        testbed_path: Real repository root.
-        command: The shell command to run.
-        workdir: Where to run it, under /testbed.
-        inner_timeout: How long to let it run.
+        runner: Runs the commands, in the container or on the host.
+        testbed_path: Real root of the repository.
+        command: Command to run. Pipes, ``&&`` and redirections work.
+        workdir: Directory to run it from.
+        inner_timeout: Seconds before the command is stopped.
 
     Returns:
-        Three sections: exit_code, stdout and stderr. Each stream is
-        cut from its end if long, the three headings always stay.
+        Three parts: exit_code, stdout and stderr. Only the end of a long
+        output is kept.
 
     Raises:
-        ToolError: If the command is on the blocklist, if workdir is
-            outside the repository or does not exist.
+        ToolError: If the command is forbidden, or if ``workdir`` does not
+            exist or is outside the repository.
     """
-    # Before anything runs, and a ToolError: the model reads the reason
-    # as an observation and takes another way.
     for pattern, advice in DESTRUCTIVE_COMMANDS:
         if pattern.search(command):
             raise ToolError(f"Command refused: {advice}")
@@ -214,29 +185,21 @@ def run_command(
     real_workdir = resolve_path(workdir, testbed_path)
 
     try:
-        # Conda stays on, the default: this is the one tool where the
-        # model runs Python with no script to set the environment up.
+        # Conda is on by default: the LLM may run Python here.
         result = runner.exec_shell(
             command, workdir=real_workdir, inner_timeout=inner_timeout
         )
     except AgentSmithException as err:
-        # A missing workdir stops the whole step as an AgentSmithError.
-        # The model can recover from it by naming another one, so it
-        # arrives as an observation instead.
+        # The LLM reads a ToolError, so it can try another directory.
         raise ToolError(str(err)) from err
 
-    # 124 is the exit code of a command killed for being too long, a
-    # GNU convention the model would read as a plain failure.
+    # The LLM could read 124 as a normal error, so say it in words.
     exit_line = (
         f"timed out after {inner_timeout:g}s"
         if result.timed_out
         else str(result.exit_code)
     )
-    # Each stream on its own, never the whole block: cutting the block
-    # from the end would drop the headings and the exit code with them.
-    # rstrip: a stream ends with a newline, which would show up as a
-    # blank line between two sections. Only the end, so that indented
-    # output keeps its shape.
+    # Cut each output separately, to keep the titles and the exit code.
     stdout = truncate(
         result.stdout, MAX_LINES_TO_REPORT, keep="tail"
     ).rstrip("\n")
@@ -244,8 +207,7 @@ def run_command(
         result.stderr, MAX_LINES_TO_REPORT, keep="tail"
     ).rstrip("\n")
 
-    # "(empty)" rather than nothing: a blank section reads like a tool
-    # that lost something.
+    # Without "(empty)", the LLM could think that something is missing.
     return (
         f"--- exit_code ---\n{exit_line}\n"
         f"--- stdout ---\n{stdout or '(empty)'}\n"

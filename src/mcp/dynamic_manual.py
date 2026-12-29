@@ -1,9 +1,9 @@
-"""Text manual of the sandbox functions, generated from the MCP schemas.
+"""Describe the functions of the sandbox to the LLM.
 
-The LLM never sees the MCP server: it only reads this manual, so the
-manual is what tells it which functions exist and how to call them.
-Example of a generated line:
+The LLM does not see the MCP server. This text tells it which functions exist
+and how to call them.
 
+Example:
     zorglub_multiply(a: int, b: int) -> int: Multiply two integers.
 """
 
@@ -37,16 +37,13 @@ HELPERS_LINE = (
     "MCP helpers: mcp_list_resources(), mcp_read_resource(uri), "
     "mcp_list_prompts(), mcp_get_prompt(name, **arguments)."
 )
-# The manual is prose, less dense than the code of a history: the agent loop
-# has its own, lower ratio.
-CHARS_PER_TOKEN = 3
 
 
 def _type_of(schema: Dict[str, Any]) -> str:
-    """Translate a JSON Schema into a Python type annotation.
+    """Convert a JSON Schema type into a Python type.
 
-    Example: {"type": "array", "items": {"type": "string"}} -> "list[str]",
-    {"anyOf": [{"type": "integer"}, {"type": "null"}]} -> "int | None".
+    For example, {"type": "array", "items": {"type": "string"}} gives
+    "list[str]".
     """
     if "anyOf" in schema:
         return " | ".join(_type_of(option) for option in schema["anyOf"])
@@ -59,10 +56,9 @@ def _type_of(schema: Dict[str, Any]) -> str:
 
 
 def _parameters(input_schema: Dict[str, Any]) -> str:
-    """Write "a: int, b: str = 'x'" from the tool's inputSchema.
+    """Write the parameters of a tool, such as "a: int, b: int = 1".
 
-    The order is the one of the schema properties, i.e. the order used
-    by the bridge to map positional arguments.
+    They keep the order of the schema, which is also the one of the bridge.
     """
     parts = []
     for name, schema in input_schema.get("properties", {}).items():
@@ -74,11 +70,10 @@ def _parameters(input_schema: Dict[str, Any]) -> str:
 
 
 def _return_type(output_schema: Optional[Dict[str, Any]]) -> str:
-    """Write " -> int" from the outputSchema, or "" if there is none.
+    """Write the return type of a tool, such as " -> int", if it has one.
 
-    FastMCP wraps a non-object result as {"result": ...} and marks the
-    schema with "x-fastmcp-wrap-result"; the bridge gives back the
-    unwrapped value, so the manual shows the type of "result".
+    FastMCP puts a simple result inside {"result": ...} and the bridge takes it
+    out, so the manual shows the type of "result".
     """
     if not output_schema:
         return ""
@@ -94,10 +89,10 @@ def _first_sentence(description: Optional[str]) -> str:
 
 
 def _sandbox_rules(config: SandboxConfig) -> str:
-    """Write in one line what the sandbox allows.
+    """Write the rules of the sandbox in one line.
 
-    Knowing it from the start saves the LLM the iterations it would spend
-    to discover each refusal. The line is short, as it is sent every turn.
+    The LLM knows them from the start, so it does not waste iterations on code
+    that will be refused.
     """
     # "math" and "math.*" are the same information for the LLM.
     imports = dict.fromkeys(
@@ -120,13 +115,12 @@ def build_manual(
     """Build the manual of the functions available in the sandbox.
 
     Args:
-        tools: The tools listed by the connected MCP server, or None
-            when no server is connected.
-        config: Limits of the sandbox, announced in a last line. None
-            adds nothing.
+        tools: Tools of the MCP server. None if there is no server.
+        config: Limits of the sandbox, written in the last line. None adds no
+            line.
 
     Returns:
-        A compact text, one line per function.
+        The manual, with one line per function.
     """
     lines = ["Functions available in the sandbox:", f"- {FINAL_ANSWER_LINE}"]
     if tools is not None:
@@ -146,8 +140,3 @@ def build_manual(
     if config is not None:
         lines.append(_sandbox_rules(config))
     return "\n".join(lines)
-
-
-def estimate_tokens(manual: str) -> int:
-    """Estimate the size of the manual in tokens (characters / 3)."""
-    return len(manual) // CHARS_PER_TOKEN

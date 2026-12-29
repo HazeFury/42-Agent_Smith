@@ -1,7 +1,6 @@
-"""Tests for the tools that change the repository (execution_tools.py).
+"""Tests for edit_file and for the tools that run commands.
 
-A real LocalRunner on a throwaway repository: the tools only need cat,
-python3 and a copy, all of which the host has.
+They use a real LocalRunner on a temporary repository.
 """
 
 from __future__ import annotations
@@ -46,9 +45,6 @@ def runner(repo: Path) -> LocalRunner:
 
 def _content(repo: Path, name: str = "src/mail.py") -> str:
     return (repo / name).read_text()
-
-
-# --- the edit itself -------------------------------------------------
 
 
 def test_the_text_is_replaced_in_the_file(
@@ -134,10 +130,8 @@ def test_the_text_is_matched_literally_not_as_a_pattern(
     tmp_path: Path,
     special: str,
 ) -> None:
-    """What str.replace buys over sed: these are characters, not a
-    regular expression."""
-    # In a comment: whatever the characters, the file stays valid
-    # Python, and they are written literally, not re-escaped.
+    """The text is not read as a regular expression."""
+    # In a comment, so that the file is always valid Python.
     (tmp_path / "m.py").write_text(f"# {special}\nvalue = 1\n")
 
     edit_file(
@@ -146,9 +140,6 @@ def test_the_text_is_matched_literally_not_as_a_pattern(
     )
 
     assert "replaced" in (tmp_path / "m.py").read_text()
-
-
-# --- the occurrence must be unique -----------------------------------
 
 
 def test_a_text_that_is_absent_is_refused(
@@ -187,17 +178,13 @@ def test_the_refusal_shows_the_invisible_characters(
     runner: LocalRunner,
     repo: Path,
 ) -> None:
-    """!r in the message: a trailing space is the usual cause of a miss,
-    and the model cannot see it otherwise."""
+    """The LLM must see a trailing space, the usual cause of a refusal."""
     with pytest.raises(ToolError) as err:
         edit_file(
             runner, str(repo), "/testbed/src/mail.py", "return x \n", "x"
         )
 
     assert "'return x \\n'" in str(err.value)
-
-
-# --- the path is checked, because this tool writes --------------------
 
 
 @pytest.mark.parametrize(
@@ -250,9 +237,6 @@ def test_the_host_path_never_leaks_in_a_refusal(
     assert str(repo) not in str(err.value)
 
 
-# --- the syntax check ------------------------------------------------
-
-
 def test_a_good_edit_says_so_and_nothing_more(
     runner: LocalRunner,
     repo: Path,
@@ -283,8 +267,7 @@ def test_a_broken_edit_keeps_the_change(
     runner: LocalRunner,
     repo: Path,
 ) -> None:
-    """Said, not undone: the model repairs with a second call, and
-    telling it nothing happened would send it round in circles."""
+    """The edit is reported but not undone: the LLM can fix it."""
     edit_file(
         runner, str(repo), "/testbed/src/mail.py",
         "    return x\n\n\n", "    return x +\n\n\n",
@@ -297,8 +280,7 @@ def test_a_file_that_is_not_python_is_not_parsed(
     runner: LocalRunner,
     repo: Path,
 ) -> None:
-    """A valid .rst does not parse as Python, and the model must not be
-    sent to fix an error it did not make."""
+    """A valid .rst file is not valid Python: no error must be reported."""
     output = edit_file(
         runner, str(repo), "/testbed/docs.rst", "Title", "Titre"
     )
@@ -323,21 +305,16 @@ def test_the_check_parses_and_does_not_run_the_file(
     assert "RAN" not in capfd.readouterr().out
 
 
-# --- run_tests -------------------------------------------------------
-
-
 START = ">>>>> Start Test Output"
 END = ">>>>> End Test Output"
 
 
 def _script(body: str, trace: bool = True) -> str:
-    """A bash script shaped like a real SWE-bench eval_script.
+    """Build a bash script similar to a real eval_script.
 
-    Faithful to swebench.harness.test_spec: `set -uxo pipefail`, conda
-    activated by the script itself, the test files restored before and
-    after, and the markers written with `:`, the do-nothing command.
-    That last point is why they only ever appear in the trace that
-    `set -x` sends to stderr.
+    It activates conda, restores the test files before and after the tests, and
+    writes the markers with ``:``. This command prints nothing, so the markers
+    only appear in the trace of ``set -x``, on stderr.
     """
     return (
         f"set -u{'x' if trace else ''}o pipefail\n"
@@ -374,8 +351,7 @@ def test_the_noise_around_the_tests_is_dropped(
     anywhere: LocalRunner,
     noise: str,
 ) -> None:
-    """The point of the whole tool: 119k tokens down to 1k, and an
-    observation is paid again at every later step."""
+    """Only the test output is kept, to save the tokens of the LLM."""
     output = run_tests(anywhere, _script("echo 'test_a PASSED'"))
 
     assert noise not in output
@@ -393,8 +369,7 @@ def test_the_markers_themselves_are_not_reported(
 def test_the_marker_line_itself_is_never_half_kept(
     anywhere: LocalRunner,
 ) -> None:
-    """A marker arrives wrapped in its trace, `+ : '>>>>> Start ...'`,
-    so cutting on the marker alone would leave `+ : '` and a quote."""
+    """The whole line of the marker is removed, with its ``+ : '``."""
     output = run_tests(anywhere, _script("echo 'test_a PASSED'"))
 
     assert output.endswith("test_a PASSED")
@@ -405,8 +380,7 @@ def test_the_marker_line_itself_is_never_half_kept(
 def test_a_script_whose_markers_are_not_traced_still_works(
     anywhere: LocalRunner,
 ) -> None:
-    """Without `set -x` a `:` prints nothing at all, so there is no
-    marker to find: the fallback must carry the output instead."""
+    """Without ``set -x`` there is no marker: the raw output is returned."""
     output = run_tests(
         anywhere, _script("echo 'test_a PASSED'", trace=False)
     )
@@ -418,8 +392,7 @@ def test_a_script_whose_markers_are_not_traced_still_works(
 def test_the_two_streams_are_merged(
     anywhere: LocalRunner,
 ) -> None:
-    """A test runner writes failures on stderr: separate streams would
-    report half the result."""
+    """The test failures can be on stderr: both outputs are needed."""
     output = run_tests(
         anywhere,
         _script("echo 'on stdout'\necho 'on stderr' >&2"),
@@ -432,8 +405,7 @@ def test_the_two_streams_are_merged(
 def test_a_script_without_markers_falls_back_to_the_raw_end(
     anywhere: LocalRunner,
 ) -> None:
-    """Never raise: without this the model would learn nothing at all
-    about its tests."""
+    """The LLM must always learn something about its tests."""
     output = run_tests(anywhere, "echo 'unexpected script'")
 
     assert "markers not found" in output
@@ -454,8 +426,7 @@ def test_a_script_with_only_the_first_marker_falls_back(
 def test_an_end_marker_before_a_start_marker_falls_back(
     anywhere: LocalRunner,
 ) -> None:
-    """Not a real script, but the loop must not report an empty run as
-    if the tests had passed silently."""
+    """An empty result would look like tests that passed."""
     output = run_tests(
         anywhere, f"echo '{END}'\necho '{START}'\necho 'test_a PASSED'"
     )
@@ -466,10 +437,7 @@ def test_an_end_marker_before_a_start_marker_falls_back(
 def test_a_run_that_times_out_says_so_and_not_something_else(
     anywhere: LocalRunner,
 ) -> None:
-    """Checked before the markers: a run cut in half has the first
-    marker and not the second, and "markers not found" would hide the
-    real cause. Tests believed failed send the model to fix working
-    code."""
+    """The LLM must see the timeout, not "markers not found"."""
     output = run_tests(
         anywhere,
         f"echo '{START}'\nsleep 5\necho '{END}'",
@@ -504,8 +472,7 @@ def test_a_long_test_output_keeps_its_end(
 def test_the_script_is_copied_before_it_is_run(
     tmp_path: Path,
 ) -> None:
-    """Running before copying gives a "file not found" that is hard to
-    trace back to its cause."""
+    """Without the copy, the script would not be found."""
     calls: list[str] = []
     runner = LocalRunner(str(tmp_path))
     real_copy_in, real_exec_shell = runner.copy_in, runner.exec_shell
@@ -537,12 +504,8 @@ def test_the_script_is_copied_before_it_is_run(
 def test_the_script_is_written_outside_the_repository(
     anywhere: LocalRunner,
 ) -> None:
-    """get_patch does `git add -A`: a file left in /testbed would end
-    up in the patch that gets graded."""
+    """A file left in /testbed would be added to the patch."""
     assert not EVAL_SCRIPT_PATH.startswith("/testbed")
-
-
-# --- get_patch -------------------------------------------------------
 
 
 @pytest.fixture
@@ -587,8 +550,7 @@ def test_a_created_file_is_in_the_patch(
     git_runner: LocalRunner,
     git_repo: Path,
 ) -> None:
-    """What `git add -A` buys: without it a new file is silently left
-    out, the patch is valid, and the task is lost."""
+    """Without ``git add -A``, a new file would be missing."""
     (git_repo / "src" / "helper.py").write_text("VALUE = 1\n")
 
     patch = get_patch(git_runner)
@@ -611,8 +573,7 @@ def test_a_deleted_file_is_in_the_patch(
 def test_an_untouched_repository_gets_a_sentence_not_an_empty_string(
     git_runner: LocalRunner,
 ) -> None:
-    """An empty string reads like a finished job; the sentence says
-    what to do instead."""
+    """The sentence tells the LLM what to do."""
     patch = get_patch(git_runner)
 
     assert "patch is empty" in patch
@@ -637,8 +598,7 @@ def test_a_long_patch_is_not_cut(
 def test_a_git_that_cannot_run_is_an_error_not_an_empty_patch(
     tmp_path: Path,
 ) -> None:
-    """A failing git prints nothing on stdout too: reporting "empty"
-    would send the agent to redo work it has already done."""
+    """An error of git must not look like an empty patch."""
     not_a_repo = tmp_path / "plain"
     not_a_repo.mkdir()
 
@@ -674,9 +634,6 @@ def test_the_file_mode_noise_is_turned_off(
     ]
 
 
-# --- run_command -----------------------------------------------------
-
-
 def _section(output: str, name: str) -> str:
     """The body of one section of the three-part output."""
     after = output.split(f"--- {name} ---\n", 1)[1]
@@ -698,8 +655,7 @@ def test_a_command_that_fails_is_an_answer_not_an_error(
     runner: LocalRunner,
     repo: Path,
 ) -> None:
-    """The subject asks for the exit code: a non-zero one is what the
-    model wanted to know, not a failure of the tool."""
+    """The subject asks for the exit code, even when it is not zero."""
     output = run_command(runner, str(repo), "exit 3")
 
     assert _section(output, "exit_code") == "3"
@@ -709,8 +665,7 @@ def test_the_two_streams_stay_apart(
     runner: LocalRunner,
     repo: Path,
 ) -> None:
-    """The opposite of run_tests, where they had to be merged: here
-    the subject asks for the three values separately."""
+    """The subject asks for stdout and stderr in two parts."""
     output = run_command(runner, str(repo), "echo out; echo err >&2")
 
     assert _section(output, "stdout") == "out"
@@ -731,8 +686,7 @@ def test_the_shell_is_a_real_shell(
     command: str,
     expected: str,
 ) -> None:
-    """The one tool that exposes a shell on purpose: the way out when
-    the other eight are not enough."""
+    """Pipes and ``&&`` must work."""
     output = run_command(runner, str(repo), command)
 
     assert _section(output, "stdout") == expected
@@ -743,8 +697,7 @@ def test_the_headings_survive_a_long_output(
     repo: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Each stream is cut on its own. Cutting the whole block from the
-    end would drop the headings, and the exit code with them."""
+    """Each part is shortened alone, so the exit code is always shown."""
     monkeypatch.setattr(
         "src.tools.swebench_tools.execution_tools.MAX_LINES_TO_REPORT", 2
     )
@@ -797,8 +750,7 @@ def test_a_workdir_that_does_not_exist_is_a_tool_error(
     runner: LocalRunner,
     repo: Path,
 ) -> None:
-    """An AgentSmithException would stop the whole step; the model can
-    recover from this one by naming another directory."""
+    """The LLM can fix this error by giving another directory."""
     with pytest.raises(ToolError) as err:
         run_command(runner, str(repo), "ls", workdir="/testbed/absent")
 
@@ -809,8 +761,7 @@ def test_a_command_that_hangs_says_so_and_not_124(
     runner: LocalRunner,
     repo: Path,
 ) -> None:
-    """124 is a GNU convention the model would read as a plain
-    failure."""
+    """The LLM would not know that the exit code 124 means a timeout."""
     output = run_command(
         runner, str(repo), "sleep 5", inner_timeout=0.3
     )
@@ -821,8 +772,7 @@ def test_a_command_that_hangs_says_so_and_not_124(
 def test_conda_is_left_on(
     repo: Path,
 ) -> None:
-    """The one execution tool that needs it: here the model runs
-    Python with no script to set the environment up."""
+    """The LLM needs the Python environment of the project."""
     seen: list[bool] = []
     runner = LocalRunner(str(repo))
     real_exec_shell = runner.exec_shell
@@ -840,9 +790,6 @@ def test_conda_is_left_on(
     run_command(runner, str(repo), "true")
 
     assert seen == [True]
-
-
-# --- run_command: blocklist -------------------------------------------
 
 
 @pytest.mark.parametrize("command", [

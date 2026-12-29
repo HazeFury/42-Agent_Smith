@@ -27,7 +27,6 @@ class FakeClient:
     def __init__(self, *replies: LLMResponse | Exception) -> None:
         self.replies = list(replies)
         self.calls = 0
-        # Like any client without retries: one call per ``generate``.
         self.current_request_attempts = 1
 
     def generate(
@@ -92,7 +91,7 @@ def test_a_mixed_round_counts_as_one_round(
 
     assert RetryingClient([first, second]).generate(MESSAGES) == OK
     assert (first.calls, second.calls) == (2, 1)
-    # The breakdown is the first one, even though it is the second attempt.
+    # One wait of 1 s: both errors belong to the same round.
     assert sleeps == [1]
 
 
@@ -117,7 +116,7 @@ def test_breakdown_waits_once_every_key_is_unavailable(
     second = FakeClient(down)
 
     assert RetryingClient([first, second]).generate(MESSAGES) == OK
-    # One wait for the completed pass, not one per unavailable key.
+    # One wait for the whole round, not one per key.
     assert sleeps == [1]
 
 
@@ -134,9 +133,7 @@ def test_breakdown_reports_the_switch(logs: LogSpy) -> None:
 def test_the_backoff_counts_the_rounds_whatever_their_cause(
     sleeps: list[float],
 ) -> None:
-    """One backoff for both causes: a provider that answers neither way
-    deserves the longer wait, and splitting the two counts would only
-    ever buy the seconds between 2 ** 1 and 2 ** 2."""
+    """The wait is the same for a quota error and for a breakdown."""
     client = FakeClient(
         LLMTemporaryBreakdownError("503"), LLMQuotaExhaustedError("429"), OK
     )
@@ -177,8 +174,7 @@ def test_single_key_waits_on_quota_error(
     RetryingClient([client]).generate(MESSAGES)
 
     assert sleeps == [1]
-    # Nothing to switch to: the log says so instead of pointing at
-    # the very key that just refused.
+    # There is no other key: the log must say so.
     assert "no other key available" in logs.lines[0]
 
 
@@ -191,10 +187,9 @@ def test_refused_key_is_dropped_for_good(sleeps: list[float]) -> None:
     retrying.generate(MESSAGES)
     retrying.generate(MESSAGES)
 
-    # Called once, not once per call: the key is out for the whole run.
+    # The refused key is called only once in the whole run.
     assert (refused.calls, valid.calls) == (1, 2)
     assert retrying.dead_keys == {0}
-    # Switching to another key is free: a refusal never heals.
     assert sleeps == []
 
 
@@ -204,7 +199,7 @@ def test_all_keys_refused_raises_the_auth_error(sleeps: list[float]) -> None:
     with pytest.raises(LLMAuthError):
         RetryingClient(clients).generate(MESSAGES)
 
-    # No key is tried twice, and no time is wasted waiting.
+    # Each key is tried once, without waiting.
     assert [client.calls for client in clients] == [1, 1, 1]
     assert sleeps == []
 
@@ -221,8 +216,7 @@ def test_quota_backoff_counts_only_the_live_keys(
     response = RetryingClient([refused, second, third]).generate(MESSAGES)
 
     assert response.text == "ok"
-    # Two live keys, both saturated: one wait, after the second 429 and
-    # not after a hypothetical third one.
+    # Two keys are left and both are busy: one wait after the second one.
     assert sleeps == [1]
 
 
@@ -322,7 +316,7 @@ def test_gives_up_when_the_wait_exceeds_the_remaining_time(
     with pytest.raises(LLMTemporaryBreakdownError):
         RetryingClient([client]).generate(MESSAGES, task_timeout=3)
 
-    # After 1 s, the next wait of 2 s would use up the 2 s left.
+    # The next wait (2 s) would use all the time left.
     assert clock.waits == [1]
     assert client.calls == 2
 
@@ -337,7 +331,7 @@ def test_every_key_is_tried_twice_before_giving_up(
         RetryingClient(clients).generate(MESSAGES)
 
     assert [client.calls for client in clients] == [2] * 5
-    # One wait between the two rounds, none after the last attempt.
+    # One wait between the two rounds, none after the last try.
     assert sleeps == [1]
 
 
@@ -350,7 +344,6 @@ def test_a_missing_model_falls_back_to_the_next_provider(
 
     assert RetryingClient([stale, other]).generate(MESSAGES) == OK
     assert (stale.calls, other.calls) == (1, 1)
-    # Nothing to wait for: the model will not appear during the run.
     assert sleeps == []
 
 
@@ -443,8 +436,7 @@ def test_a_new_call_restarts_the_count(sleeps: list[float]) -> None:
 def test_an_exhausted_deadline_calls_nobody(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No time left means no call: the error names the deadline, and
-    not a provider that was never asked."""
+    """Without any time left, no provider is called."""
     Clock(monkeypatch)
     client = FakeClient(OK)
 
@@ -460,8 +452,7 @@ def test_an_exhausted_deadline_calls_nobody(
 def test_a_spent_deadline_stops_before_the_next_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The time is checked before every attempt, so a slow failure ends
-    the call instead of starting one more that cannot finish."""
+    """The time left is checked before every attempt."""
     clock = Clock(monkeypatch)
     down = LLMTemporaryBreakdownError("503")
 
@@ -485,6 +476,6 @@ def test_a_spent_deadline_stops_before_the_next_key(
     with pytest.raises(LLMTemporaryBreakdownError) as info:
         RetryingClient([slow, second]).generate(MESSAGES, task_timeout=3)
 
-    # The provider error is kept: it is the real cause of the failure.
+    # The provider error is the real cause of the failure.
     assert info.value is down
     assert (slow.calls, second.calls) == (1, 0)

@@ -220,7 +220,7 @@ def test_output_budget_caps_max_tokens() -> None:
 
     output = run(llm, sandbox, max_output_tokens=208)
 
-    # 100 tokens are kept in reserve: 108 then 103 may be asked, and 98 is
+    # 100 tokens are kept in reserve. The third call would only have 98 tokens,
     # below the minimum of 100.
     assert llm.max_tokens == [108, 103]
     assert output.success is False

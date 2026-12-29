@@ -1,17 +1,8 @@
-"""Run an external command and return its result as a `CommandResult`.
+"""Run a command and return its result as a CommandResult.
 
-All the SWE-bench tools run their commands (docker, bash, git) with
-`run_subprocess`, in the container or on the host. The result always has
-the same form:
-
-- `stdout` and `stderr`: the output as text, kept even if the command
-  failed or was killed;
-- `exit_code`: the exit code of the command, or 124 if it was killed
-  because it took too long;
-- `timed_out`: True if the command took too long.
-
-One exception: the `docker run` that keeps a container alive is started
-by `open_docker_client`, because it must stay open during the whole task.
+All the SWE-bench tools use run_subprocess(), in the container or on the host.
+The only exception is the ``docker run`` command that keeps the container
+alive: see open_docker_client().
 """
 
 import subprocess
@@ -21,10 +12,7 @@ from src.models.models_private import CommandResult
 
 logger = get_logger(__name__)
 
-#: Exit status GNU coreutils' `timeout` returns when it killed the
-#: command for exceeding its limit. Reused here for a command this
-#: process killed itself, so that both paths report a timeout the same
-#: way.
+# Same exit code as the Linux `timeout` command.
 TIMEOUT_EXIT_CODE = 124
 
 
@@ -39,18 +27,18 @@ def run_subprocess(
     A program that fails does not raise: its exit code is in the result.
 
     Args:
-        argv: The program and its arguments, as a list. No shell reads
-            them, so a space or a `;` in a file name is safe.
-        timeout: Seconds before the command is killed.
+        argv: The program and its arguments. No shell reads them, so a space or
+            a ``;`` is safe.
+        timeout: Seconds before the program is killed.
         cwd: Directory to run it from. None means the current one.
-        stdin: What the command reads on its standard input. Empty by
-            default.
+        stdin: What the program reads on its standard input.
 
     Returns:
-        The output, the exit code, and whether the command timed out.
+        The output, the exit code (124 after a timeout), and whether the
+        program took too long.
 
     Raises:
-        FileNotFoundError: If the program does not exist.
+        FileNotFoundError: If the program or ``cwd`` does not exist.
     """
     try:
         completed = subprocess.run(
@@ -62,11 +50,8 @@ def run_subprocess(
             input=stdin,
         )
     except subprocess.TimeoutExpired as err:
-        # Quand une commande est tuee, on recupere ce qu'elle avait
-        # deja dit, en se protegeant des deux facons dont cette
-        # recuperation peut echouer : l'absence totale de donnees
-        # (or b"", b = bytes) et des donnees coupees en plein milieu
-        #  errors="replace" évite un plantage si un caractère est illisible.
+        # Keep what the program printed before the timeout. It can be None, or
+        # cut in the middle of a character.
         partial_out = (err.stdout or b"").decode("utf-8", errors="replace")
         partial_err = (err.stderr or b"").decode("utf-8", errors="replace")
         notice = f"{' '.join(argv)} was killed after {timeout}s."
@@ -82,12 +67,8 @@ def run_subprocess(
     stderr = completed.stderr.decode("utf-8", errors="replace")
 
     if completed.returncode != 0:
-        # debug, not warning: here a non-zero code is usually normal. A
-        # grep with no match, an `image inspect` on a missing image and a
-        # failing test all exit non-zero, and the caller wants to know.
-        # As warnings they hide the only real one (the pull) and fill the
-        # logs over 30 iterations. To see them:
-        # AGENT_SMITH_LOG_LEVEL=DEBUG
+        # Not a warning: an error code is often normal here, for example when
+        # grep finds nothing or when a test fails.
         logger.debug(
             f"{' '.join(argv)} failed "
             f"(exit {completed.returncode}): {stderr.strip()}"

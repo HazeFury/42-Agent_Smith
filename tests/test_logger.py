@@ -19,15 +19,12 @@ def test_logger_hierarchy_and_name() -> None:
     """Verify child loggers attach correctly to agent_smith root."""
     setup_agent_logging()
 
-    # Case 1: Standard module path prefixed with 'src.'
     logger1 = get_logger("src.sandbox.fs_guard")
     assert logger1.name == "agent_smith.sandbox.fs_guard"
 
-    # Case 2: Module path without 'src.'
     logger2 = get_logger("core.loop")
     assert logger2.name == "agent_smith.core.loop"
 
-    # Case 3: Module path already prefixed
     logger3 = get_logger("agent_smith.mcp.client")
     assert logger3.name == "agent_smith.mcp.client"
 
@@ -44,10 +41,8 @@ def test_logger_writes_to_stderr_and_not_stdout(
 
     captured = capsys.readouterr()
 
-    # sys.stdout must be strictly empty (evaluation constraint)
     assert captured.out == "", "Error: logs were detected on sys.stdout!"
 
-    # sys.stderr must contain formatted log output
     assert test_message in captured.err
     assert "agent_smith.tests.sample_module" in captured.err
     assert "INFO" in captured.err
@@ -58,11 +53,9 @@ def test_lazy_initialization() -> None:
     root_agent_logger = logging.getLogger("agent_smith")
     root_agent_logger.handlers.clear()
 
-    # Call get_logger directly without prior setup_agent_logging invocation
     logger = get_logger("isolated_test")
     assert logger.name == "agent_smith.isolated_test"
 
-    # Handlers must be configured automatically on root logger
     assert len(root_agent_logger.handlers) > 0
     assert isinstance(root_agent_logger.handlers[0], logging.StreamHandler)
     assert root_agent_logger.handlers[0].stream == sys.stderr
@@ -88,10 +81,8 @@ def test_subprocess_stdout_isolation_with_stderr_redirect() -> None:
         check=True,
     )
 
-    # Only strict JSON output on stdout (zero log pollution)
     assert result.stdout == '{"task_id": 42, "success": true}'
 
-    # All 4 log messages must be present in stderr
     assert "DEBUG" in result.stderr
     assert "INFO" in result.stderr
     assert "WARNING" in result.stderr

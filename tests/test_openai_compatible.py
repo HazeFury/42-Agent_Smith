@@ -90,8 +90,7 @@ def generate_with(
         (502, LLMTemporaryBreakdownError),
         (503, LLMTemporaryBreakdownError),
         (504, LLMTemporaryBreakdownError),
-        # Not server errors, but still the problem of one provider:
-        # another one may have credit, or accept a bigger request.
+        # These errors only concern one provider: another one may work.
         (402, LLMTemporaryBreakdownError),
         (408, LLMTemporaryBreakdownError),
         (413, LLMTemporaryBreakdownError),
@@ -100,11 +99,9 @@ def generate_with(
         (429, LLMQuotaExhaustedError),
         (401, LLMAuthError),
         (403, LLMAuthError),
-        # A bad request would fail the same way on every client:
-        # still not retried, and no key is dropped.
+        # A bad request would fail with every provider: do not try another one.
         (400, AgentSmithException),
-        # A missing model, on the other hand, concerns this client
-        # alone: dropped like a refused key, the rotation goes on.
+        # A missing model only concerns this client: the next one is used.
         (404, LLMModelNotFoundError),
     ],
 )
@@ -114,7 +111,7 @@ def test_http_status_selects_the_exception(
     with pytest.raises(AgentSmithException) as info:
         generate_with(lambda request: httpx.Response(status, text="no"))
 
-    # The exact class: a subclass would change the retry decision.
+    # The exact class: another one would change what happens next.
     assert type(info.value) is expected
 
 
@@ -136,7 +133,6 @@ def test_404_names_the_provider_the_model_was_asked_of() -> None:
 
     message = str(info.value)
     assert "'model' is not served by https://example.test" in message
-    # The two ways out, and the provider's own text kept for the logs.
     assert "--provider-url" in message
     assert "src.llm.providers" in message
     assert "models/x not found" in message
