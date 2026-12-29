@@ -63,11 +63,11 @@ def test_the_fallback_provider_comes_after_every_primary_key(
     assert [client.base_url for client in clients] == [
         GEMINI,
         GEMINI,
+        GROQ,
         NVIDIA,
         MISTRAL,
-        GROQ,
     ]
-    assert clients[2].model_name == "poolside/laguna-xs-2.1"
+    assert clients[2].model_name == "qwen/qwen3.8-27b"
 
 
 def test_a_provider_without_a_model_is_skipped(
@@ -100,7 +100,7 @@ def test_keys_alone_are_enough_for_every_default(
 
     clients = built()
 
-    assert [client.base_url for client in clients] == [NVIDIA, MISTRAL, GROQ]
+    assert [client.base_url for client in clients] == [GROQ, NVIDIA, MISTRAL]
     assert all(client.model_name for client in clients)
 
 
@@ -332,3 +332,17 @@ def test_the_swebench_cascade_survives_an_outage_of_its_first_provider(
     hosts = [provider.url for provider in PROVIDERS_AND_MODELS_SWEBENCH]
 
     assert hosts[1] != hosts[0]
+
+
+def test_the_swebench_cascade_still_works_with_cohere_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The last resort, when Google and NVIDIA are both unusable."""
+    monkeypatch.setenv("COHERE_API_KEYS", "a")
+
+    clients = build_clients(
+        providers_and_models=PROVIDERS_AND_MODELS_SWEBENCH)
+
+    assert [(client.base_url, client.model_name) for client in clients] == [
+        ("https://api.cohere.ai/compatibility/v1", "command-a-03-2025")
+    ]

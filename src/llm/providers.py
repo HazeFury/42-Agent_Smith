@@ -59,19 +59,23 @@ class ProviderAndModel:
 # clients of this provider and carries on with the next one. Check them
 # with scripts/check_keys.py before an evaluation, and use --model-name
 # to run against any other model.
-# TODO voir les solutions de repli après gemini et nvidia
+#
+# MBPP grants 120 s per task and cuts a call after 30 s, so a fallback has
+# to be fast. Measured on 2026-12-29 on 4 tasks, each provider alone: Groq
+# solved 4 of them, at about 1 s per answer; NVIDIA finished 1 within
+# 100 s, its other calls all being cut at 30 s. Placed second, its two
+# keys could burn 60 s before Groq was tried.
 PROVIDERS_AND_MODELS_MBPP = [
     ProviderAndModel(PROVIDER_URL_DEFAULT, "gemini-3.5-flash-lite"),
+    ProviderAndModel(
+        "https://api.groq.com/openai/v1", "qwen/qwen3.8-27b"
+    ),
     ProviderAndModel(
         "https://integrate.api.nvidia.com/v1",
         "poolside/laguna-xs-2.1",
     ),
-    ProviderAndModel("https://api.mistral.ai/v1", "codestral-2508"),
-    ProviderAndModel(
-        "https://api.groq.com/openai/v1", "qwen/qwen3.8-27b"
-    ),
     # Last: frequent agent errors in the measured runs.
-
+    ProviderAndModel("https://api.mistral.ai/v1", "codestral-2508"),
 ]
 
 # The same cascade cannot serve SWE-bench: 300 000 input tokens and
@@ -84,9 +88,12 @@ PROVIDERS_AND_MODELS_MBPP = [
 #   gemini-3.1-flash-lite   12/12 passed,  5.2 iterations on average
 #   laguna-xs-2.1           12/12 passed,  6.2
 #   gemini-3.5-flash-lite   11/12 passed,  4.8
+#   command-a-03-2025       10/12 passed,  5.6 (one run hit a quota)
 # Gemini 3.1 comes first for its success rate. Laguna comes second to
 # keep the run alive when the whole of Google is down. It is slow (25 s
 # per answer), but its longest exam task took 369 s out of 900.
+# Cohere comes last: less regular, and 1 000 requests a month at most, but
+# a third host, for the day Google and NVIDIA both fail.
 PROVIDERS_AND_MODELS_SWEBENCH = [
     ProviderAndModel(PROVIDER_URL_DEFAULT, "gemini-3.1-flash-lite"),
     ProviderAndModel(
@@ -94,6 +101,9 @@ PROVIDERS_AND_MODELS_SWEBENCH = [
         "poolside/laguna-xs-2.1",
     ),
     ProviderAndModel(PROVIDER_URL_DEFAULT, "gemini-3.5-flash-lite"),
+    ProviderAndModel(
+        "https://api.cohere.ai/compatibility/v1", "command-a-03-2025"
+    ),
 ]
 
 

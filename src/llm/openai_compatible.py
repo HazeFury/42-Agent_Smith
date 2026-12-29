@@ -134,8 +134,11 @@ class OpenAICompatibleClient:
         Raises:
             LLMQuotaExhaustedError: On HTTP 429 (Rate limit / quota exhausted).
             LLMAuthError: On HTTP 401 or 403, the key being refused.
-            AgentSmithException: On any other network or HTTP API failure,
-                or if the response body does not have the expected format.
+            LLMModelNotFoundError: On HTTP 404, the model being unknown.
+            AgentSmithException: On HTTP 400, the request being malformed.
+            LLMTemporaryBreakdownError: On any other network or HTTP API
+                failure, or if the response body does not have the
+                expected format: another provider may still answer.
         """
         url = f"{self.base_url}/chat/completions"
         headers = {
@@ -207,8 +210,17 @@ class OpenAICompatibleClient:
                 f"{response.text}"
             )
 
-        if response.status_code != 200:
+        # A malformed request would fail the same way on every client:
+        # the only failure where switching buys nothing.
+        if response.status_code == 400:
             raise AgentSmithException(
+                f"HTTP 400 error from {self.model_name}: {response.text}"
+            )
+
+        # Everything else concerns this provider alone: no credit left
+        # (402), request too big for its limits (413), overloaded (529)...
+        if response.status_code != 200:
+            raise LLMTemporaryBreakdownError(
                 f"HTTP {response.status_code} error from {self.model_name}: "
                 f"{response.text}"
             )
@@ -232,7 +244,7 @@ class OpenAICompatibleClient:
         except (
             ValueError, KeyError, IndexError, TypeError, AttributeError
         ) as err:
-            raise AgentSmithException(
+            raise LLMTemporaryBreakdownError(
                 f"Invalid response from {self.model_name}: {err!r}"
             ) from err
 

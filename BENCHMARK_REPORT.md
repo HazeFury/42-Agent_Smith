@@ -3,7 +3,7 @@
 **In short:** we ran 10 free-tier models on 7 tasks, twice each (140 runs). Our agent
 now calls `gemini-3.1-flash-lite` first: it solved all the exam tasks in few
 iterations. If it becomes unavailable, `laguna-xs-2.1` takes over, then
-`gemini-3.5-flash-lite`.
+`gemini-3.5-flash-lite`, then `command-a-03-2025`.
 
 ## 1. Setup
 
@@ -285,13 +285,20 @@ we add the quote rule.
 ### Models we selected
 
 We compare the models on the exam tasks, first on success, then on iterations. We
-also want two providers, so that an outage does not stop the agent.
+also want several providers, so that an outage does not stop the agent.
 
 | Order | Model | Exam tasks | Iterations (min–max) | Why |
 |---:|---|---:|---:|---|
 | 1 | `gemini-3.1-flash-lite` (Google) | 12/12 | 5.2 (2–11) | Solves every exam task, and submits right after the tests pass |
 | 2 | `laguna-xs-2.1` (NVIDIA) | 12/12 | 6.2 (4–10) | Another provider, and no failed request. It is slow, but its longest exam task took 369 s out of 900 |
 | 3 | `gemini-3.5-flash-lite` (Google) | 11/12 | 4.8 (2–10) | Few iterations and the fastest of the good models, but same provider as the first |
+| 4 | `command-a-03-2025` (Cohere) | 10/12 | 5.6 (2–12) | Last resort: a third provider, for the day Google and NVIDIA both fail |
+
+**Why Cohere is last.** `command-a-03-2025` is less regular than the others: 7 tasks
+solved in the first series, then 4, with one run stopped by a quota (left out of its
+iterations above). It is also the most expensive model, and its free key allows 1,000
+requests per month. We first discarded it, then added it on 2026-12-29: it is only
+called when the three others have failed.
 
 **Newer is not always better:** on our tasks, Gemini 3.1 did at least as well as 3.5.
 
@@ -317,9 +324,8 @@ themselves.**
 
 | Model | Reason |
 |---|---|
-| `qwen2.5-coder-32b` | Excellent results (12/12, 4.2 iterations), but its daily quota covers about 6 tasks, and Cloudflare refused a request later that day |
+| `qwen2.5-coder-32b` | Excellent results (12/12, 4.2 iterations), but its daily quota covers about 6 tasks, and Cloudflare refused a request later that day. Its URL also contains an account number, which our list of providers cannot hold |
 | `nemotron-3.5-lightning` | Good (11/12, 7.0 iterations) and much faster than Laguna, but no better on success or iterations. It uses the same provider, so it would not help if NVIDIA is down |
-| `command-a-03-2025` | Unstable: 7 tasks, then 4 (one stopped by a quota). Also the most expensive |
 | `nemotron-3-nano-omni` | 7/14, with many refused edits |
 | `qwen3.8-27b`, `gemini-3-flash-preview` | Free quotas too small for our agent |
 | `command-a-plus-05-2026` | 12 runs out of 14 stopped by errors |

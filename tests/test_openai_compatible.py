@@ -14,6 +14,7 @@ from src.core.exceptions import (
     LLMTemporaryBreakdownError,
 )
 from src.llm.openai_compatible import OpenAICompatibleClient
+from src.llm.retry import RetryingClient
 
 REPLY = {"choices": [{"message": {"content": "ok"}}]}
 
@@ -89,6 +90,13 @@ def generate_with(
         (502, LLMTemporaryBreakdownError),
         (503, LLMTemporaryBreakdownError),
         (504, LLMTemporaryBreakdownError),
+        # Not server errors, but still the problem of one provider:
+        # another one may have credit, or accept a bigger request.
+        (402, LLMTemporaryBreakdownError),
+        (408, LLMTemporaryBreakdownError),
+        (413, LLMTemporaryBreakdownError),
+        (422, LLMTemporaryBreakdownError),
+        (529, LLMTemporaryBreakdownError),
         (429, LLMQuotaExhaustedError),
         (401, LLMAuthError),
         (403, LLMAuthError),
@@ -145,3 +153,71 @@ def test_network_failure_is_temporary(
 
     with pytest.raises(LLMTemporaryBreakdownError):
         generate_with(handler)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<html>Bad gateway</html>",
+        "[]",
+        '{"error": {"message": "overloaded"}}',
+        '{"choices": []}',
+        '{"choices": null}',
+        '{"choices": [{"message": null}]}',
+    ],
+)
+def test_an_unreadable_200_is_temporary(body: str) -> None:
+    """Some providers report a failure in the body of a 200."""
+    with pytest.raises(LLMTemporaryBreakdownError):
+        generate_with(lambda request: httpx.Response(200, text=body))
+
+
+def client_answering(
+    response: httpx.Response, calls: list[str], name: str
+) -> OpenAICompatibleClient:
+    """A real client whose provider always gives the same response."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(name)
+        return response
+
+    client = OpenAICompatibleClient(name, "https://example.test", "key")
+    client.close()
+    client._client = httpx.Client(transport=httpx.MockTransport(handler))
+    return client
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        httpx.Response(402, text="no credit"),
+        httpx.Response(529, text="overloaded"),
+        httpx.Response(200, text="not json"),
+    ],
+)
+def test_the_next_provider_answers_when_one_fails(
+    failure: httpx.Response,
+) -> None:
+    """The client and the rotation together: the task must go on."""
+    calls: list[str] = []
+    client = RetryingClient([
+        client_answering(failure, calls, "sick"),
+        client_answering(httpx.Response(200, json=REPLY), calls, "healthy"),
+    ])
+
+    response = client.generate([{"role": "user", "content": "hi"}])
+
+    assert response.text == "ok"
+    assert calls == ["sick", "healthy"]
+
+
+def test_a_malformed_request_is_not_sent_to_the_next_provider() -> None:
+    calls: list[str] = []
+    client = RetryingClient([
+        client_answering(httpx.Response(400, text="bad"), calls, "first"),
+        client_answering(httpx.Response(200, json=REPLY), calls, "second"),
+    ])
+
+    with pytest.raises(AgentSmithException):
+        client.generate([{"role": "user", "content": "hi"}])
+
+    assert calls == ["first"]
