@@ -1,9 +1,8 @@
-"""Notes added to the observations to keep a long run on track.
+"""Notes added to the observations to help the LLM in a long run.
 
-Measured on SWE-bench: the LLM reads the same lines again and again without
-ever editing (sympy-14711), or keeps checking a fix that is already right
-until it runs out of iterations. It cannot notice either by itself, since
-its old observations are removed from the conversation.
+Without them, the LLM can read the same lines many times, or check a good fix
+again and again. It cannot notice it, because its old observations are removed
+from the conversation.
 """
 
 import ast
@@ -11,11 +10,11 @@ import re
 from typing import Any
 
 DEFAULT_EDIT_REMINDER_STEP = 6
-# From this many replies left, a run with a fix is told to submit it.
+# With this many replies left, the agent is told to submit its fix.
 SUBMIT_REMINDER_REPLIES = 5
-# First line printed by edit_file on success.
+# First line printed by edit_file when it works.
 EDITED = re.compile(r"^Edited \S+", re.MULTILINE)
-# Put before the traceback of a code that raised.
+# Printed before the traceback when the code fails.
 ERROR = "[error]"
 TESTBED_PREFIX = "/testbed/"
 READ_PARAMETERS = ("filepath", "start_line", "end_line")
@@ -23,10 +22,10 @@ READ_DEFAULTS: dict[str, Any] = {"start_line": 1, "end_line": 200}
 
 
 def find_reads(code: str) -> list[tuple[str, set[int]]]:
-    """Return the file and the lines of each read_file() of the code.
+    """Return the file and the lines of each read_file() call in the code.
 
-    A call whose arguments are not literals is left out, and code that is
-    not valid Python has no reads.
+    Calls with computed arguments are ignored. Code that is not valid Python
+    gives an empty list.
     """
     try:
         tree = ast.parse(code)
@@ -56,11 +55,10 @@ def find_reads(code: str) -> list[tuple[str, set[int]]]:
 
 
 class SWEBenchReminders:
-    """Write the note that follows each observation of a SWE-bench run.
+    """Write the note added to each observation of a SWE-bench run.
 
-    Three things: how many replies are left, that a call was already made,
-    and what is still missing (an edit, the tests, the submission).
-    One instance serves one run.
+    The note gives the number of replies used, and says if a call was already
+    made and what is still missing. Use one instance per run.
     """
 
     def __init__(
@@ -71,9 +69,9 @@ class SWEBenchReminders:
         """Start a run.
 
         Args:
-            max_iterations: Limit of the run.
-            edit_reminder_step: From this step on, a run without any edit
-                is told to make one.
+            max_iterations: Maximum number of iterations of the run.
+            edit_reminder_step: Step from which a run without any edit gets a
+                reminder.
         """
         self.max_iterations = max_iterations
         self.edit_reminder_step = edit_reminder_step
@@ -83,26 +81,29 @@ class SWEBenchReminders:
         self._lines: dict[str, dict[int, int]] = {}
 
     def note(self, step: int, code: str, output: str) -> str:
-        """Record a step and return what to tell the LLM about it.
+        """Record a step and write its note.
 
         Args:
-            step: 1-indexed step number.
-            code: Code that was executed, empty if none was.
-            output: What it printed.
+            step: Step number, counted from 1.
+            code: Code that was run. Empty if there was none.
+            output: Text printed by the code.
+
+        Returns:
+            The note to add to the observation.
         """
         parts = [f"[Reply {step} of {self.max_iterations} used."]
         is_edit = "edit_file(" in code
         runs_tests = "run_tests(" in code
         if is_edit:
-            # Even refused: edit_file then asks to read the file again.
+            # Even if the edit was refused: the LLM must then read the file
+            # again.
             self._lines.clear()
             self._codes = {
                 key: first for key, first in self._codes.items()
                 if not find_reads(key)
             }
-        # A refused edit raises. Without an error the edit was made, even
-        # if the LLM forgot to print the result of edit_file: telling it
-        # that nothing is edited would send it round in circles.
+        # A refused edit raises an error. Without an error, the file was
+        # edited, even if the LLM did not print the result.
         printed = EDITED.search(output) is not None
         if is_edit and (printed or ERROR not in output):
             if not printed:
@@ -110,9 +111,9 @@ class SWEBenchReminders:
                     "Your edit was made, although nothing printed it."
                 )
             self.edited = True
-            # The prompt asks for the tests right after the edit.
+            # The same code may run the tests just after the edit.
             self.tested = runs_tests
-            # The files changed: running the same thing again makes sense.
+            # The files changed, so the same code can give a new result.
             self._codes.clear()
         else:
             if runs_tests:
@@ -126,7 +127,7 @@ class SWEBenchReminders:
         return " ".join(parts) + "]"
 
     def _repetition(self, step: int, code: str, output: str) -> str:
-        """Say at which step the same thing was already done, if any."""
+        """Return a warning if the same thing was already done."""
         key = code.strip()
         if not key:
             return ""
@@ -157,7 +158,7 @@ class SWEBenchReminders:
         )
 
     def _advice(self, step: int) -> str:
-        """Say what the run still lacks, if it is time to."""
+        """Say what is still missing, if it is time to."""
         if not self.edited:
             if step < self.edit_reminder_step:
                 return ""

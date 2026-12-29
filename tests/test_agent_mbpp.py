@@ -35,7 +35,6 @@ def test_a_directory_is_refused(tmp_path: Path) -> None:
 
     message = str(info.value)
     assert "must be a file, not a directory" in message
-    # The message shows what to type instead.
     assert "<benchmark>_solution.json" in message
 
 
@@ -59,7 +58,7 @@ def test_an_unwritable_parent_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_parent_that_is_a_file_is_refused(tmp_path: Path) -> None:
-    """mkdir cannot turn a file into a directory."""
+    """A file cannot become a directory."""
     not_a_dir = tmp_path / "taken"
     not_a_dir.write_text("")
 

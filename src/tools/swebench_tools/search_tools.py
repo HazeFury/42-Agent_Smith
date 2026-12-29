@@ -1,3 +1,5 @@
+"""Tools that search in the code (subject, V.5.2)."""
+
 from pathlib import PurePosixPath
 
 from src.core.exceptions import ToolError
@@ -5,13 +7,12 @@ from src.models.models_private import CommandResult
 from src.tools.docker_manager import DockerManager
 from src.tools.local_runner import LocalRunner
 from src.tools.swebench_tools.common import EXCLUDED_DIRS, truncate
-from src.tools.swebench_tools.paths import resolve_path, to_prompt_path
+from src.tools.swebench_tools.paths import resolve_path
 
 MAX_LINES_TO_SEARCH = 200
-#: grep says "I found nothing" with 1, and "I could not run" with 2 or
-#: more. Finding nothing is an answer, not a failure.
+# grep returns 1 when it finds nothing, and 2 or more for a real error.
 GREP_NO_MATCH = 1
-#: What makes a file name a pattern instead of a plain name.
+# With one of these characters, a file name is a pattern.
 GLOB_CHARACTERS = "*?["
 
 
@@ -23,20 +24,26 @@ def _grep(
     could_not_run: str,
     search_root: str | None = None,
 ) -> str:
-    """Run one grep and turn its output into the format of V.5.2.
+    """Run grep and write its result in the format of the subject.
 
-    The three search tools differ only by their pattern: the exit
-    codes, the path translation and the truncation are the same, and
-    live here so that they cannot drift apart.
+    Args:
+        runner: Runs the commands, in the container or on the host.
+        testbed_path: Real root of the repository.
+        grep_args: Options and pattern of grep.
+        nothing_found: Sentence returned if there is no match.
+        could_not_run: Message of the error if grep fails.
+        search_root: Real path to search. None means the whole repository.
 
-    search_root is the real path of the file or directory to search;
-    None searches the whole repository.
+    Returns:
+        One "<path>:<line> <content>" per match, or ``nothing_found``.
+
+    Raises:
+        ToolError: If grep fails.
     """
     argv = list(grep_args)
     for excluded in EXCLUDED_DIRS:
         argv += [f"--exclude-dir={excluded}"]
-    # The place to search comes last, once: given twice, grep walks it
-    # twice and every match is reported twice.
+    # Only one place to search: with two, each match would appear twice.
     argv += [search_root or testbed_path]
 
     result: CommandResult = runner.exec_argv(argv)
@@ -48,24 +55,19 @@ def _grep(
 
     matches = []
     for line in result.stdout.splitlines():
-        # grep writes "<path>:<line>:<content>"; the subject asks for
-        # "<path>:<line> <content>". maxsplit=2 keeps the colons the
-        # content may hold.
+        # maxsplit=2, because the text of the line may contain colons too.
         path, number, content = line.split(":", 2)
-        matches.append(
-            f"{to_prompt_path(path, testbed_path)}:{number} {content}"
-        )
+        matches.append(f"{path}:{number} {content}")
 
     return truncate("\n".join(matches), MAX_LINES_TO_SEARCH)
 
 
 def _split_file_pattern(file_pattern: str) -> tuple[str, str]:
-    """Separate where to search from which file names to keep.
+    """Split a pattern into the place to search and the file names to keep.
 
-    grep --include compares file names only, never paths. The path in
-    front of the first "*" is therefore the place to search, and the
-    last part is the file name pattern:
+    grep can only filter on file names, not on paths.
 
+    Example:
         "*.py"             -> (".", "*.py")
         "src/mail.py"      -> ("src/mail.py", "*")
         "src/**/test_*.py" -> ("src", "test_*.py")
@@ -85,46 +87,38 @@ def search_code(
     pattern: str,
     file_pattern: str = "*",
 ) -> str:
-    """Search the repository for lines matching a pattern.
+    """Search the repository for the lines that match a pattern.
 
-    The whole repository is searched, unless file_pattern narrows it.
-    .git, .venv and __pycache__ are left out.
+    The directories .git, .venv and __pycache__ are ignored.
 
     Args:
-        runner: Where the command runs, container or host.
-        testbed_path: Real repository root.
-        pattern: What to look for inside the files, as a regular
-            expression, like grep: "." is any character, "^" the start
-            of a line.
-        file_pattern: Which files to look in: a file name pattern,
-            like "*.py", the path of a file or a directory, or both,
-            like "src/*.py". Not a regular expression. "*" looks
-            everywhere. Subdirectories are always included.
+        runner: Runs the commands, in the container or on the host.
+        testbed_path: Real root of the repository.
+        pattern: Regular expression to search for.
+        file_pattern: Where to search: file names such as "*.py", a path, or
+            both, such as "src/*.py". Subdirectories are included.
 
     Returns:
-        One match per line, as "<path>:<line> <content>", with paths
-        under /testbed. A sentence when nothing matches. Cut down to
-        MAX_LINES_TO_SEARCH lines, with a marker saying how many were
-        left out.
+        One "<path>:<line> <content>" per match, or a sentence if there is
+        none. A long result is cut to MAX_LINES_TO_SEARCH lines.
 
     Raises:
-        ToolError: If the path does not exist or leaves the repository,
-            or if the search itself cannot run.
+        ToolError: If the path does not exist or is outside the repository, or
+            if the pattern is not valid.
     """
     where, name_pattern = _split_file_pattern(file_pattern)
     search_root = resolve_path(where, testbed_path)
-    # Said apart from "no match": the model would otherwise conclude that
-    # the text is absent from a file it only misnamed.
+    # With "no match", the LLM would think that the text does not exist.
     if not runner.exec_argv(["test", "-e", search_root]).success:
         raise ToolError(
             f"{where} does not exist in the repository. Use list_files, or "
             f"search everywhere with a file name pattern like *.py."
         )
 
-    # --with-filename: grep leaves the path out when given a single file.
+    # --with-filename: with a single file, grep does not print the path.
     argv = ["grep", "--recursive", "--line-number", "--with-filename"]
     argv += [f"--include={name_pattern}"]
-    # -e: a pattern starting with "-" is a pattern, not an option.
+    # -e, because a pattern may start with "-".
     argv += ["-e", pattern]
     return _grep(
         runner=runner,
@@ -143,25 +137,20 @@ def search_function_or_class_definition_in_code(
         ) -> str:
     """Find where a function or a class is defined.
 
-    Only Python files are searched, and the whole repository is
-    searched: a definition can be anywhere. Methods inside a class and
-    async functions are found too. A name that only looks alike is not
-    returned: searching "validate" does not give "validate_email".
+    Only the Python files are searched. Methods and async functions are found
+    too.
 
     Args:
-        runner: Where the command runs, container or host.
-        testbed_path: Real repository root.
-        name: A plain function or class name, like "validate_email".
-            Not a pattern: "foo.bar" and "a[" are refused.
+        runner: Runs the commands, in the container or on the host.
+        testbed_path: Real root of the repository.
+        name: Exact name, such as "validate_email". Not a pattern.
 
     Returns:
-        One line per definition, as "<path>:<line> <content>", with
-        paths under /testbed. A sentence when the name is defined
-        nowhere, which often means it comes from a dependency.
+        One "<path>:<line> <content>" per definition, or a sentence if there is
+        none.
 
     Raises:
-        ToolError: If name is not a plain name, or if the search
-            itself cannot run.
+        ToolError: If the name is not valid, or if the search fails.
     """
     if not name.isidentifier():
         raise ToolError(
@@ -174,11 +163,10 @@ def search_function_or_class_definition_in_code(
         f"{name}"
         r"\b"
         )
-    # --extended-regexp: without it "(def|class)" is taken literally,
-    # and grep quietly finds nothing at all.
+    # --extended-regexp is needed for patterns such as "(def|class)".
     argv = ["grep", "--recursive", "--line-number", "--extended-regexp"]
     argv += ["--include=*.py"]
-    # -e: a pattern starting with "-" is a pattern, not an option.
+    # -e, because a pattern may start with "-".
     argv += ["-e", pattern]
 
     return _grep(
@@ -201,33 +189,23 @@ def find_references(
         ) -> str:
     """Find where a function or a class is used.
 
-    Only Python files are searched. Calls, imports and uses as a value
-    are all returned: they are all places that break if the symbol
-    changes. The definition the caller points at is left out, since it
-    is not a use of itself.
-
-    Two limits, both of a text search. A same-named definition
-    elsewhere is returned, which is usually an override and worth
-    seeing. The name inside a string or a comment is returned too, as
-    grep cannot tell code from text.
+    Only the Python files are searched. This is a text search: it also returns
+    the name inside a comment or a string, and the uses of another function
+    with the same name.
 
     Args:
-        runner: Where the command runs, container or host.
-        testbed_path: Real repository root.
-        name: A plain function or class name. Not a pattern.
-        filepath: The file the definition is in, as
-            search_function_or_class_definition_in_code showed it.
-        line: Its line in that file. Together with filepath it only
-            says which line to leave out: a text search cannot tell two
-            same-named symbols apart, so uses of both are returned.
+        runner: Runs the commands, in the container or on the host.
+        testbed_path: Real root of the repository.
+        name: Exact name of the function or class. Not a pattern.
+        filepath: File of its definition.
+        line: Line of its definition, which is left out of the result.
 
     Returns:
-        One line per use, as "<path>:<line> <content>", with paths
-        under /testbed. A sentence when the name is used nowhere else.
+        One "<path>:<line> <content>" per use, or a sentence if there is none.
 
     Raises:
-        ToolError: If name is not a plain name, if filepath is outside
-            the repository, or if the search itself cannot run.
+        ToolError: If the name is not valid, if the file is outside the
+            repository, or if the search fails.
     """
     if not name.isidentifier():
         raise ToolError(
@@ -250,11 +228,10 @@ def find_references(
         could_not_run=f"Could not search for references to {name}.",
     )
 
-    real_path = resolve_path(filepath, testbed_path)
-    definition = to_prompt_path(real_path, testbed_path)
+    # Same path format as in the results of grep.
+    definition = resolve_path(filepath, testbed_path)
 
-    # The trailing space matters: without it, ":1 " would also drop
-    # ":12" and ":100".
+    # The last space matters: ":1" would also match ":12" and ":100".
     kept = [
         match
         for match in found.splitlines()

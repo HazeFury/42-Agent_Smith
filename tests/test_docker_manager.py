@@ -1,14 +1,16 @@
-"""Tests for DockerManager: cleanup guarantees, and the commands it
-builds.
+"""Tests for DockerManager: its commands and its cleanup.
 
-No Docker daemon is involved: run_docker_command is replaced by a fake
-that records its calls, so the tests check this module's logic and run
-in a CI that has no daemon.
+Docker is not needed: run_docker_command and open_docker_client are replaced by
+fake versions that record their calls.
 """
 
 from __future__ import annotations
 
+import os
 import signal
+import subprocess
+import sys
+import time
 from pathlib import Path
 from typing import List
 
@@ -22,35 +24,53 @@ from src.tools.docker_manager import DockerManager
 
 
 class FakeDocker:
-    """Stand-in for run_docker_command: records the calls it receives."""
+    """Stand-in for the docker commands: records the calls it receives.
+
+    ``docker run`` is played by a real local process, ``cat`` by default,
+    as in the container.
+    """
 
     def __init__(
         self,
-        run_result: CommandResult | None = None,
+        run_argv: List[str] | None = None,
         run_raises: BaseException | None = None,
         rm_result: CommandResult | None = None,
     ) -> None:
-        self.run_result = run_result or CommandResult()
+        self.run_argv = run_argv or ["cat"]
         self.run_raises = run_raises
         self.rm_result = rm_result or CommandResult()
         self.verbs: List[str] = []
+        self.run_args: List[str] = []
+        self.client: subprocess.Popen[bytes] | None = None
 
     def __call__(self, args: List[str], timeout: float = 0.0) -> CommandResult:
         verb = args[0] if args[0] != "image" else "image-inspect"
         self.verbs.append(verb)
-        if verb == "run" and self.run_raises is not None:
-            raise self.run_raises
-        if verb == "run":
-            return self.run_result
         if verb == "rm":
             return self.rm_result
         return CommandResult()
+
+    def open_client(self, args: List[str]) -> subprocess.Popen[bytes]:
+        self.verbs.append(args[0])
+        self.run_args = args
+        if self.run_raises is not None:
+            raise self.run_raises
+        self.client = subprocess.Popen(
+            self.run_argv,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            bufsize=0,
+        )
+        return self.client
 
 
 def _manager(
     monkeypatch: pytest.MonkeyPatch, fake: FakeDocker
 ) -> DockerManager:
     monkeypatch.setattr(docker_manager, "run_docker_command", fake)
+    monkeypatch.setattr(
+        docker_manager, "open_docker_client", fake.open_client)
     return DockerManager("img:latest", "task-1")
 
 
@@ -80,12 +100,83 @@ def test_signal_during_docker_run_removes_the_container(
 def test_failed_docker_run_removes_what_it_may_have_created(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake = FakeDocker(run_result=CommandResult(exit_code=125, stderr="boom"))
+    fake = FakeDocker(run_argv=["sh", "-c", "echo boom >&2; exit 125"])
     manager = _manager(monkeypatch, fake)
-    with pytest.raises(DockerError):
+    with pytest.raises(DockerError, match="boom"):
         manager.start()
     assert fake.verbs == ["image-inspect", "run", "rm"]
     assert manager._started is False
+
+
+def test_container_that_never_answers_is_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The client runs, but nothing comes back from the container."""
+    monkeypatch.setattr(docker_manager, "DEFAULT_HOST_TIMEOUT_SECONDS", 0.2)
+    fake = FakeDocker(run_argv=["sh", "-c", "cat > /dev/null"])
+    manager = _manager(monkeypatch, fake)
+    with pytest.raises(DockerError, match="no answer"):
+        manager.start()
+    assert fake.verbs == ["image-inspect", "run", "rm"]
+
+
+def test_container_lives_as_long_as_its_input_stays_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The container ends with the agent, and has no network."""
+    fake = FakeDocker()
+    manager = _manager(monkeypatch, fake)
+    manager.start()
+    assert fake.run_args == [
+        "run", "--rm", "--interactive",
+        "--network", "none",
+        "--env", "PIP_NO_BUILD_ISOLATION=0",
+        "--name", manager.container_name, "img:latest", "cat",
+    ]
+    assert fake.client is not None
+    assert fake.client.poll() is None
+    manager.stop()
+    assert fake.client.returncode == 0
+
+
+# Fake `docker`: `run` is a cat that creates a file when its input closes.
+DOCKER_SCRIPT = """#!/bin/sh
+if [ "$1" = run ]; then cat; touch "$CONTAINER_ENDED"; fi
+"""
+
+AGENT_SCRIPT = """
+import time
+from src.tools.docker_manager import DockerManager
+with DockerManager("img:latest"):
+    print("started", flush=True)
+    time.sleep(60)
+"""
+
+
+def test_container_ends_when_the_agent_is_killed(tmp_path: Path) -> None:
+    """SIGKILL runs no cleanup code: closing the pipe is up to Linux."""
+    docker = tmp_path / "docker"
+    docker.write_text(DOCKER_SCRIPT)
+    docker.chmod(0o755)
+    ended = tmp_path / "ended"
+    with subprocess.Popen(
+        [sys.executable, "-c", AGENT_SCRIPT],
+        stdout=subprocess.PIPE,
+        cwd=Path(__file__).parent.parent,
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "CONTAINER_ENDED": str(ended),
+        },
+    ) as agent:
+        assert agent.stdout is not None
+        assert agent.stdout.readline() == b"started\n"
+        assert not ended.exists()
+        agent.kill()
+    limit = time.monotonic() + 5
+    while not ended.exists() and time.monotonic() < limit:
+        time.sleep(0.05)
+    assert ended.exists()
 
 
 def test_missing_container_on_cleanup_is_not_an_error(
@@ -164,7 +255,7 @@ def test_exec_argv_passes_the_arguments_without_any_shell(
     assert "-c" not in fake.args
 
 
-def test_exec_argv_without_timeout_uses_the_host_backstop(
+def test_exec_argv_uses_the_host_backstop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake = RecordingDocker()
@@ -172,33 +263,6 @@ def test_exec_argv_without_timeout_uses_the_host_backstop(
     manager.exec_argv(["ls"])
     assert "timeout" not in fake.args
     assert fake.timeout == docker_manager.DEFAULT_HOST_TIMEOUT_SECONDS
-
-
-def test_exec_argv_timeout_wraps_the_list_and_widens_the_host_delay(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    fake = RecordingDocker()
-    manager = _running_manager(monkeypatch, fake)
-    manager.exec_argv(["sleep", "60"], inner_timeout=30)
-    assert fake.args == [
-        "exec", "--workdir", "/testbed", "c1",
-        "timeout", "-k", "5s", "30s", "sleep", "60",
-    ]
-    # The host gives up last: 30 + 5 (SIGKILL grace) + 15 (client grace).
-    assert fake.timeout == 50.0
-    assert "bash" not in fake.args
-
-
-@pytest.mark.parametrize(
-    ("exit_code", "timed_out"),
-    [(0, False), (1, False), (124, True), (137, True)],
-)
-def test_exec_argv_flags_the_exit_codes_of_timeout(
-    monkeypatch: pytest.MonkeyPatch, exit_code: int, timed_out: bool
-) -> None:
-    manager = _running_manager(monkeypatch, RecordingDocker(exit_code))
-    result = manager.exec_argv(["sleep", "60"], inner_timeout=1)
-    assert result.timed_out is timed_out
 
 
 def test_exec_argv_before_start_raises(
@@ -219,7 +283,7 @@ def test_exec_shell_builds_the_command_with_conda_and_the_workdir(
     assert fake.args[:6] == [
         "exec", "--workdir", "/testbed", "c1", "bash", "-c",
     ]
-    # The whole script is ONE argument, so the host shell never sees it.
+    # The script is a single argument, so the shell of the host never reads it.
     assert len(fake.args) == 7
     assert fake.args[6] == f"{docker_manager.CONDA_ACTIVATE} && pytest -x"
 
@@ -249,9 +313,8 @@ def test_exec_shell_timeout_wraps_the_script_and_widens_the_host_delay(
     fake = RecordingDocker()
     manager = _running_manager(monkeypatch, fake)
     manager.exec_shell("sleep 60", use_conda=False, inner_timeout=30)
-    # `timeout` runs inside the container, around an inner `bash -c`.
     assert fake.args[6] == "timeout -k 5s 30s bash -c 'sleep 60'"
-    # The host gives up last: 30 + 5 (SIGKILL grace) + 15 (client grace).
+    # The host stops last: 30 + 5 + 15.
     assert fake.timeout == 50.0
 
 
@@ -346,9 +409,6 @@ def test_ensure_image_raises_when_the_pull_fails(
     assert fake.verbs == ["image", "pull"]
 
 
-# --- copy_in ----------------------------------------------------------
-
-
 def _record_copy(
     monkeypatch: pytest.MonkeyPatch, result: CommandResult
 ) -> list[tuple[list[str], bytes]]:
@@ -367,7 +427,7 @@ def _record_copy(
 def test_copy_in_sends_the_content_without_docker_cp(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """docker cp fails on a rootless Docker: it copies the host owner."""
+    """With a rootless Docker, ``docker cp`` fails on the file owner."""
     calls = _record_copy(monkeypatch, CommandResult())
     source = tmp_path / "x.py"
     source.write_bytes("a = 'é'\n".encode())

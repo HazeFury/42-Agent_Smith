@@ -1,8 +1,4 @@
-"""Tests for data models in src.models.
-
-Validates Pydantic schemas, helper methods, serialization, and security
-authorization rules matching the moulinette and architectural specifications.
-"""
+"""Tests for the data models."""
 
 import json
 from pathlib import Path
@@ -238,19 +234,19 @@ class TestSolutionOutput:
         self, sample_solution: SolutionOutput, tmp_path: Path
     ) -> None:
         """Ensure non-ASCII characters in solution are preserved in UTF-8."""
-        sample_solution.solution = "# Évaluation avec caractères accentués €"
+        sample_solution.solution = "# Special characters: é à ü ñ €"
         target_file = tmp_path / "utf8_test.json"
         sample_solution.to_file(target_file)
 
         raw_text = target_file.read_text(encoding="utf-8")
-        assert "Évaluation avec caractères accentués €" in raw_text
+        assert "Special characters: é à ü ñ €" in raw_text
 
     def test_missing_required_field_raises_validation_error(self) -> None:
         """Ensure missing required fields raise Pydantic ValidationError."""
         with pytest.raises(ValidationError):
             SolutionOutput.model_validate({
                 "task_id": "1",
-                # benchmark missing
+                # The field "benchmark" is missing.
                 "success": True,
                 "solution": "pass",
                 "iterations": 1,

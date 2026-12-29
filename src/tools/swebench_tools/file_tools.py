@@ -1,3 +1,5 @@
+"""Tools that read, list and edit files (subject, V.5.1)."""
+
 import tempfile
 from pathlib import Path
 
@@ -6,17 +8,14 @@ from src.models.models_private import CommandResult
 from src.tools.docker_manager import DockerManager
 from src.tools.local_runner import LocalRunner
 from src.tools.swebench_tools.common import EXCLUDED_DIRS, truncate
-from src.tools.swebench_tools.paths import resolve_path, to_prompt_path
+from src.tools.swebench_tools.paths import resolve_path
 
 
 MAX_LINES_TO_READ = 200
 MAX_LINES_TO_LIST = 200
 
-#: Parses the file named by its first argument, prints "line N: why" and
-#: exits non-zero if Python could not read it. Parsed, not imported: the
-#: file comes from the model, and importing it would run it. ast.parse
-#: also writes no __pycache__, where py_compile would leave one in the
-#: repository.
+# Reads the file without running it, and prints the line of the syntax error if
+# there is one.
 SYNTAX_CHECK = (
     "import ast, sys\n"
     "try:\n"
@@ -33,30 +32,23 @@ def read_file(
         start_line: int,
         end_line: int
         ) -> str:
-    """Read a range of lines from a file, numbered as in the file.
-
-    The range is inclusive: start_line=1, end_line=3 returns three
-    lines. The numbers are those of the file, not of the extract, so
-    they can be used to come back to the same place later.
+    """Read some lines of a file, with their numbers.
 
     Args:
-        runner: Where the command runs, container or host.
-        testbed_path: Real repository root, for resolve_path().
-        llm_filepath: Path as the model wrote it, under /testbed or
-            relative to the repository.
+        runner: Runs the commands, in the container or on the host.
+        testbed_path: Real root of the repository.
+        llm_filepath: File to read, as written by the LLM.
         start_line: First line to read, counted from 1.
         end_line: Last line to read, included.
 
     Returns:
-        The lines, one per line, as "<number>: <content>". Fewer lines
-        than asked for when the file is shorter.
+        One "<number>: <content>" per line. A sentence if the file ends before
+        start_line.
 
     Raises:
-        ToolError: If the range is not valid, wider than
-            MAX_LINES_TO_READ lines, outside the repository, or if the
-            file cannot be read.
+        ToolError: If the lines are not valid or more than MAX_LINES_TO_READ,
+            or if the file cannot be read or is outside the repository.
     """
-
     if start_line < 1:
         raise ToolError(
                         "Start line must be 1 or more."
@@ -82,6 +74,10 @@ def read_file(
             f"Could not read {llm_filepath}."
         )
 
+    # With an empty result, the LLM would think that it forgot print().
+    if not command_result.stdout:
+        return f"{llm_filepath} has no line {start_line}: the file is shorter."
+
     numbered_lines_list = [
         f"{start_line + offset}: {line}"
         for offset, line in enumerate(command_result.stdout.splitlines())
@@ -96,30 +92,23 @@ def list_files(
     llm_directory: str,
     pattern: str = "*",
 ) -> str:
-    """List the files of a directory, in a stable order.
+    """List the files of a directory and its subdirectories.
 
-    The search goes through sub-directories. Directories are not
-    listed, only files. .git, .venv and __pycache__ are left out:
-    searching them returns binary objects and copies, which the model
-    cannot act on.
+    The directories .git, .venv and __pycache__ are ignored.
 
     Args:
-        runner: Where the command runs, container or host.
-        testbed_path: Real repository root, for resolve_path().
-        llm_directory: Directory as the model wrote it, under /testbed
-            or relative to the repository.
-        pattern: Shell pattern a file name must match, such as
-            "*.py". "*" matches every file.
+        runner: Runs the commands, in the container or on the host.
+        testbed_path: Real root of the repository.
+        llm_directory: Directory to list, as written by the LLM.
+        pattern: Pattern of the file names, such as "*.py".
 
     Returns:
-        One path per line, under /testbed, sorted, so that two calls
-        can be compared. A sentence when nothing matches. Cut down to
-        MAX_LINES_TO_LIST lines, with a marker saying how many were
-        left out.
+        One absolute path per line, sorted, or a sentence if nothing matches. A
+        long list is cut to MAX_LINES_TO_LIST lines.
 
     Raises:
-        ToolError: If the directory is outside the repository, or
-            cannot be read.
+        ToolError: If the directory cannot be read or is outside the
+            repository.
     """
     resolved_dir = resolve_path(llm_directory, testbed_path)
 
@@ -134,15 +123,11 @@ def list_files(
             f"Could not list {llm_directory}."
         )
 
-    known_by_llm_paths = [
-        to_prompt_path(line, testbed_path)
-        for line in command_result.stdout.splitlines()
-    ]
-    sorted_known_paths = sorted(known_by_llm_paths)
+    sorted_paths = sorted(command_result.stdout.splitlines())
 
-    if not sorted_known_paths:
+    if not sorted_paths:
         return f"No file matching {pattern} in directory {llm_directory}."
-    return truncate("\n".join(sorted_known_paths), MAX_LINES_TO_LIST)
+    return truncate("\n".join(sorted_paths), MAX_LINES_TO_LIST)
 
 
 def edit_file(
@@ -152,30 +137,26 @@ def edit_file(
         old_str: str,
         new_str: str,
         ) -> str:
-    """Replace one exact piece of text in a file.
+    """Replace a text that appears exactly once in a file.
 
-    The text is replaced literally, so brackets, dots and backslashes
-    stand for themselves. It must appear exactly once: appearing twice
-    is refused rather than guessed, since editing the wrong one would
-    change code that was never read.
-
-    A Python file is parsed after the edit. A broken file is reported
-    but kept, so that it can be repaired by a second call.
+    If the text appears twice, the edit is refused, because the wrong place
+    could be changed. If the edit breaks a Python file, the file stays broken
+    and the error is reported, so that the LLM can fix it.
 
     Args:
-        runner: Where the command runs, container or host.
-        testbed_path: Real repository root.
-        filepath: The file to change, under /testbed.
-        old_str: The text to replace, copied exactly, spaces included.
-        new_str: What to put in its place. Empty deletes old_str.
+        runner: Runs the commands, in the container or on the host.
+        testbed_path: Real root of the repository.
+        filepath: File to change, as written by the LLM.
+        old_str: Text to replace, copied exactly. It is not a pattern.
+        new_str: New text. An empty text deletes old_str.
 
     Returns:
-        A line saying the edit was made, and the syntax error it
-        introduced if it introduced one.
+        A message, with the syntax error if there is one.
 
     Raises:
-        ToolError: If the file cannot be read, if old_str is absent or
-            appears more than once, or if the write fails.
+        ToolError: If the file cannot be read, or if old_str does not appear
+            exactly once.
+        AgentSmithException: If the file cannot be written.
     """
     real_path = resolve_path(
         filepath_llm=filepath, testbed_path=testbed_path
@@ -188,10 +169,8 @@ def edit_file(
     occurrences = content.count(old_str)
     if occurrences == 0:
         raise ToolError(
-            # !r prints the repr: quoted, with "\n" and "\t" written
-            # out. The usual cause of a miss is invisible, a trailing
-            # space or a tab taken for spaces, and plain {old_str}
-            # would hide it.
+            # !r shows the invisible characters, such as tabs and spaces at the
+            # end of a line. They are often why the text is not found.
             f"{old_str!r} is not in {filepath}. Read the file again: "
             f"the text must match exactly, spaces included."
         )
@@ -203,26 +182,20 @@ def edit_file(
 
     new_content = content.replace(old_str, new_str)
 
-    # Through a file because copy_in carries a file, not text, which
-    # also keeps new_str out of any command line. A directory rather
-    # than a temporary file: it cleans itself up even when the copy
-    # fails, and the file inside keeps the usual mode, where a
-    # temporary file would force 0600 onto the repository.
+    # copy_in needs a file. The temporary directory is always deleted, and the
+    # file inside keeps normal permissions.
     with tempfile.TemporaryDirectory() as tmp_dir:
         tmp_path = Path(tmp_dir) / Path(real_path).name
         tmp_path.write_text(new_content, encoding="utf-8")
         runner.copy_in(tmp_path, real_path)
 
-    # Only Python files: a perfectly good .rst or .cfg does not parse,
-    # and the model would be sent to fix an error it did not make.
     if not real_path.endswith(".py"):
         return f"Edited {filepath}."
 
     checked = runner.exec_argv(["python3", "-c", SYNTAX_CHECK, real_path])
     if not checked.success:
-        # Said, not undone: the file really did change, and telling the
-        # model otherwise would send it to repeat an edit whose old_str
-        # is already gone.
+        # The file did change: the LLM must know it, or it would try the same
+        # edit again.
         return (
             f"Edited {filepath}, but it introduced a SyntaxError: "
             f"{checked.stderr.strip()}. Fix it with another edit_file."

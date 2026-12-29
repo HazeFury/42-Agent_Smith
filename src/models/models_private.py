@@ -1,3 +1,5 @@
+"""Data models used only inside the project."""
+
 import shlex
 from typing import Dict, List, Literal, Optional
 from urllib.parse import urlparse
@@ -6,7 +8,7 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class AgentLimits(BaseModel):
-    """Pydantic model representing the limits for a task"""
+    """Limits of one task."""
 
     max_iterations: int = Field(
         default=10,
@@ -37,7 +39,7 @@ class AgentLimits(BaseModel):
 
 
 class LLMResponse(BaseModel):
-    """Pydantic model representing a standardized response from an LLM."""
+    """Answer of an LLM, in the same form for every provider."""
 
     text: str = Field(
         ...,
@@ -66,7 +68,7 @@ class LLMResponse(BaseModel):
 
 
 class CodeExtractionResult(BaseModel):
-    """Pydantic model representing the code extracted from the LLM response."""
+    """Code found in the answer of the LLM."""
 
     code: str = Field(..., description="Code to execute")
     source_format: Literal["markdown", "xml", "json", "react"] = Field(
@@ -82,16 +84,11 @@ class CodeExtractionResult(BaseModel):
     )
 
     def feedback(self) -> str:
-        """Build the message telling the LLM how its response was read.
-
-        The subject requires explicit feedback when a response was malformed
-        but interpreted anyway, so the LLM is never left guessing. The agent
-        loop should add this message to the observation sent back to the LLM.
+        """Tell the LLM how its answer was read, if it was malformed.
 
         Returns:
-            One line per issue found (missing closing fence, extra blocks or
-            tool calls ignored), or an empty string if the response was
-            well-formed.
+            One line per problem, such as a missing end of block or ignored
+            blocks. Empty if the answer was correct.
         """
         messages: list[str] = []
         if self.truncated:
@@ -117,10 +114,7 @@ class CodeExtractionResult(BaseModel):
 
 
 class CommandResult(BaseModel):
-    """Result of one external command run on the host via subprocess.
-
-    Used by the SWE-bench tools for bash, docker and git commands.
-    """
+    """Result of a command run by a SWE-bench tool: docker, bash or git."""
 
     stdout: str = Field(
         default="",
@@ -141,12 +135,12 @@ class CommandResult(BaseModel):
 
     @property
     def success(self) -> bool:
-        """True when the command finished successfully."""
+        """True if the command succeeded."""
         return self.exit_code == 0 and not self.timed_out
 
 
 class ExecutionResult(BaseModel):
-    """Result of code execution within the sandbox environment."""
+    """Result of the code run in the sandbox."""
 
     stdout: str = Field(
         default="",
@@ -186,17 +180,8 @@ class ExecutionResult(BaseModel):
     )
 
 
-""" ---------------------------------------------------------------------------
-
-MCP client side: description of the server to connect to.
-
-MCPServerSpec says HOW to reach an MCP server: either a stdio command that
-starts it, or the URL of a streamable HTTP server.
-"""
-
-
 class MCPServerSpec(BaseModel):
-    """An MCP server reached EITHER by a stdio command OR by an HTTP URL."""
+    """How to reach an MCP server: with a command or with a URL."""
 
     command: Optional[str] = Field(
         default=None, description="Executable for stdio, e.g. 'python'"
@@ -216,7 +201,7 @@ class MCPServerSpec(BaseModel):
 
     @model_validator(mode="after")
     def _check_one_transport(self) -> "MCPServerSpec":
-        """Require exactly one of command / url, and a usable value."""
+        """Check that exactly one of command and url is given and valid."""
         if (self.command is None) == (self.url is None):
             raise ValueError("give exactly one of 'command' or 'url'")
         if self.command is not None and not self.command.strip():
@@ -236,10 +221,15 @@ class MCPServerSpec(BaseModel):
         cwd: Optional[str] = None,
         env: Optional[Dict[str, str]] = None,
     ) -> "MCPServerSpec":
-        """Build a stdio spec from a shell-like command line.
+        """Describe a server started by a command.
 
-        Example: "python mcp_tools_mbpp.py --transport stdio" gives
-        command="python", args=["mcp_tools_mbpp.py", "--transport", "stdio"].
+        Args:
+            cmd: Command line, such as "python mcp_tools_mbpp.py".
+            cwd: Directory to run it from.
+            env: Environment variables of the server.
+
+        Returns:
+            The description of the server.
         """
         parts = shlex.split(cmd)
         command = parts[0] if parts else ""
@@ -247,5 +237,5 @@ class MCPServerSpec(BaseModel):
 
     @classmethod
     def from_url(cls, url: str) -> "MCPServerSpec":
-        """Build an HTTP spec, e.g. "http://127.0.0.1:8000/mcp"."""
+        """Describe a server reached by URL, as "http://127.0.0.1:8000/mcp"."""
         return cls(url=url)

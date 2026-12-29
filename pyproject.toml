@@ -1,12 +1,12 @@
 [project]
-name = "template-42-project"
+name = "agent-smith"
 version = "0.1.0"
-description = "A standard 42 Python project template"
+description = "An autonomous agent that solves programming tasks by writing and running Python code"
 readme = "README.md"
 requires-python = "==3.10.*"
 authors = [
     { name = "marberge", email = "marberge@student.42lyon.fr" },
-    { name = "stmaire", email = "stmaire@student.42.lyon.fr" },
+    { name = "stmaire", email = "stmaire@student.42lyon.fr" },
 ]
 
 dependencies = [
@@ -43,22 +43,4 @@ check_untyped_defs = true
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
-testpaths = ["tests"]
-
-[tool.uv.sources]
-mazegenerator = { path = "mazegenerator-2.1.0-py3-none-any.whl" }
-
-[tool.ruff]
-# Set the maximum line length to 80 characters.
-line-length = 79
-
-[tool.ruff.lint]
-# Enable specific rule sets.
-# "E" and "W" are for pycodestyle (equivalent to Flake8 base rules)
-# "F" is for Pyflakes
-select = ["E", "F", "W"]
-
-[tool.ruff.format]
-# Standardize formatting
-quote-style = "double"
-indent-style = "space"
+testpaths = ["tests", "scripts"]

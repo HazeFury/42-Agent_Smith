@@ -1,9 +1,4 @@
-"""Tests for run_subprocess, the one place a command becomes a result.
-
-Real commands, run for real: `echo` and `sh` are everywhere and each
-test takes milliseconds. What is checked is the translation into a
-CommandResult, not the commands themselves.
-"""
+"""Tests for run_subprocess, with real commands such as echo and sh."""
 
 from __future__ import annotations
 
@@ -53,7 +48,6 @@ def test_a_killed_command_keeps_what_it_had_already_said() -> None:
     )
     assert result.timed_out is True
     assert result.stdout.strip() == "early"
-    # The notice names the command and the delay, for the logs.
     assert "was killed after 0.5s" in result.stderr
 
 

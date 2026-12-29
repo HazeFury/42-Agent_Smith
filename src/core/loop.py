@@ -1,8 +1,7 @@
-"""Agent loop: Thought -> Code -> Observation.
+"""The agent loop: Thought, Code, Observation.
 
-The loop only coordinates collaborators that it receives from the outside
-(dependency injection): an LLM client, a code extractor, a sandbox and a
-prompt manager. It never creates them, so tests can replace them with fakes.
+The LLM client, the extractor, the sandbox and the prompts are given to the
+loop, which never creates them. The tests can then use fake ones.
 """
 
 import time
@@ -26,21 +25,19 @@ logger = get_logger(__name__)
 
 STOP_SEQUENCES = ["<end_code>", "\nObservation:"]
 MIN_REMAINING_OUTPUT_TOKENS = 100
-# A provider may bill more than the max_tokens it was given: 8 to 75 more
-# were measured on Gemini, and the benchmark fails any task above its
-# limit. This much of the output budget is never asked for.
+# Kept in reserve: a provider may write more tokens than max_tokens.
 OUTPUT_TOKENS_SAFETY_MARGIN = 100
-# Floors, not allocations: below them an iteration cannot produce
-# anything, so it is not started. They are the only thing the deadline
-# gate needs, because the sandbox is handed the time that is actually
-# left when its turn comes, rather than a share reserved in advance.
+# With less time than this, a new step cannot succeed.
 MIN_REMAINING_LLM_SECONDS = 5.0
 MIN_REMAINING_SANDBOX_SECONDS = 3.0
-# Deliberately low, so that the estimate of the input tokens is rather high.
-CHARS_PER_TOKEN = 3
+# Low on purpose: it is safer to expect too many input tokens than too few. The
+# lowest value measured on 96 calls is 2.57.
+CHARS_PER_TOKEN = 2.25
 
 
 class LLMClient(Protocol):
+    """What the loop needs from an LLM client."""
+
     current_request_attempts: int
 
     def generate(
@@ -49,30 +46,37 @@ class LLMClient(Protocol):
         stop_sequences: list[str] | None = None,
         max_tokens: int | None = None,
         task_timeout: float | None = None
-    ) -> LLMResponse: ...
+    ) -> LLMResponse:
+        """Send the messages and return the answer of the LLM."""
 
 
 class Sandbox(Protocol):
+    """What the loop needs from a sandbox."""
+
     def execute(
         self, code: str, remaining_task_seconds: float | None = None
-    ) -> ExecutionResult: ...
+    ) -> ExecutionResult:
+        """Run the code and return its result."""
 
 
 class Reminders(Protocol):
-    def note(self, step: int, code: str, output: str) -> str: ...
+    """What the loop needs to add a note to an observation."""
+
+    def note(self, step: int, code: str, output: str) -> str:
+        """Return the note to add after a step."""
 
 
 def estimate_input_tokens(messages: list[dict[str, Any]]) -> int:
-    """Estimate the input tokens of a call from the length of its messages.
+    """Estimate the input tokens of a call from its number of characters.
 
     Args:
         messages: All the messages of the next call.
 
     Returns:
-        The total number of characters divided by CHARS_PER_TOKEN.
+        The number of characters divided by CHARS_PER_TOKEN.
     """
     chars = sum(len(message["content"]) for message in messages)
-    return chars // CHARS_PER_TOKEN
+    return int(chars / CHARS_PER_TOKEN)
 
 
 def trim_history(
@@ -80,16 +84,13 @@ def trim_history(
     full_exchanges: int,
     keep_old_exchanges: bool,
 ) -> list[dict[str, Any]]:
-    """Bound the history, called after each new exchange.
-
-    Only one exchange leaves the window per call, so the observations
-    already replaced are never touched again.
+    """Shorten the history after a new exchange.
 
     Args:
         messages: System prompt, task, then (assistant, user) pairs.
-        full_exchanges: Number of last exchanges kept in full.
-        keep_old_exchanges: Keep what the LLM wrote in the older ones and
-            replace their observation by one line, rather than drop them.
+        full_exchanges: Number of recent exchanges kept in full.
+        keep_old_exchanges: True replaces each old observation by one line.
+            False removes the old exchanges.
 
     Returns:
         The messages of the next call.
@@ -112,6 +113,8 @@ def trim_history(
 
 
 class AgentLoop:
+    """Ask the LLM for code, run it, send back the result, and repeat."""
+
     def __init__(
         self,
         agent_limits: AgentLimits,
@@ -121,12 +124,21 @@ class AgentLoop:
         prompt_manager: PromptManager,
         reminders: Reminders | None = None,
     ) -> None:
+        """Store the limits and the parts of the loop.
+
+        Args:
+            agent_limits: Limits of the task.
+            llm: Client that calls the LLM.
+            sandbox: Sandbox that runs the code.
+            extractor: Finds the code in the LLM output.
+            prompt_manager: Builds the messages.
+            reminders: Adds a note to each observation. None adds nothing.
+        """
         self.agent_limits: AgentLimits = agent_limits
         self.llm: LLMClient = llm
         self.sandbox: Sandbox = sandbox
         self.extractor: CodeExtractor = extractor
         self.prompt_manager: PromptManager = prompt_manager
-        # Optional note at the end of each observation; None adds nothing.
         self.reminders: Reminders | None = reminders
 
     def run(
@@ -135,22 +147,21 @@ class AgentLoop:
         user_prompt: str,
         deadline: float | None = None
     ) -> SolutionOutput:
-        """Iterate until final_answer() is called or a limit is reached.
+        """Run the loop until final_answer() is called or a limit is reached.
 
-        Each iteration asks the LLM for code, executes it in the sandbox and
-        sends the observation back to the LLM. A response without any code
-        also uses up an iteration: the LLM is told how to fix it.
+        An answer without valid code also uses one iteration: the LLM is told
+        how to fix it.
 
         Args:
-            task_id: MBPP task_id or SWE-bench instance_id.
+            task_id: Identifier of the task.
             benchmark: "mbpp" or "swebench".
-            user_prompt: Task statement.
-            deadline: deadline for the end of the task
+            user_prompt: Description of the task.
+            deadline: Time, from time.monotonic(), at which the loop must stop.
+                None sets no time limit.
 
         Returns:
-            The solution and the metrics of every step. A handled failure
-            (LLM error, no final answer) is reported in the ``error`` field
-            instead of being raised.
+            The solution and the metrics of every step. An LLM error or a
+            missing final answer is reported in its ``error`` field.
         """
         start_time = time.monotonic()
         system_prompt = self.prompt_manager.build_system_prompt()
@@ -177,9 +188,7 @@ class AgentLoop:
                         f"of {min_remaining} seconds."
                     ))
                     break
-                # Only the sandbox floor is withheld, so that the call
-                # cannot eat the whole budget and leave the execution
-                # that follows it with nothing.
+                # Keep some time for the sandbox, which runs after this call.
                 llm_timeout = remaining_time - MIN_REMAINING_SANDBOX_SECONDS
             output_tokens_used = sum(step.output_tokens for step in steps)
             output_tokens_remaining = (
@@ -192,8 +201,7 @@ class AgentLoop:
                     f"{OUTPUT_TOKENS_SAFETY_MARGIN} in reserve"
                     ))
                 break
-            # One runaway answer must not cost the whole task: below its
-            # own cap, the next iterations can still recover.
+            # One very long answer must not use all the tokens of the task.
             call_max_tokens = output_tokens_remaining
             if self.agent_limits.max_output_tokens_per_call is not None:
                 call_max_tokens = min(
@@ -279,23 +287,19 @@ class AgentLoop:
         request_attempts: int,
         deadline: float | None = None,
     ) -> tuple[StepMetrics, ExecutionResult | None, str | None]:
-        """Extract the code of an LLM response and execute it.
+        """Extract the code of an LLM answer and run it.
 
         Args:
-            iteration: 1-indexed step number.
-            llm_response: The response to extract the code from.
-            request_attempts: Attempts it took to obtain this response.
-            deadline: Deadline for the end of the task, narrowing this
-                execution. The time left is read here rather than passed
-                in by the caller, because only this point, once the LLM
-                has answered, knows how much of it is really left.
+            iteration: Step number, counted from 1.
+            llm_response: The answer of the LLM.
+            request_attempts: Number of attempts needed to get this answer.
+            deadline: Time at which the loop must stop. None sets no time
+                limit.
 
         Returns:
-            The step metrics, whose ``sandbox_output`` is the observation
-            for the LLM (the raw output on a final answer), the
-            execution result (``None`` if nothing was executed), and why
-            the loop must stop if the code raised SystemExit or
-            KeyboardInterrupt (``None`` otherwise).
+            The metrics of the step, the result of the execution (None if
+            nothing was run), and the reason to stop the loop (None to
+            continue).
         """
         code = ""
         exec_result: ExecutionResult | None = None
@@ -325,7 +329,7 @@ class AgentLoop:
             if exec_result is None:
                 observation = interruption or ""
             elif exec_result.is_final_answer:
-                # Nothing is sent back to the LLM: record the raw output.
+                # The LLM will not read this output: keep it in full.
                 observation = exec_result.output
             else:
                 observation = self.prompt_manager.format_observation(
@@ -350,8 +354,7 @@ class AgentLoop:
             llm_output=llm_response.text,
             sandbox_input=code,
             sandbox_output=observation,
-            # The public contract counts the retries, not the calls:
-            # 0 means the first attempt answered.
+            # Retries, not calls: 0 means that the first call worked.
             retries=max(request_attempts - 1, 0),
         )
         return step, exec_result, interruption

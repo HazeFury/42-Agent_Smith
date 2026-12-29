@@ -1,29 +1,12 @@
-"""Arrêt propre sur ``SIGTERM`` / ``SIGINT``.
+"""Clean stop on SIGTERM and SIGINT.
 
-La moulinette applique un délai dur : au dépassement, elle envoie
-``SIGTERM`` au groupe de processus de l'agent, attend **10 secondes**, puis
-``SIGKILL`` (``moulinette/moulinette/__main__.py``, ``run_agent``). Par
-défaut, Python n'intercepte pas ``SIGTERM`` : le processus meurt sur place,
-sans exécuter les blocs ``finally``, sans fermer les gestionnaires de
-contexte, sans ``atexit``.
+When the time is over, the moulinette sends SIGTERM, waits 10 seconds, then
+sends SIGKILL. By default, SIGTERM stops Python at once: the cleanup code does
+not run, and the Docker container stays alive.
 
-Ce que l'on perd alors n'est pas la tâche courante — elle est déjà comptée
-comme échouée — mais **les ressources qui survivent au processus** : un
-conteneur Docker appartient au démon, pas au groupe de processus. Rien ne
-lui signale la mort de l'agent, et il continue de consommer CPU, mémoire et
-disque. Sur une série de tâches, des conteneurs orphelins peuvent faire
-échouer les suivantes. Le sujet demande explicitement que leur nettoyage
-puisse encore s'exécuter dans ce cas.
-
-:func:`install_signal_handlers` convertit le signal en
-:class:`ShutdownRequested`, qui dérive de ``SystemExit``. L'exception se
-propage par le chemin normal, donc le nettoyage déjà écrit s'exécute là où
-il est, et non dans le gestionnaire — où faire des entrées-sorties serait
-hasardeux, un gestionnaire s'exécutant à un point arbitraire du programme.
-
-Ce module n'a aucun effet de bord à l'import : installer un gestionnaire est
-une décision du processus hôte, jamais d'une bibliothèque importée. Seuls
-les points d'entrée (``agent_mbpp.py``, ``agent_swebench.py``) le font.
+Here, the signal becomes an exception, ShutdownRequested, so the ``finally``
+blocks and the ``with`` statements still clean up. The two agents and the
+``sandbox`` command install the handlers.
 """
 
 from __future__ import annotations
@@ -32,93 +15,80 @@ import signal
 from types import FrameType
 from typing import Optional, Tuple
 
-#: Signaux traités : celui de la moulinette, et celui du clavier.
+# The grader sends SIGTERM. Ctrl+C sends SIGINT.
 SHUTDOWN_SIGNALS: Tuple[signal.Signals, ...] = (
     signal.SIGTERM,
     signal.SIGINT,
 )
 
-#: Convention POSIX pour un processus terminé par un signal.
+# Unix rule: a program stopped by signal N exits with 128 + N.
 EXIT_CODE_BASE = 128
 
 
 def exit_code_for(signum: int) -> int:
-    """Donner le code de sortie conventionnel pour un signal.
+    """Return the exit code for a signal, as a shell does.
 
-    ``SIGTERM`` donne 143 (128 + 15) et ``SIGINT`` 130 (128 + 2),
-      comme le ferait un shell.
+    SIGTERM gives 143 (128 + 15) and SIGINT gives 130 (128 + 2).
 
     Args:
-        signum: Numéro du signal reçu.
+        signum: Number of the signal.
 
     Returns:
-        Le code de sortie à transmettre au processus appelant.
+        The exit code of the program.
     """
     return EXIT_CODE_BASE + signum
 
 
 class ShutdownRequested(SystemExit):
-    """Demande d'arrêt reçue par signal.
+    """Raised when a signal asks the program to stop.
 
-    Dérive de ``SystemExit``, donc de ``BaseException`` : un ``except
-    Exception`` ne l'attrape pas par accident, mais les blocs ``finally`` et
-    les ``__exit__`` des gestionnaires de contexte s'exécutent normalement.
-    C'est exactement ce que l'on veut — le nettoyage reste là où les
-    ressources sont possédées.
+    It inherits from SystemExit: ``except Exception`` does not catch it, and
+    the ``finally`` blocks still run.
     """
 
     def __init__(self, signum: int) -> None:
-        """Mémoriser le signal et fixer le code de sortie.
+        """Store the signal and set the exit code.
 
         Args:
-            signum: Numéro du signal reçu.
+            signum: Number of the signal.
         """
         super().__init__(exit_code_for(signum))
         self.signum = signum
 
     def __str__(self) -> str:
-        """Nommer le signal plutôt que son numéro."""
+        """Return the name of the signal."""
         return f"{signal.Signals(self.signum).name} received"
 
 
 def install_signal_handlers(
     signals: Tuple[signal.Signals, ...] = SHUTDOWN_SIGNALS,
 ) -> None:
-    """Convertir les signaux d'arrêt en ``SystemExit``.
+    """Turn the stop signals into a ShutdownRequested exception.
 
-    À appeler le plus tôt possible dans ``main()``, **avant** de créer le bac
-    à sable ou de démarrer le conteneur : sinon il existe une fenêtre pendant
-    laquelle des ressources existent sans que rien ne les libère.
+    Call it at the start of ``main()``, before creating the sandbox or the
+    container.
 
     Args:
-        signals: Signaux à intercepter.
+        signals: Signals to catch.
 
     Raises:
-        ValueError: L'appel n'a pas lieu dans le thread principal. ``signal``
-            ne le permet pas, et c'est une erreur de conception plutôt qu'un
-            cas à rattraper : seul le processus hôte installe des
-            gestionnaires.
+        ValueError: If it is not called from the main thread.
     """
     for signum in signals:
         signal.signal(signum, _raise_shutdown)
 
 
 def _raise_shutdown(signum: int, frame: Optional[FrameType]) -> None:
-    """Lever :class:`ShutdownRequested` depuis le gestionnaire de signal.
+    """Raise ShutdownRequested when a signal arrives.
 
-    Les signaux suivants sont d'abord ignorés, pour qu'un second signal
-    n'interrompe pas le nettoyage ; seul ``SIGKILL`` peut alors forcer
-    l'arrêt. Rien d'autre n'est fait ici : un gestionnaire s'exécute entre
-    deux instructions, à un endroit imprévisible, et y écrire un fichier
-    risquerait de tomber au milieu d'une écriture en cours ailleurs. Le
-    nettoyage appartient aux blocs ``finally``.
+    The next signals are ignored, so that they do not stop the cleanup.
 
     Args:
-        signum: Numéro du signal reçu.
-        frame: Pile d'exécution au moment du signal, inutilisée.
+        signum: Number of the signal.
+        frame: Not used, but Python always gives it.
 
     Raises:
-        ShutdownRequested: Toujours.
+        ShutdownRequested: Always.
     """
     for handled in SHUTDOWN_SIGNALS:
         signal.signal(handled, signal.SIG_IGN)

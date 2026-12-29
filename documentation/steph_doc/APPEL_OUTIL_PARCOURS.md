@@ -2,7 +2,7 @@
 
 > Récit pas-à-pas du trajet d'un appel de fonction, depuis la ligne écrite par
 > le LLM jusqu'à l'observation qui lui revient.
-> Schéma de référence : [`process_and_thread.svg`](process_and_thread.svg)
+> Schéma de référence : [`process_and_thread.svg`](../marco_doc/process_and_thread.svg)
 
 ## Le décor : 4 processus, 2 threads
 

@@ -125,7 +125,11 @@ class SolutionOutput(BaseModel):
     )
 
     def to_file(self, path: Union[str, Path]) -> None:
-        """Serialize solution output to a JSON file for the moulinette."""
+        """Write the solution to a JSON file.
+
+        Args:
+            path: File to write. Its directory is created if needed.
+        """
         filepath = Path(path)
         filepath.parent.mkdir(parents=True, exist_ok=True)
         filepath.write_text(self.model_dump_json(indent=2), encoding="utf-8")
@@ -134,9 +138,8 @@ class SolutionOutput(BaseModel):
 class SandboxConfig(BaseModel):
     """Configuration for the secure code execution sandbox.
 
-    Uses an allowlist approach: only authorized_imports are permitted.
-    The default values are the ones given by the subject (V.2), and
-    sandbox_template.json holds the same ones.
+    Only the modules of authorized_imports can be imported. The default values
+    come from the subject (V.2) and are the same in sandbox_template.json.
     """
 
     authorized_imports: List[str] = Field(
@@ -169,11 +172,16 @@ class SandboxConfig(BaseModel):
     )
 
     def is_import_authorized(self, module_name: str) -> bool:
-        """Check whether a module import is permitted by the allowlist.
+        """Tell whether a module can be imported.
 
-        Supports exact module matches (e.g., 'math') and wildcard
-        submodule patterns (e.g., 'collections.*' authorizes both
-        'collections' and 'collections.abc').
+        "math" allows only this module. "collections.*" allows "collections"
+        and all its submodules.
+
+        Args:
+            module_name: Full name of the module.
+
+        Returns:
+            True if the import is allowed.
         """
         for pattern in self.authorized_imports:
             if pattern == module_name:
@@ -187,10 +195,15 @@ class SandboxConfig(BaseModel):
         return False
 
     def is_path_authorized(self, path: Union[str, Path]) -> bool:
-        """Check whether a path is inside one of the allowed directories.
+        """Tell whether a path is inside an allowed directory.
 
-        realpath() follows the symbolic links and resolves "..", so what
-        is compared is the file that would really be opened.
+        The links and the ".." are resolved first, so the real file is checked.
+
+        Args:
+            path: Path to check.
+
+        Returns:
+            True if the path is allowed.
         """
         real_path = Path(os.path.realpath(path))
         return any(
