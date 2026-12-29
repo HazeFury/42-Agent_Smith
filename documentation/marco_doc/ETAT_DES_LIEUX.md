@@ -31,7 +31,7 @@
 ## 2. Ce qui est accompli
 
 ### 2.1 Socle du projet
-- `uv`, Python 3.10, Makefile complet (`install`, `run ID=…`, `run-agent`, `debug`, `test`, `lint`, `lint-strict`, `fclean`).
+- `uv`, Python 3.10, Makefile complet (`install`, `run ID=…`, `debug`, `test`, `lint`, `lint-strict`, `fclean`).
 - CI GitHub : tests et lint strict sur chaque PR vers `main`.
 - Logger centralisé vers **stderr** (`src/core/logger.py`), guide d'usage dans `usage/LOGGER_USAGE.md`.
 - Hiérarchie d'exceptions `AgentSmithException` (`src/core/exceptions.py`). `FinalAnswerSignal` hérite de `BaseException`.
