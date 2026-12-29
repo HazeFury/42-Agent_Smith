@@ -712,6 +712,33 @@ class TestEscapes:
         result = run(f"import operator\n{gadget}\nprint('{BREACH}')")
         assert_blocked(result, "PermissionError")
 
+    @pytest.mark.parametrize(
+        "statement, error",
+        [
+            (
+                "import string\nformatter = string.Formatter()",
+                "AttributeError",
+            ),
+            ("from string import Formatter as formatter", "ImportError"),
+        ],
+    )
+    def test_string_formatter_is_hidden(
+        self, statement: str, error: str
+    ) -> None:
+        """Its get_field() returns the real object, not only its text."""
+        result = run(f"{statement}\nprint('{BREACH}')")
+        assert_blocked(result, error)
+
+    def test_usual_formatting_still_works(self) -> None:
+        """Only string.Formatter is hidden, not the rest of the module."""
+        result = run(
+            "import string\n"
+            "print('{:>4}'.format(7), '{a}'.format_map({'a': 1}))\n"
+            "print(string.Template('$a').substitute(a=string.digits))"
+        )
+        assert result.success is True, result.error
+        assert result.stdout.split() == ["7", "1", "0123456789"]
+
     def test_format_leak_holds_no_secret(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

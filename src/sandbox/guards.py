@@ -74,6 +74,13 @@ CHANGE_EVENTS = {
     "os.link": 2,
     "os.symlink": 2,
 }
+
+# Public names removed from an authorized module, because they read
+# attributes by name from C code, which check_names cannot see.
+# Formatter().get_field("0.__globals__", ...) returns the real object,
+# while str.format() only gives its text.
+HIDDEN_ATTRIBUTES = {"string": {"Formatter"}}
+
 # From <linux/prctl.h>: "send me this signal when my parent dies".
 PR_SET_PDEATHSIG = 1
 
@@ -110,8 +117,9 @@ def filter_module(
 
     Many modules hold others in their attributes: typing.sys and
     random._os would give access to sys and os without any import. The
-    copy has no private name and no module that is not authorized. Its
-    functions are the original ones, so they work as usual.
+    copy has no private name, no name of HIDDEN_ATTRIBUTES and no module
+    that is not authorized. Its functions are the original ones, so they
+    work as usual.
 
     Args:
         module: The real module.
@@ -124,7 +132,7 @@ def filter_module(
     copy = copies[name] = ModuleType(name, module.__doc__)
     authorized = config.is_import_authorized(name) or name in INTERNAL_IMPORTS
     for key, value in vars(module).items():
-        if key.startswith("_"):
+        if key.startswith("_") or key in HIDDEN_ATTRIBUTES.get(name, ()):
             continue
         if isinstance(value, ModuleType):
             # A real submodule (collections.abc) is copied in turn, and
