@@ -1,20 +1,17 @@
-"""Single entry point turning a subprocess run into a `CommandResult`.
+"""Run an external command and return its result as a `CommandResult`.
 
-Every external command of the SWE-bench tools (docker, bash, git) goes
-through `run_subprocess` here, so that the three things a caller reads
-back are produced in exactly one place:
+All the SWE-bench tools run their commands (docker, bash, git) with
+`run_subprocess`, in the container or on the host. The result always has
+the same form:
 
-- `stdout` / `stderr`, always decoded as UTF-8 with invalid bytes
-  replaced, and kept even when the command failed or was killed;
-- `exit_code`, with `TIMEOUT_EXIT_CODE` (124, the status GNU coreutils'
-  `timeout` uses) when this process killed the command itself;
-- `timed_out`, the one flag that distinguishes "took too long" from
-  "ran and returned non-zero".
+- `stdout` and `stderr`: the output as text, kept even if the command
+  failed or was killed;
+- `exit_code`: the exit code of the command, or 124 if it was killed
+  because it took too long;
+- `timed_out`: True if the command took too long.
 
-Shared by `run_docker_command` (container mode) and `LocalRunner` (host
-mode): because both build their result here, a timeout, a partial
-output and an exit code mean the same thing whichever mode is used, and
-neither mode raises on a command that simply fails.
+One exception: the `docker run` that keeps a container alive is started
+by `open_docker_client`, because it must stay open during the whole task.
 """
 
 import subprocess
@@ -37,23 +34,23 @@ def run_subprocess(
     cwd: str | None = None,
     stdin: bytes = b"",
 ) -> CommandResult:
-    """Run a program, capture its output, never raise on failure.
+    """Run a program and capture its output.
+
+    A program that fails does not raise: its exit code is in the result.
 
     Args:
-        argv: Program and its arguments, as a list: no shell is
-            involved, so a filename with a space or a `;` is safe.
-        timeout: Seconds before this process kills the command.
+        argv: The program and its arguments, as a list. No shell reads
+            them, so a space or a `;` in a file name is safe.
+        timeout: Seconds before the command is killed.
         cwd: Directory to run it from. None means the current one.
         stdin: What the command reads on its standard input. Empty by
-            default, so that a command waiting for input ends at once.
+            default.
 
     Returns:
-        The command's output, its exit status, and whether it was
-        killed for exceeding its time.
+        The output, the exit code, and whether the command timed out.
 
     Raises:
-        FileNotFoundError: If argv[0] does not exist. Left to the
-            caller, which alone knows what was missing.
+        FileNotFoundError: If the program does not exist.
     """
     try:
         completed = subprocess.run(

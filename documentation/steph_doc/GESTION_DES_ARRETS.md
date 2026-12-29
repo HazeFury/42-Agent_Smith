@@ -68,12 +68,71 @@ conteneur Docker continue alors de tourner seul.
 - Si le signal arrive pendant la résolution, la solution n'est pas écrite.
   Pour l'éviter, l'agent vise une fin avant la limite : 10 s de marge pour
   MBPP, 60 s pour SWE-bench.
-- `SIGKILL` arrive 10 s après `SIGTERM`. Si le nettoyage n'est pas fini, le
-  conteneur peut rester.
+- `SIGKILL` arrive 10 s après `SIGTERM`, même si le nettoyage n'est pas fini.
+  C'est alors le cas 3 qui prend le relais.
 
 ---
 
-## 4. Problème annexe : la réponse en retard
+## 4. Cas 3 : l'agent est tué par `kill -9`
+
+**Problème.** `kill -9` envoie `SIGKILL` : l'agent meurt sur le coup, sans
+pouvoir exécuter une ligne de plus. Il ne peut donc pas supprimer son
+conteneur.
+
+Le conteneur ne s'arrêtait pas non plus tout seul. Un conteneur vit tant que
+sa commande principale tourne, et la nôtre était `tail -f /dev/null`, qui
+attend pour toujours. Il restait donc allumé, sans propriétaire : c'est un
+**conteneur orphelin**.
+
+**Idée.** Puisque l'agent mort ne peut plus rien faire, le conteneur doit
+s'arrêter de lui-même quand l'agent disparaît. C'est comme un appel
+téléphonique : si la ligne coupe, le conteneur comprend qu'il n'y a plus
+personne, et il s'éteint.
+
+**Solution** (`src/tools/docker_manager.py`). Le conteneur est lancé ainsi :
+
+```bash
+docker run --rm --interactive --name <nom> <image> cat
+```
+
+| Élément | Rôle |
+|---|---|
+| `--interactive` | Ouvre la ligne : l'entrée du conteneur est reliée à l'agent |
+| `cat` | Attend tant que la ligne est ouverte, s'arrête dès qu'elle coupe |
+| `--rm` | Supprime le conteneur dès qu'il s'arrête |
+
+Ce qui se passe après un `kill -9` :
+
+1. L'agent meurt.
+2. Linux ferme tout ce que l'agent avait ouvert, dont la ligne.
+3. `cat` n'a plus rien à lire : il se termine, donc le conteneur s'arrête.
+4. Docker supprime le conteneur, grâce à `--rm`.
+
+Aucune de ces étapes n'a besoin de l'agent. C'est pour cela que la solution
+résiste à `kill -9`.
+
+**Pourquoi pas `--detach` ?** Cette option lance le conteneur et coupe le lien
+avec lui. Il n'y aurait plus de ligne, donc plus rien pour le prévenir.
+
+**Et le cas 2 ?** Il ne change pas : quand l'agent peut encore agir, `stop()`
+supprime le conteneur avec `docker rm --force`.
+
+**Vérifié** avec `agent_swebench.py` et une image SWE-bench : après un
+`kill -9`, le conteneur a disparu en 0,15 s. Pour le refaire, lancer l'agent
+sur une tâche, puis dans un autre terminal :
+
+```bash
+docker ps                          # le conteneur agent_smith_... tourne
+pkill -9 -f -- "-m agent_swebench"
+docker ps -a                       # il n'y est plus
+```
+
+**Limite.** Le conteneur dépend du processus `docker run`. Si on tue ce
+processus pendant une tâche, le conteneur s'arrête aussi et la tâche échoue.
+
+---
+
+## 5. Problème annexe : la réponse en retard
 
 Si une exécution était interrompue, la réponse du worker arrivait trop tard et
 était prise pour celle de l'exécution suivante. Désormais, un worker qui doit
@@ -81,7 +140,7 @@ encore une réponse est redémarré. Ses variables sont perdues.
 
 ---
 
-## 5. Résumé
+## 6. Résumé
 
 | Situation | Agents | REPL (`uv run sandbox`) |
 |---|---|---|
@@ -89,10 +148,12 @@ encore une réponse est redémarré. Ses variables sont perdues.
 | `KeyboardInterrupt` levée par le code | Boucle arrêtée, solution écrite | Message affiché, la session continue |
 | Ctrl+C | Nettoyage, code 130 | Pendant la saisie : ligne annulée. Pendant une exécution : arrêt, code 130 |
 | `SIGTERM` | Nettoyage, code 143 | Nettoyage, code 143 |
+| `SIGKILL` (`kill -9`) | Mort immédiate, le conteneur s'arrête tout seul | Mort immédiate |
 
 Les codes 130 et 143 valent 128 + le numéro du signal (`SIGINT` = 2,
 `SIGTERM` = 15).
 
-**Tests :** `tests/test_shutdown.py`, `tests/test_loop.py`,
+**Tests :** `tests/test_shutdown.py`, `tests/test_docker_manager.py`,
+`tests/test_loop.py`,
 `tests/test_sandbox_security.py`, `tests/test_sandbox_core.py`,
 `tests/test_sandbox_cli.py`, `tests/test_mbpp_tools.py`.

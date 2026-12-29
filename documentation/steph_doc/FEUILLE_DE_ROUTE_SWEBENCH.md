@@ -93,7 +93,8 @@ les faits sur lesquels tout le reste repose.
 **1. Image, conteneur, `/testbed`.** L'image est un modèle figé ; le
 conteneur en est une copie vivante. Le dépôt est toujours dans
 `/testbed`. Un conteneur sans processus au premier plan s'arrête
-immédiatement, d'où `tail -f /dev/null`.
+immédiatement : il faut lui donner une commande qui attend. C'est `cat`
+(voir l'étape 1.5).
 
 **2. Conda est obligatoire.** Sans activation, `python` vaut **3.11.5**
 (l'environnement de base) ; avec `conda activate testbed`, **3.9.20**
@@ -517,8 +518,8 @@ Le `124` est la convention POSIX pour « tué par dépassement de temps ».
 **Pourquoi `os.getpid()` dans le nom.** Deux noms identiques déclenchent
 `Conflict. The container name "/x" is already in use.` Trois cas :
 deux terminaux ouverts en développement, un benchmark lancé en parallèle
-par le shell (`&`), et surtout un conteneur fantôme laissé par un
-`SIGKILL` précédent, qui ferait échouer le run **suivant**.
+par le shell (`&`), et un conteneur resté d'un run précédent, qui ferait
+échouer le run **suivant**.
 
 ```python
 self.container_name = f"agent_smith_{instance_id}_{os.getpid()}"
@@ -554,17 +555,96 @@ exception, sur `return`, et sur le `SystemExit` que lève
 `src/core/shutdown.py` quand la moulinette envoie `SIGTERM`.
 
 **Détails importants :**
-- `docker run --detach --name <nom> <image> tail -f /dev/null` — sans un
-  processus au premier plan, le conteneur s'arrête aussitôt.
+- `docker run --rm --interactive --name <nom> <image> cat` : `cat` garde
+  le conteneur en vie tant que l'agent est vivant (voir ci-dessous).
+- Sans `--detach`, Docker ne dit pas quand le conteneur est prêt : c'est
+  le rôle de `wait_until_ready()` (voir ci-dessous).
 - `stop()` **ne lève jamais**. Elle journalise. Une erreur de nettoyage
   ne doit pas masquer l'erreur d'origine qui a provoqué la sortie.
 - `__exit__` renvoie `None`, donc l'exception poursuit sa route : on
   nettoie, on n'avale pas l'erreur.
 
-**Limite connue :** si la moulinette passe au `SIGKILL` (10 s après le
-`SIGTERM`), rien ne peut l'intercepter, par conception du noyau. C'est
-pourquoi `shutdown.py` attrape le `SIGTERM` tôt : c'est la seule
-fenêtre.
+**Le cas `kill -9` (`SIGKILL`).**
+
+*Problème.* Rien ne peut intercepter `SIGKILL` : l'agent meurt sur le
+coup et `__exit__` ne s'exécute pas. Avant, le conteneur tournait sur
+`tail -f /dev/null`, qui ne se termine jamais. Il restait donc allumé
+après la mort de l'agent.
+
+*Solution.* Le conteneur s'arrête de lui-même. `cat` lit une entrée que
+l'agent garde ouverte. Quand l'agent meurt, même par `kill -9`, Linux
+ferme cette entrée :
+
+```
+agent tué ──▶ entrée fermée ──▶ cat se termine ──▶ conteneur arrêté
+                                               ──▶ supprimé (--rm)
+```
+
+`stop()` reste le nettoyage normal ; `cat` et `--rm` sont le filet de
+sécurité. Explication complète : `GESTION_DES_ARRETS.md`, section 4.
+
+**Les trois fonctions qui tiennent la ligne.** Le lien entre l'agent et
+le conteneur ressemble à un appel téléphonique :
+
+| Fonction | Rôle | Appelée par |
+|---|---|---|
+| `open_docker_client()` | passer l'appel | `start()` |
+| `wait_until_ready()` | « allô, tu es là ? » | `start()` |
+| `_close_client()` | raccrocher | `stop()` |
+
+**`open_docker_client()` : passer l'appel.**
+
+*Problème.* `run_docker_command()` attend la fin de la commande. Or
+`docker run … cat` dure aussi longtemps que le conteneur : l'agent
+resterait bloqué.
+
+*Solution.* `subprocess.Popen` lance la commande et rend la main tout de
+suite. `start()` range le processus dans `self._client`, ce qui garde la
+ligne ouverte pendant toute la tâche.
+
+| Paramètre | Rôle |
+|---|---|
+| `stdin=PIPE` | la ligne vers le conteneur ; si elle se ferme, `cat` s'arrête |
+| `stdout=PIPE` | la ligne de retour, pour recevoir `ready` |
+| `stderr=PIPE` | le message d'erreur, si `docker run` échoue |
+| `bufsize=0` | envoie les messages tout de suite |
+| `start_new_session=True` | met `docker run` dans un autre groupe de processus : Ctrl+C et les signaux de la moulinette ne le touchent pas |
+
+**`wait_until_ready()` : « allô, tu es là ? »**
+
+*Problème.* `Popen` n'attend pas : le conteneur n'est peut-être pas
+encore démarré, et une commande lancée trop tôt échouerait.
+
+*Solution.* `cat` répète tout ce qu'il reçoit. L'agent envoie `ready` et
+attend de le voir revenir :
+
+| Ce qui se passe | Signification | Résultat |
+|---|---|---|
+| `ready` revient | le conteneur est prêt | succès |
+| rien au bout de 120 s | le conteneur ne répond pas | erreur « no answer » |
+| la ligne se ferme sans réponse | `docker run` a échoué | erreur, avec le message de Docker |
+
+L'attente passe par `select.select()`, qui accepte un délai. Un `read()`
+seul attendrait sans limite.
+
+**`_close_client()` : raccrocher.**
+
+`stop()` l'appelle juste après `docker rm`. Elle ferme la ligne, puis
+laisse 1 s à `docker run` pour se terminer. Au-delà, elle écrit un
+avertissement et continue : `docker run` finira tout seul.
+
+*Pourquoi raccrocher, si `docker rm` a déjà supprimé le conteneur ?* Pour
+un arrêt **pendant le démarrage** : `docker rm` peut passer avant que le
+conteneur existe.
+
+```
+SIGTERM ──▶ docker rm : rien à supprimer ──▶ la ligne est fermée
+        ──▶ docker run crée quand même le conteneur
+        ──▶ cat s'arrête aussitôt ──▶ conteneur supprimé (--rm)
+```
+
+C'est pour cela qu'on ne tue jamais `docker run` : il doit pouvoir finir
+ce travail.
 
 ### ✅ 1.6 et 1.7 — `exec_shell()` et son délai
 
@@ -2377,7 +2457,7 @@ Avant de considérer SWE-bench terminé :
 - [x] Les 9 outils sont implémentés avec les formats de sortie imposés
 - [x] Le serveur MCP passe le test d'isolation avec `TESTBED_PATH` seul
 - [x] Aucun conteneur orphelin après : fin normale, exception, `SIGTERM`
-- [ ] Aucun conteneur orphelin après `kill -9` (il en reste un aujourd'hui)
+- [x] Aucun conteneur orphelin après `kill -9`
 - [x] `SolutionOutput` contient `system_prompt`, et chaque étape contient
       `llm_output`, `sandbox_input`, `sandbox_output`, `retries`,
       `input_tokens`, `output_tokens`

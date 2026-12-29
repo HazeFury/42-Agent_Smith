@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import os
+import select
 import shlex
+import subprocess
 from types import TracebackType
 from pathlib import Path
 
@@ -52,9 +54,15 @@ SIGKILL_GRACE_SECONDS = 5
 DOCKER_CLIENT_GRACE_SECONDS = 15.0
 
 
-#: Time given to `docker rm` on cleanup. After SIGTERM the agent has 10 s
-#: before SIGKILL: a removal still running then would leave the container.
+#: Time given to `docker rm` on cleanup: after SIGTERM, the agent has 10 s
+#: before SIGKILL.
 CLEANUP_TIMEOUT_SECONDS = 8.0
+#: Time given to the `docker run` client to exit once its input is closed.
+#: Only a courtesy: past it, the client still ends without this process.
+CLIENT_EXIT_TIMEOUT_SECONDS = 1.0
+#: Line sent to the `cat` of the container, which sends it back: reading it
+#: proves that the container runs.
+READY_LINE = b"ready\n"
 
 
 def run_docker_command(
@@ -67,18 +75,15 @@ def run_docker_command(
     Args:
         args: Arguments placed after the `docker` executable,
             e.g. ["image", "inspect", "python:3.11-slim"].
-        timeout: Seconds to wait before killing the command. Expiry is
-            reported in the result rather than raised, so that the
-            caller decides whether to retry, give up or carry on.
+        timeout: Seconds before the command is killed. This is reported
+            in the result, not raised.
         stdin: What the command reads on its standard input.
 
     Returns:
-        The command's standard output and error, its exit status, and
-        whether it was killed for exceeding its time.
+        The output, the exit code, and whether the command timed out.
 
     Raises:
-        DockerError: If the `docker` executable cannot be found. No
-            caller can recover from that, so it stops the run.
+        DockerError: If the `docker` executable cannot be found.
     """
     try:
         return run_subprocess(
@@ -94,19 +99,77 @@ def run_docker_command(
         ) from err
 
 
+def open_docker_client(args: list[str]) -> subprocess.Popen[bytes]:
+    """Start a `docker` command and leave it running in the background.
+
+    Args:
+        args: Arguments placed after the `docker` executable.
+
+    Returns:
+        The running command. Closing its ``stdin`` closes the input of
+        the container.
+    """
+    return subprocess.Popen(
+        ["docker", *args],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        bufsize=0,
+        # Its own session: the grader signals the whole process group of
+        # the agent, and a client killed while it creates the container
+        # could leave one behind.
+        start_new_session=True,
+    )
+
+
+def wait_until_ready(
+        client: subprocess.Popen[bytes], timeout: float
+        ) -> CommandResult:
+    """Send a line to the container and wait for `cat` to send it back.
+
+    Args:
+        client: The running `docker run` command.
+        timeout: Seconds to wait for the answer.
+
+    Returns:
+        A success if the container answered, else the error.
+    """
+    assert client.stdin is not None and client.stdout is not None
+    try:
+        client.stdin.write(READY_LINE)
+    except BrokenPipeError:
+        pass  # The client is already gone: its error is read below.
+    readable, _, _ = select.select([client.stdout], [], [], timeout)
+    if not readable:
+        return CommandResult(
+            stderr=f"no answer after {timeout}s",
+            exit_code=TIMEOUT_EXIT_CODE,
+            timed_out=True,
+        )
+    if client.stdout.read(len(READY_LINE)):
+        return CommandResult()
+    # End of the output without an answer: `docker run` failed.
+    _, stderr = client.communicate()
+    return CommandResult(
+        stderr=stderr.decode("utf-8", errors="replace"),
+        exit_code=client.returncode or 1,
+    )
+
+
 class DockerManager:
     """Own one SWE-bench container, from its creation to its removal.
 
-    A container belongs to the Docker daemon, not to this process: it
-    outlives an agent that dies without cleaning up, and keeps eating
-    disk and memory. Removing it is the responsibility this class
-    exists to carry.
+    A container does not stop when the agent dies. It is removed in two
+    ways:
+
+    - normal end, error, SIGTERM, Ctrl+C: stop() removes it;
+    - SIGKILL (``kill -9``): no code can run. Linux closes the input of
+      the container, its `cat` ends, and ``--rm`` removes it.
 
     Attributes:
-        image: Docker image the container is instantiated from.
-        container_name: Name of the container, built from the task
-            identifier and this process id so that two runs never
-            collide on it.
+        image: Docker image of the container.
+        container_name: Unique name, made of the task identifier and the
+            process id.
     """
 
     def __init__(self, image: str, instance_id: str = "task") -> None:
@@ -114,8 +177,7 @@ class DockerManager:
 
         Args:
             image: Full image name, as given by ``task.json``.
-            instance_id: SWE-bench identifier, used to name the
-                container readably.
+            instance_id: SWE-bench identifier, used in the container name.
         """
         self.image = image
         self.container_name = f"agent_smith_{instance_id}_{os.getpid()}"
@@ -123,18 +185,16 @@ class DockerManager:
         # False for a manager that only uses a container it did not create:
         # stop() must then leave that container alone.
         self._owns_container = True
+        # The `docker run` client. Its stdin keeps the container alive.
+        self._client: subprocess.Popen[bytes] | None = None
 
     @classmethod
     def use_existing_container(cls, container_name: str) -> DockerManager:
-        """Use a container that another process started, without owning it.
+        """Use a container that another process started.
 
-        The MCP server is a separate process: it did not create the
-        container, but its tools must run commands in it. The returned
-        manager can exec_shell(), and its stop() does nothing, so that only the
-        process that started the container removes it.
-
-        No check is made that the container exists: a missing or stopped
-        container shows up as the error of the first exec_shell().
+        Made for the MCP server: its tools run commands in the container
+        of the agent. Here stop() does nothing: only the agent removes
+        the container. If it does not exist, the first command fails.
 
         Args:
             container_name: Name of a running container.
@@ -180,11 +240,10 @@ class DockerManager:
             )
 
     def start(self) -> None:
-        """Start the container and leave it idling, ready for commands.
+        """Start the container and wait until it is ready.
 
-        ``tail -f /dev/null`` never exits and does nothing: it is what
-        keeps the container alive between commands, since a container
-        lives exactly as long as its main process.
+        Its main process is ``cat``, which waits as long as its input is
+        open: the container lives as long as the agent.
 
         Raises:
             DockerError: If the container cannot be started.
@@ -198,15 +257,18 @@ class DockerManager:
         # ``docker run``, only this method can clean up.
         self._started = True
         try:
-            result = run_docker_command(
+            self._client = open_docker_client(
                 [
                     "run",
-                    "--detach",
+                    "--rm",
+                    "--interactive",
                     "--name", self.container_name,
                     self.image,
-                    "tail", "-f", "/dev/null",
-                ],
-                timeout=DEFAULT_HOST_TIMEOUT_SECONDS,
+                    "cat",
+                ]
+            )
+            result = wait_until_ready(
+                self._client, timeout=DEFAULT_HOST_TIMEOUT_SECONDS
             )
         except BaseException:
             self.stop()
@@ -221,11 +283,10 @@ class DockerManager:
         logger.info(f"Container started: {self.container_name}")
 
     def stop(self) -> None:
-        """Remove the container, killing it if needed. Never raises.
+        """Remove the container, even if a command is still running.
 
-        Cleanup runs on the error path, where raising would replace the
-        error that brought us here by one about the cleanup itself. A
-        failure is logged, with the command to run by hand.
+        A failed removal is logged, not raised: it must not hide the
+        error that stopped the agent.
         """
         if not self._started or not self._owns_container:
             return
@@ -244,7 +305,27 @@ class DockerManager:
                 f"{result.stderr.strip()}. Remove it by hand with "
                 f"'docker rm -f {self.container_name}'."
             )
+        self._close_client()
         self._started = False
+
+    def _close_client(self) -> None:
+        """Close the input of the container and let `docker run` end.
+
+        `docker run` is never killed: if start() was interrupted, it may
+        still create the container, which then ends at once.
+        """
+        if self._client is None:
+            return
+        assert self._client.stdin is not None
+        self._client.stdin.close()
+        try:
+            self._client.wait(timeout=CLIENT_EXIT_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            logger.warning(
+                f"The docker client of {self.container_name} is still "
+                f"closing; it will end on its own."
+            )
+        self._client = None
 
     def __enter__(self) -> DockerManager:
         """Start the container on entering the block."""
@@ -269,32 +350,20 @@ class DockerManager:
     ) -> CommandResult:
         """Run a shell command inside the container.
 
-        Use this for commands that need a shell (``&&``, pipes) or the
-        conda environment. A command that needs neither should go through
-        exec_argv() instead.
-
-        A command that fails is not an error here: a grep with no match
-        and a failing test both exit non-zero, and both are information
-        the caller needs. Only an unusable container raises.
-
-        The time limit is enforced inside the container, by its own
-        `timeout` utility: killing the docker client on the host would
-        leave the real process running, holding CPU and files for the
-        rest of the task.
+        For commands that need a shell (``&&``, pipes) or conda. For the
+        others, use exec_argv(). A command that fails does not raise: its
+        exit code is in the result.
 
         Args:
             command: Shell command, run by ``bash`` in the container.
-            workdir: Directory to run it from; the repository root by
-                default.
-            inner_timeout: Seconds before the command is killed
-                INSIDE the container, by its own `timeout` utility. None
-                lets it run until the host backstop.
-            use_conda: Activate the ``testbed`` environment first. Turn
-                it off only for commands that must not see it.
+            workdir: Directory to run it from.
+            inner_timeout: Seconds before the command is killed inside
+                the container. Killing it from the host would leave it
+                running. None: only the host limit applies.
+            use_conda: Activate the ``testbed`` environment first.
 
         Returns:
-            The command's standard output and error, its exit status,
-            and whether it was killed for exceeding its time.
+            The output, the exit code, and whether the command timed out.
 
         Raises:
             DockerError: If the container was never started.
@@ -356,28 +425,19 @@ class DockerManager:
             ) -> CommandResult:
         """Run a program inside the container, without any shell.
 
-        The arguments are given as a list and reach the program as they
-        are. A pattern or a path that comes from the LLM, such as
-        ``a; rm -rf /``, stays plain text: nothing reads it as a command.
-        This also means no ``&&``, no pipe and no conda: use exec_shell()
-        for those.
-
-        A command that fails is not an error here: a grep with no match
-        exits non-zero, and the caller needs to know it. Only an unusable
-        container raises.
+        Safe for text that comes from the LLM: ``a; rm -rf /`` stays plain
+        text. No ``&&``, pipe or conda: use exec_shell() for those. A
+        command that fails does not raise: its exit code is in the result.
 
         Args:
-            argv: The program, then its arguments, already split,
+            argv: The program, then its arguments,
                 e.g. ["grep", "-rn", "pattern", "/testbed"].
-            workdir: Directory to run it from; the repository root by
-                default.
-            inner_timeout: Seconds before the command is killed
-                INSIDE the container, by its own `timeout` utility. None
-                lets it run until the host backstop (see exec_shell()).
+            workdir: Directory to run it from.
+            inner_timeout: Seconds before the command is killed inside
+                the container. None: only the host limit applies.
 
         Returns:
-            The command's standard output and error, its exit status,
-            and whether it was killed for exceeding its time.
+            The output, the exit code, and whether the command timed out.
 
         Raises:
             DockerError: If the container was never started.
@@ -416,20 +476,16 @@ class DockerManager:
     def copy_in(self, host_path: Path, container_path: str) -> None:
         """Copy a file from this machine into the container.
 
-        The content goes through the standard input of a `cat` run in the
-        container, and not through `docker cp`: that one also copies the
-        owner of the file, and a rootless Docker refuses a host user id it
-        cannot map ("failed to Lchown ... invalid argument"). A file that
-        already exists keeps its owner and its permissions.
+        `docker cp` is not used: it also copies the owner of the file,
+        which fails on a rootless Docker.
 
         Args:
             host_path: File on this machine to copy.
-            container_path: Where to put it inside the container,
-                e.g. "/tmp/eval.sh".
+            container_path: Where to put it, e.g. "/tmp/eval.sh".
 
         Raises:
             DockerError: If the container was never started, or if the
-                copy fails (for example, the host file does not exist).
+                copy fails.
         """
         self._required_started()
         try:
