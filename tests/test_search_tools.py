@@ -56,15 +56,20 @@ def test_search_code_follows_the_format_the_subject_asks(
 ) -> None:
     """V.5.2: "<path>:<line_number> <line_content>", path first."""
     output = search_code(runner, runner.testbed_path, "validate_email", "*.py")
-    assert "/testbed/src/mail.py:1 def validate_email(m):" in _lines(output)
+    assert (
+        f"{runner.testbed_path}/src/mail.py:1 def validate_email(m):"
+        in _lines(output)
+    )
 
 
-def test_search_code_returns_the_paths_the_model_knows(
+def test_search_code_returns_paths_that_exist(
     runner: LocalRunner,
 ) -> None:
+    """Absolute and real: the grader may open what it is given."""
     output = search_code(runner, runner.testbed_path, "validate_email", "*.py")
-    assert runner.testbed_path not in output
-    assert all(line.startswith("/testbed/") for line in _lines(output))
+    paths = [Path(line.split(":")[0]) for line in _lines(output)]
+    assert paths
+    assert all(path.is_absolute() and path.is_file() for path in paths)
 
 
 def test_search_code_searches_the_whole_repository(
@@ -73,14 +78,17 @@ def test_search_code_searches_the_whole_repository(
     """file_pattern says which files, not one file: several can match."""
     output = search_code(runner, runner.testbed_path, "validate_email", "*.py")
     paths = {line.split(":")[0] for line in _lines(output)}
-    assert paths == {"/testbed/src/mail.py", "/testbed/src/user.py"}
+    assert paths == {
+        f"{runner.testbed_path}/src/mail.py",
+        f"{runner.testbed_path}/src/user.py",
+    }
 
 
 def test_search_code_reports_every_line_of_a_file(
     runner: LocalRunner,
 ) -> None:
     output = search_code(runner, runner.testbed_path, "validate_email", "*.py")
-    mail = [li for li in _lines(output) if li.startswith("/testbed/src/mail")]
+    mail = [li for li in _lines(output) if "/src/mail.py:" in li]
     assert len(mail) == 2
 
 
@@ -94,7 +102,7 @@ def test_search_code_without_a_file_pattern_looks_everywhere(
 ) -> None:
     output = search_code(runner, runner.testbed_path, "validate_email")
     assert (
-        "/testbed/README.md:1 validate_email is documented"
+        f"{runner.testbed_path}/README.md:1 validate_email is documented"
         in _lines(output)
     )
 
@@ -112,7 +120,8 @@ def test_search_code_takes_the_pattern_as_a_regular_expression(
 ) -> None:
     """Unlike file_pattern, which is a file name pattern."""
     output = search_code(runner, runner.testbed_path, "^def ", "*.py")
-    assert _lines(output) == ["/testbed/src/mail.py:1 def validate_email(m):"]
+    assert _lines(output) == [
+        f"{runner.testbed_path}/src/mail.py:1 def validate_email(m):"]
 
 
 def test_search_code_keeps_the_colons_of_the_content(
@@ -121,14 +130,14 @@ def test_search_code_keeps_the_colons_of_the_content(
     """maxsplit=2: only the first two colons separate the fields."""
     (repo / "src" / "d.py").write_text('d = {"a": 1, "b": 2}\n')
     output = search_code(runner, runner.testbed_path, "a.: 1", "*.py")
-    assert output == '/testbed/src/d.py:1 d = {"a": 1, "b": 2}'
+    assert output == f'{repo}/src/d.py:1 d = {{"a": 1, "b": 2}}'
 
 
 def test_search_code_keeps_the_indentation_of_the_line(
     runner: LocalRunner,
 ) -> None:
     output = search_code(runner, runner.testbed_path, "return True", "*.py")
-    assert output == "/testbed/src/mail.py:2     return True"
+    assert output == f"{runner.testbed_path}/src/mail.py:2     return True"
 
 
 # A path as file_pattern. grep --include only compares file names, so a
@@ -145,8 +154,8 @@ def test_search_code_accepts_the_path_of_a_file(
     output = search_code(
         runner, runner.testbed_path, "validate_email", path)
     assert _lines(output) == [
-        "/testbed/src/mail.py:1 def validate_email(m):",
-        '/testbed/src/mail.py:4 x = validate_email("a")',
+        f"{runner.testbed_path}/src/mail.py:1 def validate_email(m):",
+        f'{runner.testbed_path}/src/mail.py:4 x = validate_email("a")',
     ]
 
 
@@ -157,8 +166,8 @@ def test_search_code_accepts_the_path_of_a_directory(
 ) -> None:
     output = search_code(
         runner, runner.testbed_path, "validate_email", path)
-    assert "/testbed/src/mail.py:1" in output
-    assert "/testbed/src/user.py:1" in output
+    assert f"{runner.testbed_path}/src/mail.py:1" in output
+    assert f"{runner.testbed_path}/src/user.py:1" in output
     assert "README.md" not in output
 
 
@@ -168,7 +177,7 @@ def test_search_code_keeps_the_file_name_pattern_after_a_directory(
     output = search_code(
         runner, runner.testbed_path, "validate_email", "src/u*.py")
     assert _lines(output) == [
-        "/testbed/src/user.py:1 from mail import validate_email"]
+        f"{runner.testbed_path}/src/user.py:1 from mail import validate_email"]
 
 
 def test_search_code_accepts_a_pattern_that_starts_with_two_stars(
@@ -177,7 +186,7 @@ def test_search_code_accepts_a_pattern_that_starts_with_two_stars(
     output = search_code(
         runner, runner.testbed_path, "validate_email", "**/*.md")
     assert _lines(output) == [
-        "/testbed/README.md:1 validate_email is documented"]
+        f"{runner.testbed_path}/README.md:1 validate_email is documented"]
 
 
 def test_search_code_says_when_the_path_does_not_exist(
@@ -218,7 +227,7 @@ def test_a_pattern_starting_with_a_dash_is_a_pattern(
     """-e: otherwise grep would read it as one of its own options."""
     (repo / "src" / "flag.py").write_text("opt = '-m'\n")
     output = search_code(runner, runner.testbed_path, "-m", "*.py")
-    assert "/testbed/src/flag.py:1 opt = '-m'" in _lines(output)
+    assert f"{repo}/src/flag.py:1 opt = '-m'" in _lines(output)
 
 
 def test_search_code_refuses_a_broken_regular_expression(
@@ -291,7 +300,7 @@ def test_a_definition_is_found_in_the_format_the_subject_asks(
 ) -> None:
     output = search_definition(defs_runner, str(defs_repo), "Validator")
 
-    assert output == "/testbed/src/m.py:5 class Validator:"
+    assert output == f"{defs_repo}/src/m.py:5 class Validator:"
 
 
 def test_a_function_and_a_method_of_the_same_name_are_both_found(
@@ -301,8 +310,8 @@ def test_a_function_and_a_method_of_the_same_name_are_both_found(
     output = search_definition(defs_runner, str(defs_repo), "validate")
 
     assert _lines(output) == [
-        "/testbed/src/m.py:1 def validate(x):",
-        "/testbed/src/m.py:6     def validate(self, x):",
+        f"{defs_repo}/src/m.py:1 def validate(x):",
+        f"{defs_repo}/src/m.py:6     def validate(self, x):",
     ]
 
 
@@ -313,7 +322,7 @@ def test_an_indented_definition_keeps_its_indentation(
     """The model counts on it to see which class a method belongs to."""
     output = search_definition(defs_runner, str(defs_repo), "validate")
 
-    assert "/testbed/src/m.py:6     def validate(self, x):" in output
+    assert f"{defs_repo}/src/m.py:6     def validate(self, x):" in output
 
 
 def test_an_async_definition_is_found(
@@ -326,7 +335,7 @@ def test_an_async_definition_is_found(
     )
 
     assert output == (
-        "/testbed/src/m.py:9     async def validate_async(self, x):"
+        f"{defs_repo}/src/m.py:9     async def validate_async(self, x):"
     )
 
 
@@ -338,7 +347,7 @@ def test_a_decorated_definition_gives_the_def_line_not_the_decorator(
         defs_runner, str(defs_repo), "validate_decorated"
     )
 
-    assert output == "/testbed/src/m.py:14 def validate_decorated(x):"
+    assert output == f"{defs_repo}/src/m.py:14 def validate_decorated(x):"
     assert "@decorator" not in output
 
 
@@ -502,7 +511,7 @@ def test_a_use_is_returned_in_the_format_the_subject_asks(
         refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
     )
 
-    assert "/testbed/src/user.py:3 result = validate(1)" in output
+    assert f"{refs_repo}/src/user.py:3 result = validate(1)" in output
 
 
 def test_the_definition_the_caller_points_at_is_left_out(
@@ -515,7 +524,7 @@ def test_the_definition_the_caller_points_at_is_left_out(
         refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
     )
 
-    assert "/testbed/src/mail.py:1 " not in output
+    assert f"{refs_repo}/src/mail.py:1 " not in output
     assert "def validate(x):" not in output
 
 
@@ -529,7 +538,7 @@ def test_a_same_named_definition_elsewhere_is_kept(
         refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
     )
 
-    assert "/testbed/src/mail.py:6     def validate(self, x):" in output
+    assert f"{refs_repo}/src/mail.py:6     def validate(self, x):" in output
 
 
 def test_an_import_is_a_use(
@@ -541,7 +550,7 @@ def test_an_import_is_a_use(
         refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
     )
 
-    assert "/testbed/src/user.py:1 from mail import validate" in output
+    assert f"{refs_repo}/src/user.py:1 from mail import validate" in output
 
 
 def test_a_use_inside_a_method_is_found(
@@ -552,7 +561,7 @@ def test_a_use_inside_a_method_is_found(
         refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
     )
 
-    assert "/testbed/src/mail.py:7         return validate(x)" in output
+    assert f"{refs_repo}/src/mail.py:7         return validate(x)" in output
 
 
 def test_a_longer_name_that_starts_the_same_is_not_a_use(
@@ -619,13 +628,13 @@ def test_the_definition_is_recognised_however_its_path_is_written(
     refs_repo: Path,
     filepath: str,
 ) -> None:
-    """resolve_path then to_prompt_path normalise the three forms into
-    the one the matches are written in."""
+    """resolve_path normalises every form into the one the matches are
+    written in."""
     output = find_references(
         refs_runner, str(refs_repo), "validate", filepath, 1
     )
 
-    assert "/testbed/src/mail.py:1 " not in output
+    assert f"{refs_repo}/src/mail.py:1 " not in output
 
 
 @pytest.mark.parametrize(
@@ -702,15 +711,21 @@ def test_a_line_number_that_is_not_the_definition_drops_nothing(
         refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 99
     )
 
-    assert "/testbed/src/mail.py:1 def validate(x):" in output
+    assert f"{refs_repo}/src/mail.py:1 def validate(x):" in output
 
 
-def test_the_host_path_never_leaks_in_the_uses(
+def test_a_real_path_given_back_by_a_search_is_accepted(
     refs_runner: LocalRunner,
     refs_repo: Path,
 ) -> None:
+    """The normal chain: find the definition, then ask for its uses."""
+    found = search_definition(refs_runner, str(refs_repo), "Validator")
+    filepath, line = found.split(" ")[0].split(":")
+
     output = find_references(
-        refs_runner, str(refs_repo), "validate", "/testbed/src/mail.py", 1
+        refs_runner, str(refs_repo), "Validator", filepath, int(line)
     )
 
-    assert str(refs_repo) not in output
+    assert output == (
+        "No reference to Validator found outside its definition."
+    )

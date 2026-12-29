@@ -5,7 +5,7 @@ from src.models.models_private import CommandResult
 from src.tools.docker_manager import DockerManager
 from src.tools.local_runner import LocalRunner
 from src.tools.swebench_tools.common import EXCLUDED_DIRS, truncate
-from src.tools.swebench_tools.paths import resolve_path, to_prompt_path
+from src.tools.swebench_tools.paths import resolve_path
 
 MAX_LINES_TO_SEARCH = 200
 #: grep says "I found nothing" with 1, and "I could not run" with 2 or
@@ -26,7 +26,7 @@ def _grep(
     """Run one grep and turn its output into the format of V.5.2.
 
     The three search tools differ only by their pattern: the exit
-    codes, the path translation and the truncation are the same, and
+    codes, the output format and the truncation are the same, and
     live here so that they cannot drift apart.
 
     search_root is the real path of the file or directory to search;
@@ -52,9 +52,7 @@ def _grep(
         # "<path>:<line> <content>". maxsplit=2 keeps the colons the
         # content may hold.
         path, number, content = line.split(":", 2)
-        matches.append(
-            f"{to_prompt_path(path, testbed_path)}:{number} {content}"
-        )
+        matches.append(f"{path}:{number} {content}")
 
     return truncate("\n".join(matches), MAX_LINES_TO_SEARCH)
 
@@ -102,8 +100,8 @@ def search_code(
             everywhere. Subdirectories are always included.
 
     Returns:
-        One match per line, as "<path>:<line> <content>", with paths
-        under /testbed. A sentence when nothing matches. Cut down to
+        One match per line, as "<path>:<line> <content>", with
+        absolute paths. A sentence when nothing matches. Cut down to
         MAX_LINES_TO_SEARCH lines, with a marker saying how many were
         left out.
 
@@ -156,7 +154,7 @@ def search_function_or_class_definition_in_code(
 
     Returns:
         One line per definition, as "<path>:<line> <content>", with
-        paths under /testbed. A sentence when the name is defined
+        absolute paths. A sentence when the name is defined
         nowhere, which often means it comes from a dependency.
 
     Raises:
@@ -222,8 +220,8 @@ def find_references(
             same-named symbols apart, so uses of both are returned.
 
     Returns:
-        One line per use, as "<path>:<line> <content>", with paths
-        under /testbed. A sentence when the name is used nowhere else.
+        One line per use, as "<path>:<line> <content>", with
+        absolute paths. A sentence when the name is used nowhere else.
 
     Raises:
         ToolError: If name is not a plain name, if filepath is outside
@@ -250,8 +248,8 @@ def find_references(
         could_not_run=f"Could not search for references to {name}.",
     )
 
-    real_path = resolve_path(filepath, testbed_path)
-    definition = to_prompt_path(real_path, testbed_path)
+    # Written the way grep writes it, whatever form the caller used.
+    definition = resolve_path(filepath, testbed_path)
 
     # The trailing space matters: without it, ":1 " would also drop
     # ":12" and ":100".

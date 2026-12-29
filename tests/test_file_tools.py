@@ -46,17 +46,16 @@ def _lines(output: str) -> list[str]:
     return output.splitlines()
 
 
-def test_list_files_returns_the_paths_the_model_knows(
-    runner: LocalRunner,
+def test_list_files_returns_real_absolute_paths(
+    runner: LocalRunner, repo: Path
 ) -> None:
-    """Never the host path: the model has only ever heard of /testbed."""
+    """Paths that exist where the tool runs, wherever the root is."""
     output = list_files(runner, runner.testbed_path, "/testbed", "*.py")
     assert _lines(output) == [
-        "/testbed/src/a.py",
-        "/testbed/src/b.py",
-        "/testbed/tests/t.py",
+        f"{repo}/src/a.py",
+        f"{repo}/src/b.py",
+        f"{repo}/tests/t.py",
     ]
-    assert runner.testbed_path not in output
 
 
 def test_list_files_sorts_so_that_two_calls_can_be_compared(
@@ -76,7 +75,7 @@ def test_list_files_without_a_pattern_takes_everything(
     runner: LocalRunner,
 ) -> None:
     output = list_files(runner, runner.testbed_path, "/testbed")
-    assert "/testbed/README.md" in _lines(output)
+    assert f"{runner.testbed_path}/README.md" in _lines(output)
 
 
 @pytest.mark.parametrize("excluded", EXCLUDED_DIRS)
@@ -90,19 +89,22 @@ def test_list_files_leaves_out_the_noisy_directories(
 def test_list_files_lists_files_only(runner: LocalRunner) -> None:
     """`-type f`: the subject says list files, not directories."""
     output = list_files(runner, runner.testbed_path, "/testbed")
-    assert "/testbed/src" not in _lines(output)
+    assert f"{runner.testbed_path}/src" not in _lines(output)
 
 
 def test_list_files_searches_sub_directories(runner: LocalRunner) -> None:
     output = list_files(runner, runner.testbed_path, "/testbed", "*.py")
-    assert "/testbed/tests/t.py" in _lines(output)
+    assert f"{runner.testbed_path}/tests/t.py" in _lines(output)
 
 
 def test_list_files_can_start_from_a_sub_directory(
     runner: LocalRunner,
 ) -> None:
     output = list_files(runner, runner.testbed_path, "/testbed/src", "*.py")
-    assert _lines(output) == ["/testbed/src/a.py", "/testbed/src/b.py"]
+    assert _lines(output) == [
+        f"{runner.testbed_path}/src/a.py",
+        f"{runner.testbed_path}/src/b.py",
+    ]
 
 
 def test_list_files_handles_a_name_with_a_space(
@@ -112,7 +114,7 @@ def test_list_files_handles_a_name_with_a_space(
     (repo / "src" / "my dir").mkdir()
     (repo / "src" / "my dir" / "c.py").write_text("x\n")
     output = list_files(runner, runner.testbed_path, "/testbed", "*.py")
-    assert "/testbed/src/my dir/c.py" in _lines(output)
+    assert f"{repo}/src/my dir/c.py" in _lines(output)
 
 
 def test_list_files_says_so_when_nothing_matches(

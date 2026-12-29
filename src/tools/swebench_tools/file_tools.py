@@ -6,7 +6,7 @@ from src.models.models_private import CommandResult
 from src.tools.docker_manager import DockerManager
 from src.tools.local_runner import LocalRunner
 from src.tools.swebench_tools.common import EXCLUDED_DIRS, truncate
-from src.tools.swebench_tools.paths import resolve_path, to_prompt_path
+from src.tools.swebench_tools.paths import resolve_path
 
 
 MAX_LINES_TO_READ = 200
@@ -112,8 +112,8 @@ def list_files(
             "*.py". "*" matches every file.
 
     Returns:
-        One path per line, under /testbed, sorted, so that two calls
-        can be compared. A sentence when nothing matches. Cut down to
+        One absolute path per line, sorted, so that two calls can be
+        compared. A sentence when nothing matches. Cut down to
         MAX_LINES_TO_LIST lines, with a marker saying how many were
         left out.
 
@@ -134,15 +134,11 @@ def list_files(
             f"Could not list {llm_directory}."
         )
 
-    known_by_llm_paths = [
-        to_prompt_path(line, testbed_path)
-        for line in command_result.stdout.splitlines()
-    ]
-    sorted_known_paths = sorted(known_by_llm_paths)
+    sorted_paths = sorted(command_result.stdout.splitlines())
 
-    if not sorted_known_paths:
+    if not sorted_paths:
         return f"No file matching {pattern} in directory {llm_directory}."
-    return truncate("\n".join(sorted_known_paths), MAX_LINES_TO_LIST)
+    return truncate("\n".join(sorted_paths), MAX_LINES_TO_LIST)
 
 
 def edit_file(

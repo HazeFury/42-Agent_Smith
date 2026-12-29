@@ -26,7 +26,9 @@ logger = get_logger(__name__)
 
 mcp = FastMCP("agent-smith-swebench")
 
-_testbed = os.environ.get("TESTBED_PATH", "/testbed")
+# abspath: the tools compare paths as text and return them as they are,
+# so the root must be absolute and written in one single way.
+_testbed = os.path.abspath(os.environ.get("TESTBED_PATH", "/testbed"))
 _container = os.environ.get("AGENT_SMITH_CONTAINER")
 # File (on the host) holding the task eval_script, read by run_tests().
 _eval_script_file = os.environ.get("AGENT_SMITH_EVAL_SCRIPT")

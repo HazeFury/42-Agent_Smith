@@ -399,6 +399,9 @@ identique, code identique**, seule la résolution de chemin diffère — et
 elle est centralisée dans une fonction, qui en profite pour normaliser
 les `..` et refuser tout ce qui sort du dépôt.
 
+La traduction ne se fait qu'**à l'entrée**. En sortie, les outils
+renvoient le vrai chemin (voir **3.1**).
+
 ### B.6 Troncature asymétrique
 
 | Famille d'outils | On garde | Pourquoi |
@@ -1173,39 +1176,55 @@ par tour, soit 90 000 sur 30 tours — un tiers du budget. Raisonnable.
 `run_tests` mérite un plafond plus large (la portion entre marqueurs ne
 faisait que 74 lignes sur la tâche sympy).
 
-**La traduction inverse de `resolve_path()`.** `resolve_path` traduit
-`/testbed` vers la racine réelle, à l'entrée. Il faut le chemin
-retour, à la sortie : `to_prompt_path(real_path, testbed_path)`, qui
-remplace la racine réelle par `/testbed`.
+**Les chemins renvoyés sont les vrais.** `resolve_path` traduit
+`/testbed` vers la racine réelle, à l'entrée. À la sortie, rien n'est
+traduit : les outils rendent le chemin tel que `grep` ou `find` le
+donne.
 
-*Pourquoi c'est obligatoire et non cosmétique.* Le sujet impose à
-`search_code` un format à **chemin absolu**
-(`/absolute/path_to_file.py:<line_number> <line_content>`, V.5.2), et
-la capture de la p. 7 montre ce que le correcteur attend :
-`/testbed/src/mail.py:65`. Or en mode local, `grep` renvoie
-`/home/user/repo/src/mail.py`. Sans retraduction, trois conséquences :
+| | Racine réelle | Chemin renvoyé |
+|---|---|---|
+| Mode agent (Docker) | `/testbed` | `/testbed/src/mail.py` |
+| Test du correcteur | `/un/dossier` | `/un/dossier/src/mail.py` |
 
-1. le format attendu n'est pas respecté, et les outils sont testés
-   indépendamment (V.5) ;
-2. le prompt se contredit — il affirme que le dépôt est `/testbed`, et
-   les observations montrent autre chose, ce qui est exactement le
-   genre d'incohérence qui fait divaguer un modèle ;
-3. l'arborescence de la machine du correcteur fuite dans le prompt.
+*Pourquoi.* Le sujet impose à `search_code` un format à **chemin
+absolu** (`/absolute/path_to_file.py:<line_number> <line_content>`,
+V.5.2), et les outils sont testés indépendamment (V.5). Un chemin
+absolu doit désigner un fichier qui existe : le correcteur peut le
+comparer au sien, ou l'ouvrir.
 
 *Qui est concerné.* Les trois outils de recherche de **3.3** et
 `list_files` de **3.2**, c'est-à-dire tout ce qui renvoie des chemins.
-`read_file` ne renvoie que des numéros et du contenu : il n'est pas
-concerné.
+`read_file` ne renvoie que des numéros et du contenu.
 
-*Où l'écrire.* Dans `src/tools/paths.py`, à côté de `resolve_path` :
-les deux fonctions forment une paire et partagent le piège du préfixe.
-En mode conteneur, `to_prompt_path` est un non-événement, comme
-`resolve_path` — même propriété, pour la même raison.
+*Un chemin renvoyé peut être redonné à un outil.* `resolve_path`
+accepte trois formes : `/testbed/src/a.py`, `src/a.py`, et le vrai
+chemin.
+
+*La racine est nettoyée au démarrage du serveur*, par
+`os.path.abspath(TESTBED_PATH)`. Les outils comparent les chemins comme
+du texte : avec `/un//dossier`, `find_references` ne reconnaissait plus
+la définition à retirer.
+
+**Ce qui a été retiré : `to_prompt_path`.** Une première version
+retraduisait les chemins en `/testbed` à la sortie. Trois raisons
+l'avaient motivée, et aucune ne tient :
+
+1. *la capture de la p. 7 montre `/testbed/src/mail.py:65`* : elle
+   montre l'agent au travail, dont le dépôt est dans `/testbed` ;
+2. *le prompt se contredirait* : pas en mode agent, où la vraie racine
+   est déjà `/testbed`. Et dans le test du correcteur, aucun modèle ne
+   lit les réponses ;
+3. *l'arborescence du correcteur fuirait* : c'est lui qui la donne,
+   dans `TESTBED_PATH`.
+
+La fonction ne changeait donc rien en mode agent, et renvoyait des
+chemins inexistants en mode local. Vérifié sur un conteneur sympy :
+avec et sans elle, cinq appels donnent des réponses identiques.
 
 **Ce qui a changé à l'écriture.** Le socle est devenu un paquet,
 `src/tools/swebench_tools/`, un module par famille d'outils du sujet.
-`truncate` et `EXCLUDED_DIRS` vivent dans `common.py`, les deux
-traductions de chemin dans `paths.py` : les exclusions sont du socle,
+`truncate` et `EXCLUDED_DIRS` vivent dans `common.py`, la traduction
+de chemin dans `paths.py` : les exclusions sont du socle,
 et les laisser dans `file_tools.py` aurait obligé `search_tools.py` à
 en dépendre sans raison.
 
@@ -1268,10 +1287,9 @@ et plafonner l'étendue à `MAX_LINES_TO_READ` (un
 **inclusive** : le compte est `end_line - start_line + 1`, des deux
 côtés — la condition et le message d'erreur.
 
-`resolve_path()` est appelé avant toute lecture, et le message d'échec
-ne reprend pas le `stderr` de `sed` : il contient le chemin réel de
-l'hôte, que le modèle ne doit pas voir (voir la traduction inverse en
-**3.1**).
+`resolve_path()` est appelé avant toute lecture. Le message d'échec
+cite le chemin tel que l'appelant l'a écrit, et ne reprend pas le
+`stderr` de `sed`.
 
 **`list_files(directory, pattern)`**
 
@@ -1286,8 +1304,9 @@ tests qui en dérivent se créent tout seuls.
 
 Deux pièges rencontrés, tous deux sans message d'erreur. Le décalage
 d'une ligne : `+1` dans le message mais pas dans la condition, et 201
-lignes passaient. Et la fuite du chemin de l'hôte par le `stderr` de
-`sed`, que le modèle ne doit jamais voir. Chacun a son test.
+lignes passaient. Et le `stderr` de `sed` recopié dans le message
+d'erreur, avec un chemin que l'appelant n'avait pas écrit. Chacun a son
+test.
 
 ### ✅ 3.3 — Les trois outils de recherche
 
@@ -1389,49 +1408,39 @@ la docstring plutôt qu'à passer sous silence.
 
 Motif : `\b<name>\b`, en excluant la ligne de définition elle-même.
 
-#### Pourquoi deux traductions de chemin à la suite (note pédagogique)
+#### Pourquoi `filepath` passe par `resolve_path` (note pédagogique)
 
 Pour retirer la définition du résultat, il faut comparer `filepath` aux
-lignes que `grep` a produites. D'où ces deux lignes, qui semblent
-s'annuler :
+lignes que `grep` a produites. La comparaison se fait sur du texte : les
+deux chemins doivent être écrits **exactement** pareil.
 
 ```python
-real_path = resolve_path(filepath, testbed_path)
-definition = to_prompt_path(real_path, testbed_path)
+definition = resolve_path(filepath, testbed_path)
 ```
 
-**Elles ne s'annulent pas.** Il y a deux mondes, et trois chemins :
+`grep` écrit toujours le vrai chemin. L'appelant, lui, écrit comme il
+veut. `resolve_path` ramène toutes les formes à une seule :
 
-| | Exemple en mode local | Qui parle |
-|---|---|---|
-| `filepath` | `src/mail.py` | le modèle, qui écrit comme il veut |
-| `real_path` | `/home/stephanie/un_depot/src/mail.py` | la machine |
-| `definition` | `/testbed/src/mail.py` | le résultat de `grep`, déjà traduit |
+| Ce que l'appelant écrit | `definition`, si la racine est `/un/dossier` |
+|---|---|
+| `src/mail.py` | `/un/dossier/src/mail.py` |
+| `/testbed/src/mail.py` | `/un/dossier/src/mail.py` |
+| `/testbed/src/../src/mail.py` | `/un/dossier/src/mail.py` |
+| `/un/dossier/src/mail.py` | `/un/dossier/src/mail.py` |
 
-Le détour par le monde réel est **obligé**, parce que les deux contrôles
-ne peuvent s'y faire que là : résoudre les `..` et vérifier qu'on est
-bien dans le dépôt. Le retour est obligé lui aussi, parce que les lignes
-à filtrer sont écrites en `/testbed`.
+Au passage, un chemin hors du dépôt est refusé.
 
-```
-filepath  --[vérifier + normaliser]-->  real_path  --[réétiqueter]-->  definition
-  brut            resolve_path                      to_prompt_path      canonique
-```
-
-`real_path` n'est pas une destination, c'est **l'escale où l'on
-contrôle**. Ce qui compte est la transformation de bout en bout :
-`'src/mail.py'` devient `'/testbed/src/mail.py'`, et trois écritures
-possibles du même fichier donnent le même résultat.
-
-**Le piège.** En mode agent, `TESTBED_PATH` vaut justement `/testbed`,
-donc `real_path` et `definition` sont identiques — par coïncidence. Un
-code écrit d'après ce qu'on observe en mode agent fonctionne, puis
-échoue en mode local, c'est-à-dire chez la moulinette qui note.
+**Le piège.** En mode agent, la racine vaut justement `/testbed` :
+comparer directement `/testbed/src/mail.py` aux lignes de `grep`
+fonctionne, par coïncidence. En mode local, donc chez la moulinette qui
+note, la même comparaison échoue sans message d'erreur, et la
+définition reste dans la réponse. C'est pourquoi les tests tournent sur
+une racine qui n'est pas `/testbed`.
 
 #### Ce qui a changé à l'écriture (3.3)
 
 **Un assistant commun, `_grep`.** Les trois outils ne diffèrent que par
-leur motif : les codes de sortie, la traduction des chemins et la
+leur motif : les codes de sortie, le format des lignes et la
 troncature vivent en un seul endroit, pour qu'ils ne puissent pas
 diverger. Chacun lui passe son `argv`, sa phrase « rien trouvé » et sa
 phrase « n'a pas pu chercher ».

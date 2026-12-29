@@ -54,7 +54,7 @@ def make_repository(root: Path) -> Path:
     return root
 
 
-def start_client(repository: Path) -> MCPClient:
+def start_client(repository: Path | str) -> MCPClient:
     spec = MCPServerSpec(
         command=sys.executable,
         args=[str(SERVER_SCRIPT)],
@@ -129,7 +129,7 @@ def test_the_prompt_renders_the_issue(client: MCPClient) -> None:
     assert "f returns the wrong a" in content.text
 
 
-# --- 2. the repository is /testbed, found through TESTBED_PATH --------------
+# --- 2. the repository is found through TESTBED_PATH ------------------------
 
 def test_read_file_numbers_the_lines_like_cat_n(client: MCPClient) -> None:
     result = client.call_tool("read_file", {"filepath": "/testbed/src/x.py"})
@@ -138,31 +138,63 @@ def test_read_file_numbers_the_lines_like_cat_n(client: MCPClient) -> None:
     assert result.data.splitlines()[:2] == ["1: a = 1", "2: b = 2"]
 
 
-def test_list_files_gives_testbed_paths(client: MCPClient) -> None:
+def test_list_files_gives_real_paths(
+    client: MCPClient, shared_repository: Path
+) -> None:
     result = client.call_tool("list_files", {})
 
-    assert result.data == "/testbed/src/x.py"
+    assert result.data == f"{shared_repository}/src/x.py"
+
+
+def test_a_returned_path_can_be_given_back(client: MCPClient) -> None:
+    listed = client.call_tool("list_files", {})
+    result = client.call_tool("read_file", {"filepath": listed.data})
+
+    assert result.is_error is False
+    assert result.data.startswith("1: a = 1")
+
+
+@pytest.mark.parametrize("spelling", ["{parent}//{name}", "{parent}/./{name}"])
+def test_an_untidy_testbed_path_is_cleaned_up(
+    fresh_repository: Path, spelling: str
+) -> None:
+    """Otherwise find_references does not recognise the definition."""
+    untidy = spelling.format(
+        parent=fresh_repository.parent, name=fresh_repository.name)
+    started = start_client(untidy)
+    try:
+        result = started.call_tool(
+            "find_references",
+            {"name": "f", "filepath": "/testbed/src/x.py", "line": 5})
+    finally:
+        started.close()
+
+    assert result.data == "No reference to f found outside its definition."
 
 
 # --- 3. the search tools answer in the format of the subject ----------------
 
-SEARCH_LINE = re.compile(r"^/testbed/\S+\.py:\d+ .*$")
+SEARCH_LINE = re.compile(r"^/\S+\.py:\d+ .*$")
 
 
 @pytest.mark.parametrize("tool, arguments, expected", [
-    ("search_code", {"pattern": "a = 1"}, "/testbed/src/x.py:1 a = 1"),
+    ("search_code", {"pattern": "a = 1"}, "src/x.py:1 a = 1"),
     ("search_function_or_class_definition_in_code", {"name": "f"},
-     "/testbed/src/x.py:5 def f():"),
+     "src/x.py:5 def f():"),
     ("find_references",
      {"name": "a", "filepath": "/testbed/src/x.py", "line": 1},
-     "/testbed/src/x.py:6     return a"),
+     "src/x.py:6     return a"),
 ])
 def test_search_tools_use_the_subject_format(
-    client: MCPClient, tool: str, arguments: dict[str, object], expected: str
+    client: MCPClient,
+    shared_repository: Path,
+    tool: str,
+    arguments: dict[str, object],
+    expected: str,
 ) -> None:
     result = client.call_tool(tool, arguments)
 
-    assert result.data == expected
+    assert result.data == f"{shared_repository}/{expected}"
     assert SEARCH_LINE.match(result.data)
 
 
