@@ -24,6 +24,8 @@ all: install
 install: setup
 	@uv sync
 
+# Check that uv is installed (command -v looks for it in the PATH), then that
+# Python $(PYTHON_VERSION) is available. If not, print some help and stop.
 setup:
 	@if ! command -v uv > /dev/null 2>&1; then \
 		echo "uv is not installed on this computer."; \
@@ -39,7 +41,9 @@ setup:
 build: install
 	@uv build
 
-# bash is needed to show the output and save it at the same time.
+# tee copies what it receives to two places: the terminal and a file.
+# Here, it shows the agent's output live AND saves it in log files.
+# The >(...) syntax needs bash: the default shell of make is sh.
 run: SHELL := /bin/bash
 run:
 	@test -d $(MOULINETTE) || \
@@ -60,9 +64,6 @@ eval-regression:
 eval-swe:
 	@MOULINETTE=$(MOULINETTE) ./scripts/eval_swebench.sh $(if $(IDS),-i "$(IDS)") $(ARGS)
 
-run-agent:
-	@uv run python -m agent_mbpp --task-file $(TASK) --output $(OUTPUT)
-
 debug:
 	@uv run python -m pdb -m agent_mbpp --task-file $(TASK) --output $(OUTPUT)
 
@@ -77,6 +78,8 @@ fclean: clean
 	@rm -rf dist/
 	@echo "Removing the files of $(EVAL_DIR) that git ignores"
 	@# The runs used in BENCHMARK_REPORT.md are in git: they must stay.
+	@# -f: force (git refuses to delete without it), -d: include directories,
+	@# -X: only the files ignored by git, -q: quiet (do not list the files).
 	@git clean -fdXq $(EVAL_DIR)
 
 re: fclean all
@@ -95,4 +98,8 @@ test:
 	@echo "Running test suite..."
 	@uv run pytest $(ARGS) -v
 
+<<<<<<< HEAD
+.PHONY: all install setup run eval eval-regression eval-swe build debug clean fclean re lint lint-strict test
+=======
 .PHONY: all install setup run eval eval-regression eval-swe run-agent build debug clean fclean re lint lint-strict test
+>>>>>>> dev
