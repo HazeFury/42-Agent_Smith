@@ -18,7 +18,7 @@ from src.core.extraction import CodeExtractor
 from src.core.logger import get_logger
 from src.core.prompt import PromptManager
 from src.core.shutdown import ShutdownRequested
-from src.models.models_private import ExecutionResult, LLMResponse, AgentLimits
+from src.models.models_private import AgentLimits, ExecutionResult, LLMResponse
 from src.models.models_public import SolutionOutput, StepMetrics
 
 logger = get_logger(__name__)
@@ -45,7 +45,7 @@ class LLMClient(Protocol):
         messages: list[dict[str, Any]],
         stop_sequences: list[str] | None = None,
         max_tokens: int | None = None,
-        task_timeout: float | None = None
+        task_timeout: float | None = None,
     ) -> LLMResponse:
         """Send the messages and return the answer of the LLM."""
 
@@ -109,7 +109,7 @@ def trim_history(
             f"call the tool again if you need it]"
         ),
     }
-    return messages[:index] + [removed] + messages[index + 1:]
+    return messages[:index] + [removed] + messages[index + 1 :]
 
 
 class AgentLoop:
@@ -142,10 +142,11 @@ class AgentLoop:
         self.reminders: Reminders | None = reminders
 
     def run(
-        self, task_id: str,
+        self,
+        task_id: str,
         benchmark: str,
         user_prompt: str,
-        deadline: float | None = None
+        deadline: float | None = None,
     ) -> SolutionOutput:
         """Run the loop until final_answer() is called or a limit is reached.
 
@@ -177,29 +178,36 @@ class AgentLoop:
         remaining_time: float | None = None
         llm_timeout: float | None = None
         min_remaining = (
-            MIN_REMAINING_LLM_SECONDS + MIN_REMAINING_SANDBOX_SECONDS)
+            MIN_REMAINING_LLM_SECONDS + MIN_REMAINING_SANDBOX_SECONDS
+        )
 
         for iteration in range(1, self.agent_limits.max_iterations + 1):
             if deadline is not None:
                 remaining_time = deadline - time.monotonic()
                 if remaining_time < min_remaining:
-                    error = str(TaskDeadlineExceededError(
-                        f"Time remaining is below the threshold limit "
-                        f"of {min_remaining} seconds."
-                    ))
+                    error = str(
+                        TaskDeadlineExceededError(
+                            f"Time remaining is below the threshold limit "
+                            f"of {min_remaining} seconds."
+                        )
+                    )
                     break
                 # Keep some time for the sandbox, which runs after this call.
                 llm_timeout = remaining_time - MIN_REMAINING_SANDBOX_SECONDS
             output_tokens_used = sum(step.output_tokens for step in steps)
             output_tokens_remaining = (
-                self.agent_limits.max_output_tokens - output_tokens_used
-                - OUTPUT_TOKENS_SAFETY_MARGIN)
+                self.agent_limits.max_output_tokens
+                - output_tokens_used
+                - OUTPUT_TOKENS_SAFETY_MARGIN
+            )
             if output_tokens_remaining < MIN_REMAINING_OUTPUT_TOKENS:
-                error = str(TokenLimitExceededError(
-                    f"number of output tokens is below the threshold limit "
-                    f"of {MIN_REMAINING_OUTPUT_TOKENS}, after keeping "
-                    f"{OUTPUT_TOKENS_SAFETY_MARGIN} in reserve"
-                    ))
+                error = str(
+                    TokenLimitExceededError(
+                        f"number of output tokens is below the threshold limit"
+                        f" of {MIN_REMAINING_OUTPUT_TOKENS}, after keeping "
+                        f"{OUTPUT_TOKENS_SAFETY_MARGIN} in reserve"
+                    )
+                )
                 break
             # One very long answer must not use all the tokens of the task.
             call_max_tokens = output_tokens_remaining
@@ -211,13 +219,17 @@ class AgentLoop:
 
             input_tokens_used = sum(step.input_tokens for step in steps)
             input_tokens_estimate = estimate_input_tokens(messages)
-            if (input_tokens_used + input_tokens_estimate
-                    > self.agent_limits.max_input_tokens):
-                error = str(TokenLimitExceededError(
-                    f"Not enough input tokens left: {input_tokens_used} used, "
-                    f"about {input_tokens_estimate} needed, limit "
-                    f"{self.agent_limits.max_input_tokens}."
-                ))
+            if (
+                input_tokens_used + input_tokens_estimate
+                > self.agent_limits.max_input_tokens
+            ):
+                error = str(
+                    TokenLimitExceededError(
+                        f"Not enough input tokens left: {input_tokens_used} "
+                        f"used, about {input_tokens_estimate} needed, limit "
+                        f"{self.agent_limits.max_input_tokens}."
+                    )
+                )
                 break
 
             try:
@@ -225,8 +237,8 @@ class AgentLoop:
                     messages,
                     STOP_SEQUENCES,
                     call_max_tokens,
-                    task_timeout=llm_timeout
-                    )
+                    task_timeout=llm_timeout,
+                )
             except AgentSmithException as err:
                 logger.error(f"LLM call failed at step {iteration}: {err}")
                 error = f"LLM call failed: {err}"
@@ -251,19 +263,20 @@ class AgentLoop:
                 break
 
             messages.append({"role": "assistant", "content": response.text})
-            messages.append(
-                {"role": "user", "content": step.sandbox_output}
-            )
+            messages.append({"role": "user", "content": step.sandbox_output})
             messages = trim_history(
                 messages,
                 self.agent_limits.full_exchanges,
                 self.agent_limits.keep_old_exchanges,
             )
         else:
-            error = str(MaxIterationsReachedError(
-                f"Reached the maximum of {self.agent_limits.max_iterations} "
-                "iterations without a final answer."
-            ))
+            error = str(
+                MaxIterationsReachedError(
+                    "Reached the maximum of "
+                    f"{self.agent_limits.max_iterations} "
+                    "iterations without a final answer."
+                )
+            )
 
         return SolutionOutput(
             task_id=task_id,

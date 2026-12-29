@@ -48,14 +48,14 @@ def test_observation_is_shortened_but_not_the_feedback() -> None:
     assert len(observation) < MAX_OBSERVATION_CHARS + len(feedback) + 100
 
 
-REAL_TRACEBACK = '''[error]
+REAL_TRACEBACK = """[error]
 Traceback (most recent call last):
   File "/home/user/agent_smith/src/sandbox/core.py", line 137, \
 in _execute_code_in_worker
     exec(compiled_code, worker_globals)
   File "<sandbox>", line 9, in <module>
 AssertionError: 3
-'''
+"""
 
 
 def test_runner_frames_are_dropped() -> None:
@@ -65,18 +65,18 @@ def test_runner_frames_are_dropped() -> None:
     assert "exec(compiled_code" not in kept
     assert '  File "<sandbox>", line 9, in <module>' in kept
     assert kept.endswith("AssertionError: 3\n")
-    assert kept.startswith('[error]\nTraceback (most recent call last):\n')
+    assert kept.startswith("[error]\nTraceback (most recent call last):\n")
 
 
 def test_a_sandbox_frame_keeps_its_source_and_caret_lines() -> None:
     text = (
-        'Traceback (most recent call last):\n'
+        "Traceback (most recent call last):\n"
         '  File "/runner/core.py", line 137, in _run\n'
-        '    exec(code, ns)\n'
+        "    exec(code, ns)\n"
         '  File "<sandbox>", line 4, in <module>\n'
-        '    total = a + b\n'
-        '            ~~^~~\n'
-        'TypeError: unsupported operand\n'
+        "    total = a + b\n"
+        "            ~~^~~\n"
+        "TypeError: unsupported operand\n"
     )
 
     kept = keep_sandbox_frames(text)
@@ -93,10 +93,10 @@ def test_text_without_any_frame_is_unchanged() -> None:
 def test_a_traceback_without_a_sandbox_frame_is_unchanged() -> None:
     """A runner bug must not be hidden: nothing is dropped."""
     text = (
-        'Traceback (most recent call last):\n'
+        "Traceback (most recent call last):\n"
         '  File "/runner/core.py", line 42, in execute\n'
-        '    self._dispatch()\n'
-        'RuntimeError: worker died\n'
+        "    self._dispatch()\n"
+        "RuntimeError: worker died\n"
     )
 
     assert keep_sandbox_frames(text) == text
@@ -104,12 +104,12 @@ def test_a_traceback_without_a_sandbox_frame_is_unchanged() -> None:
 
 def test_several_sandbox_frames_are_all_kept() -> None:
     text = (
-        'Traceback (most recent call last):\n'
+        "Traceback (most recent call last):\n"
         '  File "/runner/core.py", line 137, in _run\n'
-        '    exec(code, ns)\n'
+        "    exec(code, ns)\n"
         '  File "<sandbox>", line 9, in <module>\n'
         '  File "<sandbox>", line 5, in solve\n'
-        'ZeroDivisionError: division by zero\n'
+        "ZeroDivisionError: division by zero\n"
     )
 
     kept = keep_sandbox_frames(text)
@@ -129,12 +129,12 @@ def test_the_observation_of_a_failed_assert_shows_only_the_code() -> None:
 def test_the_frames_of_the_exec_ed_solution_are_kept() -> None:
     """These lines give the name of the function that failed."""
     text = (
-        'Traceback (most recent call last):\n'
+        "Traceback (most recent call last):\n"
         '  File "/runner/core.py", line 137, in _run\n'
-        '    exec(code, ns)\n'
+        "    exec(code, ns)\n"
         '  File "<sandbox>", line 9, in <module>\n'
         '  File "<string>", line 3, in add\n'
-        'ZeroDivisionError: division by zero\n'
+        "ZeroDivisionError: division by zero\n"
     )
 
     kept = keep_sandbox_frames(text)
@@ -146,14 +146,14 @@ def test_the_frames_of_the_exec_ed_solution_are_kept() -> None:
 def test_the_printed_output_before_a_traceback_is_kept() -> None:
     """The LLM only sees what it prints, so stdout must survive."""
     text = (
-        'checking add\n'
-        '\n'
-        '[error]\n'
-        'Traceback (most recent call last):\n'
+        "checking add\n"
+        "\n"
+        "[error]\n"
+        "Traceback (most recent call last):\n"
         '  File "/runner/core.py", line 137, in _run\n'
-        '    exec(code, ns)\n'
+        "    exec(code, ns)\n"
         '  File "<sandbox>", line 8, in <module>\n'
-        'AssertionError: -1\n'
+        "AssertionError: -1\n"
     )
 
     kept = keep_sandbox_frames(text)

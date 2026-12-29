@@ -73,12 +73,15 @@ MCP_REQUEST_TIMEOUT_SECONDS = RUN_TESTS_TIMEOUT_SECONDS + 30.0
 # The MCP client only gives a few safe variables to the server. Docker may need
 # these ones too.
 DOCKER_ENV_VARS = (
-    "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "XDG_RUNTIME_DIR"
+    "DOCKER_HOST",
+    "DOCKER_CONTEXT",
+    "DOCKER_CONFIG",
+    "XDG_RUNTIME_DIR",
 )
 PATCH_START = "diff --git "
 
 # The example is invented: it must never come from a real task.
-SWEBENCH_INSTRUCTIONS = '''Fix the issue given by the user in the \
+SWEBENCH_INSTRUCTIONS = """Fix the issue given by the user in the \
 repository located in /testbed. Your code does not run in the repository: \
 only the functions of the manual can reach it. Never use open(), and never \
 import os or the packages of the repository.
@@ -152,7 +155,7 @@ the useful paths and line numbers in your Thought.
 
 Only your first code block is executed. To quote code in your Thought, write \
 it between single backticks, never in a block: the only block of your reply \
-is the code to execute.'''
+is the code to execute."""
 
 
 def build_task_prompt(task: SWEBenchTaskInput) -> str:
@@ -212,11 +215,14 @@ def with_container_patch(
         logger.error(f"Could not read the patch of the container: {err}")
         return solution
     if not patch.startswith(PATCH_START):
-        return solution.model_copy(update={
-            "solution": "",
-            "success": False,
-            "error": solution.error or "The agent submitted an empty patch.",
-        })
+        return solution.model_copy(
+            update={
+                "solution": "",
+                "success": False,
+                "error": solution.error
+                or "The agent submitted an empty patch.",
+            }
+        )
     return solution.model_copy(update={"solution": patch})
 
 

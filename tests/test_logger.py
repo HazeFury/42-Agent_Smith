@@ -3,6 +3,7 @@
 import logging
 import subprocess
 import sys
+
 import pytest
 
 from src.core.logger import get_logger, setup_agent_logging
@@ -72,7 +73,7 @@ def test_subprocess_stdout_isolation_with_stderr_redirect() -> None:
         "logger.info('Thought: solving problem')\n"
         "logger.warning('Rate limit retry')\n"
         "logger.error('Failed test assertion')\n"
-        "sys.stdout.write('{\"task_id\": 42, \"success\": true}')\n"
+        'sys.stdout.write(\'{"task_id": 42, "success": true}\')\n'
     )
     result = subprocess.run(
         [sys.executable, "-c", code],

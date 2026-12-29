@@ -27,12 +27,12 @@ from src.core.shutdown import (
 )
 from src.llm.providers import PROVIDERS_AND_MODELS_MBPP, build_clients
 from src.llm.retry import RetryingClient
+from src.models.models_private import AgentLimits, MCPServerSpec
 from src.models.models_public import (
     MBPPTaskInput,
     SandboxConfig,
     SolutionOutput,
 )
-from src.models.models_private import AgentLimits, MCPServerSpec
 from src.sandbox import SandboxRunner
 from src.tools.mbpp_tools import RUN_TESTS_TIMEOUT_SECONDS
 
@@ -50,7 +50,7 @@ MAX_OUTPUT_TOKENS = 1500
 MCP_SERVER_SCRIPT = Path(__file__).parent / "mcp_tools_mbpp.py"
 # Longer than run_tests, so that run_tests always ends by itself first.
 MCP_REQUEST_TIMEOUT_SECONDS = RUN_TESTS_TIMEOUT_SECONDS + 5.0
-MBPP_INSTRUCTIONS = '''Store your solution in a string, check it with \
+MBPP_INSTRUCTIONS = """Store your solution in a string, check it with \
 run_tests, print the result, and submit only on success. The variable tests \
 already holds all the given tests: use it as is, never rewrite them:
 
@@ -79,7 +79,7 @@ but handle every case it states (such as what to return when there is no \
 result).
 
 Keep the code short: no docstrings, no comments, no triple double quotes, \
-no extra examples.'''
+no extra examples."""
 
 
 def build_task_prompt(task: MBPPTaskInput) -> str:
@@ -156,20 +156,19 @@ def solve(
                     max_iterations=MAX_ITERATIONS,
                     max_input_tokens=MAX_INPUT_TOKENS,
                     max_output_tokens=MAX_OUTPUT_TOKENS,
-                    ),
-                RetryingClient(llm_clients), sandbox,
-                CodeExtractor(),
-                PromptManager(
-                    sandbox.manual, instructions=MBPP_INSTRUCTIONS
                 ),
-                )
+                RetryingClient(llm_clients),
+                sandbox,
+                CodeExtractor(),
+                PromptManager(sandbox.manual, instructions=MBPP_INSTRUCTIONS),
+            )
 
             completed_task = agent_loop.run(
                 task_id=str(task.task_id),
                 benchmark="mbpp",
                 user_prompt=build_task_prompt(task),
-                deadline=deadline
-                )
+                deadline=deadline,
+            )
 
             return completed_task
 
@@ -205,15 +204,17 @@ def main() -> int:
             task=task,
             model_name=args.model_name,
             provider_url=args.provider_url,
-            deadline=time_deadline
-            )
+            deadline=time_deadline,
+        )
         # The loop only measures itself: add the start-up time.
         solution.total_time_seconds = time.monotonic() - time_start
         solution.to_file(args.output)
         time_remaining = time_deadline - time.monotonic()
-        logger.info(f"success={solution.success}, "
-                    f"iterations number={solution.iterations}, "
-                    f"time remaining={time_remaining}")
+        logger.info(
+            f"success={solution.success}, "
+            f"iterations number={solution.iterations}, "
+            f"time remaining={time_remaining}"
+        )
         return 0
 
     except ShutdownRequested as stop:

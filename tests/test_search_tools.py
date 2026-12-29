@@ -13,11 +13,10 @@ import pytest
 from src.core.exceptions import ToolError
 from src.tools.local_runner import LocalRunner
 from src.tools.swebench_tools.common import EXCLUDED_DIRS
+from src.tools.swebench_tools.search_tools import find_references, search_code
 from src.tools.swebench_tools.search_tools import (
-    search_code,
     search_function_or_class_definition_in_code as search_definition,
 )
-from src.tools.swebench_tools.search_tools import find_references
 
 
 @pytest.fixture
@@ -25,10 +24,7 @@ def repo(tmp_path: Path) -> Path:
     """A small repository, with the noise the search must leave out."""
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "mail.py").write_text(
-        'def validate_email(m):\n'
-        '    return True\n'
-        '\n'
-        'x = validate_email("a")\n'
+        'def validate_email(m):\n    return True\n\nx = validate_email("a")\n'
     )
     (tmp_path / "src" / "user.py").write_text(
         "from mail import validate_email\n"
@@ -119,7 +115,8 @@ def test_search_code_takes_the_pattern_as_a_regular_expression(
     """Unlike file_pattern, which is a file name pattern."""
     output = search_code(runner, runner.testbed_path, "^def ", "*.py")
     assert _lines(output) == [
-        f"{runner.testbed_path}/src/mail.py:1 def validate_email(m):"]
+        f"{runner.testbed_path}/src/mail.py:1 def validate_email(m):"
+    ]
 
 
 def test_search_code_keeps_the_colons_of_the_content(
@@ -140,29 +137,32 @@ def test_search_code_keeps_the_indentation_of_the_line(
 
 # grep --include only compares file names, so a path found nothing. A real run
 # lost 18 steps because of this.
-@pytest.mark.parametrize("path", [
-    "src/mail.py",
-    "/testbed/src/mail.py",
-    "./src/mail.py",
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "src/mail.py",
+        "/testbed/src/mail.py",
+        "./src/mail.py",
+    ],
+)
 def test_search_code_accepts_the_path_of_a_file(
     runner: LocalRunner, path: str
 ) -> None:
-    output = search_code(
-        runner, runner.testbed_path, "validate_email", path)
+    output = search_code(runner, runner.testbed_path, "validate_email", path)
     assert _lines(output) == [
         f"{runner.testbed_path}/src/mail.py:1 def validate_email(m):",
         f'{runner.testbed_path}/src/mail.py:4 x = validate_email("a")',
     ]
 
 
-@pytest.mark.parametrize("path", [
-    "src/", "/testbed/src", "src/*.py", "src/**/*.py", "/testbed/src/**"])
+@pytest.mark.parametrize(
+    "path",
+    ["src/", "/testbed/src", "src/*.py", "src/**/*.py", "/testbed/src/**"],
+)
 def test_search_code_accepts_the_path_of_a_directory(
     runner: LocalRunner, path: str
 ) -> None:
-    output = search_code(
-        runner, runner.testbed_path, "validate_email", path)
+    output = search_code(runner, runner.testbed_path, "validate_email", path)
     assert f"{runner.testbed_path}/src/mail.py:1" in output
     assert f"{runner.testbed_path}/src/user.py:1" in output
     assert "README.md" not in output
@@ -172,18 +172,22 @@ def test_search_code_keeps_the_file_name_pattern_after_a_directory(
     runner: LocalRunner,
 ) -> None:
     output = search_code(
-        runner, runner.testbed_path, "validate_email", "src/u*.py")
+        runner, runner.testbed_path, "validate_email", "src/u*.py"
+    )
     assert _lines(output) == [
-        f"{runner.testbed_path}/src/user.py:1 from mail import validate_email"]
+        f"{runner.testbed_path}/src/user.py:1 from mail import validate_email"
+    ]
 
 
 def test_search_code_accepts_a_pattern_that_starts_with_two_stars(
     runner: LocalRunner,
 ) -> None:
     output = search_code(
-        runner, runner.testbed_path, "validate_email", "**/*.md")
+        runner, runner.testbed_path, "validate_email", "**/*.md"
+    )
     assert _lines(output) == [
-        f"{runner.testbed_path}/README.md:1 validate_email is documented"]
+        f"{runner.testbed_path}/README.md:1 validate_email is documented"
+    ]
 
 
 def test_search_code_says_when_the_path_does_not_exist(
@@ -192,7 +196,8 @@ def test_search_code_says_when_the_path_does_not_exist(
     """Not "No match": the model would believe the text is absent."""
     with pytest.raises(ToolError, match="src/gone.py does not exist"):
         search_code(
-            runner, runner.testbed_path, "validate_email", "src/gone.py")
+            runner, runner.testbed_path, "validate_email", "src/gone.py"
+        )
 
 
 def test_search_code_refuses_a_path_outside_the_repository(
@@ -253,26 +258,26 @@ def defs_repo(tmp_path: Path) -> Path:
     """
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "m.py").write_text(
-        "def validate(x):\n"                       # 1  a definition
-        "    return x\n"                           # 2
-        "\n"                                       # 3
-        "\n"                                       # 4
-        "class Validator:\n"                       # 5  a definition
-        "    def validate(self, x):\n"             # 6  indented
-        "        return x\n"                       # 7
-        "\n"                                       # 8
+        "def validate(x):\n"  # 1  a definition
+        "    return x\n"  # 2
+        "\n"  # 3
+        "\n"  # 4
+        "class Validator:\n"  # 5  a definition
+        "    def validate(self, x):\n"  # 6  indented
+        "        return x\n"  # 7
+        "\n"  # 8
         "    async def validate_async(self, x):\n"  # 9  async
-        "        return x\n"                       # 10
-        "\n"                                       # 11
-        "\n"                                       # 12
-        "@decorator\n"                             # 13 not the match
-        "def validate_decorated(x):\n"             # 14 the match
-        "    return x\n"                           # 15
-        "\n"                                       # 16
-        "\n"                                       # 17
-        "validate_alias = validate\n"              # 18 noise
-        "result = validate(1)\n"                   # 19 noise
-        "# def validate commented out\n"           # 20 noise
+        "        return x\n"  # 10
+        "\n"  # 11
+        "\n"  # 12
+        "@decorator\n"  # 13 not the match
+        "def validate_decorated(x):\n"  # 14 the match
+        "    return x\n"  # 15
+        "\n"  # 16
+        "\n"  # 17
+        "validate_alias = validate\n"  # 18 noise
+        "result = validate(1)\n"  # 19 noise
+        "# def validate commented out\n"  # 20 noise
     )
     # Definitions are searched in Python files only.
     (tmp_path / "README.md").write_text("def validate(x) in the docs\n")
@@ -323,9 +328,7 @@ def test_an_async_definition_is_found(
     defs_repo: Path,
 ) -> None:
     """Without "(async )?" in the pattern every coroutine is missed."""
-    output = search_definition(
-        defs_runner, str(defs_repo), "validate_async"
-    )
+    output = search_definition(defs_runner, str(defs_repo), "validate_async")
 
     assert output == (
         f"{defs_repo}/src/m.py:9     async def validate_async(self, x):"
@@ -458,21 +461,21 @@ def refs_repo(tmp_path: Path) -> Path:
     """
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "mail.py").write_text(
-        "def validate(x):\n"                  # 1  the definition
-        "    return x\n"                      # 2
-        "\n"                                  # 3
-        "\n"                                  # 4
-        "class Validator:\n"                  # 5
-        "    def validate(self, x):\n"        # 6  an override
-        "        return validate(x)\n"        # 7  a use
+        "def validate(x):\n"  # 1  the definition
+        "    return x\n"  # 2
+        "\n"  # 3
+        "\n"  # 4
+        "class Validator:\n"  # 5
+        "    def validate(self, x):\n"  # 6  an override
+        "        return validate(x)\n"  # 7  a use
     )
     (tmp_path / "src" / "user.py").write_text(
-        "from mail import validate\n"         # 1  an import
-        "\n"                                  # 2
-        "result = validate(1)\n"              # 3  a call
-        "other = validate_email(2)\n"         # 4  a longer name
-        'text = "validate"\n'                 # 5  a string
-        "# validate is called above\n"        # 6  a comment
+        "from mail import validate\n"  # 1  an import
+        "\n"  # 2
+        "result = validate(1)\n"  # 3  a call
+        "other = validate_email(2)\n"  # 4  a longer name
+        'text = "validate"\n'  # 5  a string
+        "# validate is called above\n"  # 6  a comment
     )
     # Uses are searched in Python files only.
     (tmp_path / "README.md").write_text("validate is documented\n")
@@ -626,9 +629,7 @@ def test_a_definition_outside_the_repository_is_refused(
     escaping: str,
 ) -> None:
     with pytest.raises(ToolError):
-        find_references(
-            refs_runner, str(refs_repo), "validate", escaping, 1
-        )
+        find_references(refs_runner, str(refs_repo), "validate", escaping, 1)
 
 
 @pytest.mark.parametrize("not_a_name", ["foo.bar", "a[", "mon nom", ""])
@@ -639,8 +640,11 @@ def test_a_pattern_is_refused_as_a_name_to_find_uses_of(
 ) -> None:
     with pytest.raises(ToolError) as err:
         find_references(
-            refs_runner, str(refs_repo), not_a_name,
-            "/testbed/src/mail.py", 1,
+            refs_runner,
+            str(refs_repo),
+            not_a_name,
+            "/testbed/src/mail.py",
+            1,
         )
 
     assert "is not a function or class name" in str(err.value)
@@ -651,8 +655,11 @@ def test_a_name_used_nowhere_else_gets_a_sentence_not_an_error(
     refs_repo: Path,
 ) -> None:
     output = find_references(
-        refs_runner, str(refs_repo), "absent_name",
-        "/testbed/src/mail.py", 1,
+        refs_runner,
+        str(refs_repo),
+        "absent_name",
+        "/testbed/src/mail.py",
+        1,
     )
 
     assert output == (
@@ -670,8 +677,11 @@ def test_the_same_sentence_comes_back_when_only_the_definition_matched(
     (lonely / "m.py").write_text("def only_here(x):\n    return x\n")
 
     output = find_references(
-        LocalRunner(str(lonely)), str(lonely), "only_here",
-        "/testbed/m.py", 1,
+        LocalRunner(str(lonely)),
+        str(lonely),
+        "only_here",
+        "/testbed/m.py",
+        1,
     )
 
     assert output == (

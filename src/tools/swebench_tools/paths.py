@@ -29,7 +29,7 @@ def resolve_path(filepath_llm: str, testbed_path: str) -> str:
     if path_llm.is_relative_to(PROMPT_ROOT):
         path_llm = path_llm.relative_to(PROMPT_ROOT)
         # normpath removes the "..", which could lead outside the repository.
-    resolved_path = os.path.normpath(Path(testbed_path)/path_llm)
+    resolved_path = os.path.normpath(Path(testbed_path) / path_llm)
 
     if not Path(resolved_path).is_relative_to(testbed_path):
         raise ToolError(

@@ -138,9 +138,7 @@ def test_404_names_the_provider_the_model_was_asked_of() -> None:
     assert "models/x not found" in message
 
 
-@pytest.mark.parametrize(
-    "failure", [httpx.ReadTimeout, httpx.ConnectError]
-)
+@pytest.mark.parametrize("failure", [httpx.ReadTimeout, httpx.ConnectError])
 def test_network_failure_is_temporary(
     failure: type[httpx.RequestError],
 ) -> None:
@@ -172,6 +170,7 @@ def client_answering(
     response: httpx.Response, calls: list[str], name: str
 ) -> OpenAICompatibleClient:
     """A real client whose provider always gives the same response."""
+
     def handler(request: httpx.Request) -> httpx.Response:
         calls.append(name)
         return response
@@ -195,10 +194,14 @@ def test_the_next_provider_answers_when_one_fails(
 ) -> None:
     """The client and the rotation together: the task must go on."""
     calls: list[str] = []
-    client = RetryingClient([
-        client_answering(failure, calls, "sick"),
-        client_answering(httpx.Response(200, json=REPLY), calls, "healthy"),
-    ])
+    client = RetryingClient(
+        [
+            client_answering(failure, calls, "sick"),
+            client_answering(
+                httpx.Response(200, json=REPLY), calls, "healthy"
+            ),
+        ]
+    )
 
     response = client.generate([{"role": "user", "content": "hi"}])
 
@@ -208,10 +211,12 @@ def test_the_next_provider_answers_when_one_fails(
 
 def test_a_malformed_request_is_not_sent_to_the_next_provider() -> None:
     calls: list[str] = []
-    client = RetryingClient([
-        client_answering(httpx.Response(400, text="bad"), calls, "first"),
-        client_answering(httpx.Response(200, json=REPLY), calls, "second"),
-    ])
+    client = RetryingClient(
+        [
+            client_answering(httpx.Response(400, text="bad"), calls, "first"),
+            client_answering(httpx.Response(200, json=REPLY), calls, "second"),
+        ]
+    )
 
     with pytest.raises(AgentSmithException):
         client.generate([{"role": "user", "content": "hi"}])

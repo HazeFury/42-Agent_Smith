@@ -3,7 +3,7 @@
 # Only general rules. The tools are described in the manual
 # (src/mcp/dynamic_manual.py), and each benchmark adds its own method and
 # examples.
-SYSTEM_PROMPT = '''You solve programming tasks by writing Python code.
+SYSTEM_PROMPT = """You solve programming tasks by writing Python code.
 
 Reply with one short Thought (2 sentences max), then exactly ONE code \
 block, then stop. Any additional block is ignored:
@@ -14,7 +14,7 @@ Thought: what you do and why.
 ```<end_code>
 
 You only see what your code prints. When the task is solved and checked, \
-call final_answer(result). Never submit an unchecked result.'''
+call final_answer(result). Never submit an unchecked result."""
 
 MAX_OBSERVATION_CHARS = 1000
 EMPTY_OUTPUT_HINT = (
@@ -95,7 +95,8 @@ class PromptManager:
         return "\n\n".join(sections)
 
     def format_observation(
-            self, sandbox_output: str, feedback: str = "") -> str:
+        self, sandbox_output: str, feedback: str = ""
+    ) -> str:
         """Build the message sent to the LLM after an execution.
 
         Args:
@@ -109,7 +110,8 @@ class PromptManager:
         if not sandbox_output.strip():
             sandbox_output = self.empty_output_hint
         sandbox_output = self.shorten_long_observation(
-            sandbox_output, self.max_observation_chars)
+            sandbox_output, self.max_observation_chars
+        )
         observation = f"Observation:\n{sandbox_output}"
         if feedback:
             observation = f"{observation}\n{feedback}"
@@ -120,12 +122,11 @@ class PromptManager:
         return f"Observation:\n{reason}"
 
     @staticmethod
-    def shorten_long_observation(
-            text: str, max_observation_chars: int) -> str:
+    def shorten_long_observation(text: str, max_observation_chars: int) -> str:
         """Keep the start and the end of a text that is too long."""
         if len(text) <= max_observation_chars:
             return text
-        head = text[:max_observation_chars//3]
-        tail = text[-(max_observation_chars // 3 * 2):]
+        head = text[: max_observation_chars // 3]
+        tail = text[-(max_observation_chars // 3 * 2) :]
         removed = len(text) - max_observation_chars
         return f"{head}\n[...{removed} characters removed...]\n{tail}"

@@ -27,7 +27,8 @@ def truncate(
         return text
 
     kept = (
-        lines[len(lines) - max_lines:] if keep == "tail"
+        lines[len(lines) - max_lines :]
+        if keep == "tail"
         else lines[:max_lines]
     )
     information = f"[Truncated: showing {max_lines} of {len(lines)} lines]"

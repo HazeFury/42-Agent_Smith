@@ -28,9 +28,7 @@ MBPP_SPEC = MCPServerSpec(
 MCP_REQUEST_TIMEOUT = 10.0
 
 
-def _sandbox(
-    spec: Optional[MCPServerSpec], seconds: int = 5
-) -> SandboxRunner:
+def _sandbox(spec: Optional[MCPServerSpec], seconds: int = 5) -> SandboxRunner:
     """Build a sandbox with a short timeout, connected to ``spec``."""
     config = SandboxConfig(max_execution_time_seconds=seconds)
     return SandboxRunner(
@@ -99,8 +97,14 @@ def test_fake_tool_over_http() -> None:
     """Same call when the server is reached over streamable HTTP."""
     port = _free_port()
     server = subprocess.Popen(
-        [sys.executable, str(FAKE_SERVER),
-         "--transport", "http", "--port", str(port)],
+        [
+            sys.executable,
+            str(FAKE_SERVER),
+            "--transport",
+            "http",
+            "--port",
+            str(port),
+        ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

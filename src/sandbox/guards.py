@@ -48,16 +48,31 @@ DISABLED_BUILTINS = """
 # before it starts or kills a process, calls C code (ctypes) or uses the
 # network. The pipe to the parent already exists, so it is not concerned.
 FORBIDDEN_EVENTS = (
-    "subprocess.", "os.system", "os.exec", "os.posix_spawn", "os.fork",
-    "os.kill", "pty.", "ctypes.", "socket.",
+    "subprocess.",
+    "os.system",
+    "os.exec",
+    "os.posix_spawn",
+    "os.fork",
+    "os.kill",
+    "pty.",
+    "ctypes.",
+    "socket.",
 )
 
 # Audit events about files, with the number of paths they start with.
 READ_EVENTS = {"os.listdir": 1, "os.scandir": 1}
 CHANGE_EVENTS = {
-    "os.chdir": 1, "os.mkdir": 1, "os.rmdir": 1, "os.remove": 1,
-    "os.truncate": 1, "os.chmod": 1, "os.chown": 1, "os.utime": 1,
-    "os.rename": 2, "os.link": 2, "os.symlink": 2,
+    "os.chdir": 1,
+    "os.mkdir": 1,
+    "os.rmdir": 1,
+    "os.remove": 1,
+    "os.truncate": 1,
+    "os.chmod": 1,
+    "os.chown": 1,
+    "os.utime": 1,
+    "os.rename": 2,
+    "os.link": 2,
+    "os.symlink": 2,
 }
 # From <linux/prctl.h>: "send me this signal when my parent dies".
 PR_SET_PDEATHSIG = 1
@@ -107,9 +122,7 @@ def filter_module(
     if name in copies:
         return copies[name]
     copy = copies[name] = ModuleType(name, module.__doc__)
-    authorized = (
-        config.is_import_authorized(name) or name in INTERNAL_IMPORTS
-    )
+    authorized = config.is_import_authorized(name) or name in INTERNAL_IMPORTS
     for key, value in vars(module).items():
         if key.startswith("_"):
             continue
@@ -215,7 +228,8 @@ def build_safe_builtins(config: SandboxConfig) -> dict[str, Any]:
     that explains the refusal for DISABLED_BUILTINS.
     """
     exceptions = {
-        name: value for name, value in vars(builtins).items()
+        name: value
+        for name, value in vars(builtins).items()
         if isinstance(value, type) and issubclass(value, BaseException)
     }
     return {
@@ -240,9 +254,12 @@ def install_audit_hook(config: SandboxConfig) -> None:
     """
     # Importing an authorized module reads its files, wherever Python is
     # installed: these directories stay readable, but not writable.
-    python_files = SandboxConfig(allowed_directories=[
-        sysconfig.get_path(name) for name in ("stdlib", "purelib", "platlib")
-    ])
+    python_files = SandboxConfig(
+        allowed_directories=[
+            sysconfig.get_path(name)
+            for name in ("stdlib", "purelib", "platlib")
+        ]
+    )
 
     def check_path(path: Any, read_only: bool) -> None:
         if isinstance(path, int):
@@ -264,9 +281,9 @@ def install_audit_hook(config: SandboxConfig) -> None:
         if event == "open":
             path, _, flags = args
             check_path(path, read_only=not flags & WRITE_FLAGS)
-        for path in args[:READ_EVENTS.get(event, 0)]:
+        for path in args[: READ_EVENTS.get(event, 0)]:
             check_path(path, read_only=True)
-        for path in args[:CHANGE_EVENTS.get(event, 0)]:
+        for path in args[: CHANGE_EVENTS.get(event, 0)]:
             check_path(path, read_only=False)
 
     sys.addaudithook(hook)

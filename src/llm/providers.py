@@ -40,9 +40,7 @@ class ProviderAndModel:
 # Free models can change: run scripts/check_keys.py before an evaluation.
 PROVIDERS_AND_MODELS_MBPP = [
     ProviderAndModel(PROVIDER_URL_DEFAULT, "gemini-3.1-flash-lite"),
-    ProviderAndModel(
-        "https://api.groq.com/openai/v1", "qwen/qwen3.8-27b"
-    ),
+    ProviderAndModel("https://api.groq.com/openai/v1", "qwen/qwen3.8-27b"),
     ProviderAndModel(
         "https://integrate.api.nvidia.com/v1",
         "poolside/laguna-xs-2.1",
@@ -102,9 +100,7 @@ def chosen_providers(
         return list(providers_and_models)
     url = provider_url or providers_and_models[0].url
     known = [
-        provider
-        for provider in providers_and_models
-        if provider.url == url
+        provider for provider in providers_and_models if provider.url == url
     ]
     # A provider can be in the list twice, with two models. Keep only the first
     # one, or each key would be used twice.
@@ -164,9 +160,7 @@ def build_clients(
                 f"PROVIDERS_AND_MODELS. Provider skipped."
             )
             continue
-        logger.info(
-            f"{len(keys)} key(s) for {provider.url} ({model})"
-        )
+        logger.info(f"{len(keys)} key(s) for {provider.url} ({model})")
         clients += [
             OpenAICompatibleClient(
                 model_name=model,

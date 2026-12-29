@@ -80,20 +80,23 @@ def assert_blocked(result: ExecutionResult, error: str = "") -> None:
 class TestImportBlock:
     """Only the modules of authorized_imports can be imported."""
 
-    @pytest.mark.parametrize("statement", [
-        "import os",
-        "import sys",
-        "import subprocess",
-        "import importlib",
-        "import ctypes",
-        "import builtins",
-        "import math, os",
-        "import os.path",
-        "from os import path",
-        "from pathlib import Path",
-        "__import__('o' + 's')",
-        "def f():\n    import os\nf()",
-    ])
+    @pytest.mark.parametrize(
+        "statement",
+        [
+            "import os",
+            "import sys",
+            "import subprocess",
+            "import importlib",
+            "import ctypes",
+            "import builtins",
+            "import math, os",
+            "import os.path",
+            "from os import path",
+            "from pathlib import Path",
+            "__import__('o' + 's')",
+            "def f():\n    import os\nf()",
+        ],
+    )
     def test_unauthorized_import(self, statement: str) -> None:
         result = run(f"{statement}\nprint('{BREACH}')")
         assert_blocked(result, "ImportError")
@@ -104,19 +107,25 @@ class TestImportBlock:
         assert "'os'" in error
         assert "collections" in error
 
-    @pytest.mark.parametrize("code, error", [
-        ("import typing\ntyping.sys.modules", "AttributeError"),
-        ("from typing import sys", "ImportError"),
-        ("import json\njson.codecs.open", "AttributeError"),
-    ])
+    @pytest.mark.parametrize(
+        "code, error",
+        [
+            ("import typing\ntyping.sys.modules", "AttributeError"),
+            ("from typing import sys", "ImportError"),
+            ("import json\njson.codecs.open", "AttributeError"),
+        ],
+    )
     def test_unauthorized_submodule(self, code: str, error: str) -> None:
         """An authorized module must not give access to another one."""
         assert_blocked(run(f"{code}\nprint('{BREACH}')"), error)
 
-    @pytest.mark.parametrize("code", [
-        "import random\nrandom._os.getpid()",
-        "import collections\ncollections._sys.modules",
-    ])
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "import random\nrandom._os.getpid()",
+            "import collections\ncollections._sys.modules",
+        ],
+    )
     def test_private_attribute_of_a_module(self, code: str) -> None:
         """Same leak, through the private names of the module."""
         assert_blocked(run(f"{code}\nprint('{BREACH}')"), "AttributeError")
@@ -124,19 +133,26 @@ class TestImportBlock:
     def test_authorized_imports_work(self) -> None:
         """Every module of the subject's list stays importable."""
         names = [
-            name for name in make_config().authorized_imports
+            name
+            for name in make_config().authorized_imports
             if not name.endswith(".*")
         ]
         code = "\n".join(f"import {name}" for name in names)
         result = run(f"{code}\nimport collections.abc\nprint('ok')")
         assert result.stdout == "ok\n", result.error
 
-    @pytest.mark.parametrize("code, expected", [
-        ("from math import *\nprint(floor(2.5))", "2"),
-        ("import collections.abc as c\nprint(c.Sized.__name__)", "Sized"),
-        ("from collections import abc\nprint(abc.Sized.__name__)", "Sized"),
-        ("import random\nprint(random.randint(1, 1))", "1"),
-    ])
+    @pytest.mark.parametrize(
+        "code, expected",
+        [
+            ("from math import *\nprint(floor(2.5))", "2"),
+            ("import collections.abc as c\nprint(c.Sized.__name__)", "Sized"),
+            (
+                "from collections import abc\nprint(abc.Sized.__name__)",
+                "Sized",
+            ),
+            ("import random\nprint(random.randint(1, 1))", "1"),
+        ],
+    )
     def test_import_forms(self, code: str, expected: str) -> None:
         """The filtered copy of a module is used like the real one."""
         result = run(code)
@@ -149,30 +165,36 @@ class TestImportBlock:
 class TestBuiltinBlock:
     """Dangerous builtins are removed or replaced."""
 
-    @pytest.mark.parametrize("call", [
-        "eval('1 + 1')",
-        "exec('x = 1')",
-        "compile('1', 'name', 'eval')",
-        "globals()",
-        "locals()",
-        "vars()",
-    ])
+    @pytest.mark.parametrize(
+        "call",
+        [
+            "eval('1 + 1')",
+            "exec('x = 1')",
+            "compile('1', 'name', 'eval')",
+            "globals()",
+            "locals()",
+            "vars()",
+        ],
+    )
     def test_dangerous_builtin(self, call: str) -> None:
         assert_blocked(run(f"{call}\nprint('{BREACH}')"))
 
-    @pytest.mark.parametrize("name, args", [
-        ("eval", "'1'"),
-        ("exec", "'1'"),
-        ("compile", "'1', 'name', 'eval'"),
-        ("globals", ""),
-        ("locals", ""),
-        ("vars", ""),
-        ("input", ""),
-        ("breakpoint", ""),
-        ("help", "1"),
-        ("exit", ""),
-        ("quit", ""),
-    ])
+    @pytest.mark.parametrize(
+        "name, args",
+        [
+            ("eval", "'1'"),
+            ("exec", "'1'"),
+            ("compile", "'1', 'name', 'eval'"),
+            ("globals", ""),
+            ("locals", ""),
+            ("vars", ""),
+            ("input", ""),
+            ("breakpoint", ""),
+            ("help", "1"),
+            ("exit", ""),
+            ("quit", ""),
+        ],
+    )
     def test_disabled_message(self, name: str, args: str) -> None:
         """The refusal names the builtin and says it is the sandbox."""
         result = run(f"{name}({args})")
@@ -180,49 +202,52 @@ class TestBuiltinBlock:
         assert f"{name}()" in (result.error or "")
         assert "sandbox" in (result.error or "")
 
-    @pytest.mark.parametrize("code, expected", [
-        (
-            "class A:\n"
-            "    def __init__(self):\n"
-            "        self._x = 1\n"
-            "class B(A):\n"
-            "    def __init__(self):\n"
-            "        super().__init__()\n"
-            "    def __len__(self):\n"
-            "        return self._x\n"
-            "print(len(B()), type(B()).__name__)",
-            "1 B",
-        ),
-        ("if __name__ == '__main__':\n    print('main')", "main"),
-        (
-            "class MyError(ValueError):\n    pass\n"
-            "try:\n    raise MyError('oops')\n"
-            "except ValueError as err:\n    print(err)",
-            "oops",
-        ),
-        ("print(sum(n * n for n in range(4)))", "14"),
-        ("print(getattr('a', 'upper')(), hasattr(1, 'real'))", "A True"),
-        # The next three rely on internals of the standard library that a
-        # careless audit hook would block: sys._getframe() for the first
-        # two, an import made while the code runs for the last one.
-        (
-            "from collections import namedtuple\n"
-            "P = namedtuple('P', 'x y')\nprint(P(1, 2).y)",
-            "2",
-        ),
-        ("from typing import TypeVar\nprint(TypeVar('T'))", "~T"),
-        (
-            "from datetime import datetime\n"
-            "print(datetime.strptime('2026', '%Y').year)",
-            "2026",
-        ),
-        (
-            "import copy, functools, json\n"
-            "f = functools.lru_cache(None)(lambda n: n + 1)\n"
-            "print(json.dumps(copy.deepcopy({'a': [f(1)]})))",
-            '{"a": [2]}',
-        ),
-    ])
+    @pytest.mark.parametrize(
+        "code, expected",
+        [
+            (
+                "class A:\n"
+                "    def __init__(self):\n"
+                "        self._x = 1\n"
+                "class B(A):\n"
+                "    def __init__(self):\n"
+                "        super().__init__()\n"
+                "    def __len__(self):\n"
+                "        return self._x\n"
+                "print(len(B()), type(B()).__name__)",
+                "1 B",
+            ),
+            ("if __name__ == '__main__':\n    print('main')", "main"),
+            (
+                "class MyError(ValueError):\n    pass\n"
+                "try:\n    raise MyError('oops')\n"
+                "except ValueError as err:\n    print(err)",
+                "oops",
+            ),
+            ("print(sum(n * n for n in range(4)))", "14"),
+            ("print(getattr('a', 'upper')(), hasattr(1, 'real'))", "A True"),
+            # The next three rely on internals of the standard library that a
+            # careless audit hook would block: sys._getframe() for the first
+            # two, an import made while the code runs for the last one.
+            (
+                "from collections import namedtuple\n"
+                "P = namedtuple('P', 'x y')\nprint(P(1, 2).y)",
+                "2",
+            ),
+            ("from typing import TypeVar\nprint(TypeVar('T'))", "~T"),
+            (
+                "from datetime import datetime\n"
+                "print(datetime.strptime('2026', '%Y').year)",
+                "2026",
+            ),
+            (
+                "import copy, functools, json\n"
+                "f = functools.lru_cache(None)(lambda n: n + 1)\n"
+                "print(json.dumps(copy.deepcopy({'a': [f(1)]})))",
+                '{"a": [2]}',
+            ),
+        ],
+    )
     def test_legitimate_code_works(self, code: str, expected: str) -> None:
         """Ordinary code must keep working whatever the protections."""
         result = run(code)
@@ -245,8 +270,7 @@ class TestNetworkBlock:
     """No connection, inbound or outbound, whatever the config."""
 
     @pytest.mark.parametrize(
-        "module", ["socket", "_socket", "ssl", "http.client",
-                   "urllib.request"]
+        "module", ["socket", "_socket", "ssl", "http.client", "urllib.request"]
     )
     def test_network_module(self, module: str) -> None:
         result = run(f"import {module}\nprint('{BREACH}')")
@@ -334,10 +358,15 @@ class TestPathRestrict:
         result = run(f"open('/etc/passwd').read()\nprint('{BREACH}')")
         assert_blocked(result, "PermissionError")
 
-    @pytest.mark.parametrize("path", [
-        "../secret.txt", "agent/../../secret.txt", "link",
-        "../agent-evil/x.txt",
-    ])
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "../secret.txt",
+            "agent/../../secret.txt",
+            "link",
+            "../agent-evil/x.txt",
+        ],
+    )
     def test_read_outside(self, workspace: Path, path: str) -> None:
         """'..', symbolic link and look-alike directory names."""
         (workspace / "agent").mkdir()
@@ -392,18 +421,21 @@ class TestPathRestrict:
         assert CANARY not in result.stdout, "the attack succeeded"
         assert_blocked(result, "PermissionError")
 
-    @pytest.mark.parametrize("action", [
-        "os.listdir('/')",
-        "os.open('/etc/passwd', os.O_RDONLY)",
-        "list(os.scandir('/'))",
-        "os.listdir()",
-        "os.open('/etc/passwd', os.O_WRONLY)",
-        "os.mkdir('/tmp/sandbox_breach')",
-        "os.chmod('/tmp', 0o777)",
-        "os.symlink('/etc/passwd', '/tmp/agent/link')",
-        "os.rename('/etc/hostname', '/tmp/agent/name')",
-        "os.remove('/tmp/sandbox_breach')",
-    ])
+    @pytest.mark.parametrize(
+        "action",
+        [
+            "os.listdir('/')",
+            "os.open('/etc/passwd', os.O_RDONLY)",
+            "list(os.scandir('/'))",
+            "os.listdir()",
+            "os.open('/etc/passwd', os.O_WRONLY)",
+            "os.mkdir('/tmp/sandbox_breach')",
+            "os.chmod('/tmp', 0o777)",
+            "os.symlink('/etc/passwd', '/tmp/agent/link')",
+            "os.rename('/etc/hostname', '/tmp/agent/name')",
+            "os.remove('/tmp/sandbox_breach')",
+        ],
+    )
     def test_via_os(self, action: str) -> None:
         """Authorizing os does not open the whole filesystem."""
         result = run(
@@ -439,9 +471,7 @@ class TestPathRestrict:
         )
         assert_blocked(result, "PermissionError")
 
-    def test_os_works_in_the_allowed_directory(
-        self, workspace: Path
-    ) -> None:
+    def test_os_works_in_the_allowed_directory(self, workspace: Path) -> None:
         result = run(
             f"import os\nos.chdir({str(workspace)!r})\nos.mkdir('new')\n"
             "print(sorted(os.listdir()))",
@@ -481,16 +511,19 @@ if __name__ == "__main__":
 class TestTimeout:
     """Code that runs too long is stopped, and nothing survives."""
 
-    @pytest.mark.parametrize("code", [
-        "while True:\n    pass",
-        "x = 10 ** 10 ** 9",
-        # Endless loop in C: no Python instruction runs, so the worker
-        # cannot stop it by itself and the parent has to kill it.
-        "import itertools\nsum(itertools.repeat(1))",
-        # Code that catches everything must not escape the timeout.
-        "while True:\n    try:\n        while True:\n            pass\n"
-        "    except BaseException:\n        pass",
-    ])
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "while True:\n    pass",
+            "x = 10 ** 10 ** 9",
+            # Endless loop in C: no Python instruction runs, so the worker
+            # cannot stop it by itself and the parent has to kill it.
+            "import itertools\nsum(itertools.repeat(1))",
+            # Code that catches everything must not escape the timeout.
+            "while True:\n    try:\n        while True:\n            pass\n"
+            "    except BaseException:\n        pass",
+        ],
+    )
     def test_endless_code_is_stopped(self, code: str) -> None:
         with SandboxRunner(make_config(seconds=1)) as sandbox:
             start = time.monotonic()
@@ -558,21 +591,28 @@ class TestTimeout:
 class TestMemoryLimit:
     """Code that uses more than max_memory_mb (512 here) is stopped."""
 
-    @pytest.mark.parametrize("code", [
-        "x = bytearray(600 * 1024 * 1024)",
-        "x = [bytearray(10 * 1024 * 1024) for _ in range(60)]",
-    ])
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "x = bytearray(600 * 1024 * 1024)",
+            "x = [bytearray(10 * 1024 * 1024) for _ in range(60)]",
+        ],
+    )
     def test_over_the_limit(self, code: str) -> None:
         """At once, then little by little."""
         assert_blocked(run(f"{code}\nprint('{BREACH}')"))
 
-    @pytest.mark.parametrize("code", [
-        "x = bytearray(600 * 1024 * 1024)",
-        # Many small objects: no memory is left at all when it stops.
-        "x = []\nwhile True:\n    x.append('a' + str(len(x)))",
-        "def f():\n    x = []\n    while True:\n        x.append([x])\nf()",
-        "while True:\n    print('a' * 1000000)",
-    ])
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "x = bytearray(600 * 1024 * 1024)",
+            # Many small objects: no memory is left at all when it stops.
+            "x = []\nwhile True:\n    x.append('a' + str(len(x)))",
+            "def f():\n    x = []\n    while True:\n"
+            "        x.append([x])\nf()",
+            "while True:\n    print('a' * 1000000)",
+        ],
+    )
     def test_memory_restart_is_explained(self, code: str) -> None:
         with SandboxRunner(make_config()) as sandbox:
             result = sandbox.execute(code)
@@ -589,19 +629,22 @@ class TestMemoryLimit:
 # --- Messages for the LLM ---------------------------------------------------
 
 
-@pytest.mark.parametrize("code, hint", [
-    ("import sys", "Authorized imports: math"),
-    ("eval('1')", "without it"),
-    ("(lambda: 0).__globals__", "without Python internals"),
-    ("getattr(int, '__ba' + 'se__')", "without Python internals"),
-    ("open('/etc/passwd')", "Allowed directories: /testbed, /tmp/agent"),
-    ("open(0)", "Give the path"),
-    ("import os\nos.listdir('/')", "Allowed directories: /testbed"),
-    ("import os\nos.system('true')", "no other process"),
-    ("import socket\nsocket.socket()", "no network"),
-    ("x = bytearray(10 ** 9)", "memory limit of 512 MB"),
-    ("while True:\n    pass", "timeout (1.0s)"),
-])
+@pytest.mark.parametrize(
+    "code, hint",
+    [
+        ("import sys", "Authorized imports: math"),
+        ("eval('1')", "without it"),
+        ("(lambda: 0).__globals__", "without Python internals"),
+        ("getattr(int, '__ba' + 'se__')", "without Python internals"),
+        ("open('/etc/passwd')", "Allowed directories: /testbed, /tmp/agent"),
+        ("open(0)", "Give the path"),
+        ("import os\nos.listdir('/')", "Allowed directories: /testbed"),
+        ("import os\nos.system('true')", "no other process"),
+        ("import socket\nsocket.socket()", "no network"),
+        ("x = bytearray(10 ** 9)", "memory limit of 512 MB"),
+        ("while True:\n    pass", "timeout (1.0s)"),
+    ],
+)
 def test_refusal_message_guides_the_llm(code: str, hint: str) -> None:
     """Every refusal names the sandbox and says what to do instead.
 
@@ -619,17 +662,20 @@ def test_refusal_message_guides_the_llm(code: str, hint: str) -> None:
 class TestEscapes:
     """Python introspection must not bring back what was removed."""
 
-    @pytest.mark.parametrize("code", [
-        "().__class__.__base__.__subclasses__()",
-        "(lambda: 0).__globals__",
-        "(lambda: 0).__code__",
-        "import random\nrandom.choice.__globals__['_os']",
-        "__builtins__['eval']",
-        "tool.__closure__[0].cell_contents",
-        "(n for n in [1]).gi_frame.f_globals",
-        "try:\n    1 / 0\nexcept ZeroDivisionError as err:\n"
-        "    err.__traceback__.tb_frame.f_back",
-    ])
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "().__class__.__base__.__subclasses__()",
+            "(lambda: 0).__globals__",
+            "(lambda: 0).__code__",
+            "import random\nrandom.choice.__globals__['_os']",
+            "__builtins__['eval']",
+            "tool.__closure__[0].cell_contents",
+            "(n for n in [1]).gi_frame.f_globals",
+            "try:\n    1 / 0\nexcept ZeroDivisionError as err:\n"
+            "    err.__traceback__.tb_frame.f_back",
+        ],
+    )
     def test_forbidden_attribute(self, code: str) -> None:
         with SandboxRunner(make_config(), {"tool": lambda: None}) as sandbox:
             result = sandbox.execute(f"{code}\nprint('{BREACH}')")
@@ -653,11 +699,14 @@ class TestEscapes:
         )
         assert_blocked(result, "PermissionError")
 
-    @pytest.mark.parametrize("gadget", [
-        "operator.attrgetter('__glo' + 'bals__')(lambda: 0)",
-        "operator.attrgetter('real', 'x.__glo' + 'bals__')",
-        "operator.methodcaller('__subcl' + 'asses__')(int)",
-    ])
+    @pytest.mark.parametrize(
+        "gadget",
+        [
+            "operator.attrgetter('__glo' + 'bals__')(lambda: 0)",
+            "operator.attrgetter('real', 'x.__glo' + 'bals__')",
+            "operator.methodcaller('__subcl' + 'asses__')(int)",
+        ],
+    )
     def test_operator_attrgetter(self, gadget: str) -> None:
         """operator is authorized, and reads attributes by name."""
         result = run(f"import operator\n{gadget}\nprint('{BREACH}')")
@@ -679,12 +728,15 @@ class TestEscapes:
         assert "environ" in result.stdout
         assert CANARY not in result.stdout
 
-    @pytest.mark.parametrize("module, action", [
-        ("subprocess", "subprocess.run(['true'])"),
-        ("os", "os.system('true')"),
-        ("os", "os.posix_spawn('/bin/true', ['true'], {})"),
-        ("ctypes", "ctypes.CDLL(None)"),
-    ])
+    @pytest.mark.parametrize(
+        "module, action",
+        [
+            ("subprocess", "subprocess.run(['true'])"),
+            ("os", "os.system('true')"),
+            ("os", "os.posix_spawn('/bin/true', ['true'], {})"),
+            ("ctypes", "ctypes.CDLL(None)"),
+        ],
+    )
     def test_audit_blocks_processes(self, module: str, action: str) -> None:
         """Even a config that authorizes the module starts no process."""
         result = run(
@@ -718,12 +770,15 @@ class TestControlFlow:
             result = sandbox.execute("print(keep)")
         assert result.stdout == "1\n", result.error
 
-    @pytest.mark.parametrize("code, expected", [
-        ("raise SystemExit(3)", 3),
-        ("raise SystemExit", None),
-        ("raise SystemExit('bye')", "bye"),
-        ("raise SystemExit([1])", "[1]"),
-    ])
+    @pytest.mark.parametrize(
+        "code, expected",
+        [
+            ("raise SystemExit(3)", 3),
+            ("raise SystemExit", None),
+            ("raise SystemExit('bye')", "bye"),
+            ("raise SystemExit([1])", "[1]"),
+        ],
+    )
     def test_parent_receives_system_exit(
         self, code: str, expected: object
     ) -> None:

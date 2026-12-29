@@ -11,8 +11,8 @@ from src.core.exceptions import (
     LLMTemporaryBreakdownError,
     TaskDeadlineExceededError,
 )
-from src.core.loop import LLMClient
 from src.core.logger import get_logger
+from src.core.loop import LLMClient
 from src.models.models_private import LLMResponse
 
 logger = get_logger(__name__)
@@ -64,7 +64,7 @@ class RetryingClient:
         messages: list[dict[str, Any]],
         stop_sequences: list[str] | None = None,
         max_tokens: int | None = None,
-        task_timeout: float | None = None
+        task_timeout: float | None = None,
     ) -> LLMResponse:
         """Call the clients until one answers.
 
@@ -105,7 +105,8 @@ class RetryingClient:
                 )
                 return response
             except (
-                LLMQuotaExhaustedError, LLMTemporaryBreakdownError
+                LLMQuotaExhaustedError,
+                LLMTemporaryBreakdownError,
             ) as error:
                 # The key is busy, or the provider is down: try the next key at
                 # once. Wait only when all the keys have failed.
@@ -125,8 +126,7 @@ class RetryingClient:
                     else "is unavailable"
                 )
                 logger.warning(
-                    f"Key {failed + 1}/{len(self.clients)} {cause}; "
-                    f"{switch}"
+                    f"Key {failed + 1}/{len(self.clients)} {cause}; {switch}"
                 )
                 keys_failed_in_round += 1
                 # Some keys were not tried yet in this round: do not wait.

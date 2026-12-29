@@ -38,9 +38,15 @@ def finish(
     submitted: str = "not a patch",
 ) -> SolutionOutput:
     solution = SolutionOutput(
-        task_id="a__a-1", benchmark="swebench", success=success,
-        solution=submitted, iterations=1, total_requests=1,
-        total_input_tokens=1, total_output_tokens=1, total_time_seconds=1.0,
+        task_id="a__a-1",
+        benchmark="swebench",
+        success=success,
+        solution=submitted,
+        iterations=1,
+        total_requests=1,
+        total_input_tokens=1,
+        total_output_tokens=1,
+        total_time_seconds=1.0,
         error=error,
     )
     return with_container_patch(
@@ -50,8 +56,11 @@ def finish(
 
 def make_task(hints: str) -> SWEBenchTaskInput:
     return SWEBenchTaskInput(
-        instance_id="a__a-1", problem_statement="It crashes.",
-        docker_image="image", eval_script="true", hints_text=hints,
+        instance_id="a__a-1",
+        problem_statement="It crashes.",
+        docker_image="image",
+        eval_script="true",
+        hints_text=hints,
     )
 
 

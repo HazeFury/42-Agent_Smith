@@ -24,6 +24,7 @@ dev = [
     "flake8>=7.3.0",
     "mypy>=1.20.0",
     "pytest>=9.0.3",
+    "ruff>=0.17.8",
 ]
 
 [build-system]
@@ -44,3 +45,21 @@ check_untyped_defs = true
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests", "scripts"]
+
+[tool.ruff]
+# Set the maximum line length to 80 characters.
+line-length = 79
+# Ruff also formats the code blocks of Markdown files: leave them alone.
+extend-exclude = ["*.md"]
+
+[tool.ruff.lint]
+# Enable specific rule sets.
+# "E" and "W" are for pycodestyle (equivalent to Flake8 base rules)
+# "F" is for Pyflakes
+# "I" sorts the imports
+select = ["E", "F", "W", "I"]
+
+[tool.ruff.format]
+# Standardize formatting
+quote-style = "double"
+indent-style = "space"

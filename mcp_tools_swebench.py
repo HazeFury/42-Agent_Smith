@@ -14,13 +14,11 @@ from pathlib import Path
 
 from fastmcp import FastMCP
 
-from src.tools.docker_manager import DockerManager
-from src.tools.local_runner import LocalRunner
-from src.tools.swebench_tools import file_tools
-from src.tools.swebench_tools import search_tools
-from src.tools.swebench_tools import execution_tools
 from src.core.exceptions import ToolError
 from src.core.logger import get_logger
+from src.tools.docker_manager import DockerManager
+from src.tools.local_runner import LocalRunner
+from src.tools.swebench_tools import execution_tools, file_tools, search_tools
 
 logger = get_logger(__name__)
 
@@ -35,7 +33,8 @@ _eval_script_file = os.environ.get("AGENT_SMITH_EVAL_SCRIPT")
 runner: DockerManager | LocalRunner = (
     DockerManager.use_existing_container(_container)
     if _container
-    else LocalRunner(_testbed))
+    else LocalRunner(_testbed)
+)
 
 
 @mcp.tool
@@ -56,7 +55,7 @@ def read_file(filepath: str, start_line: int = 1, end_line: int = 200) -> str:
         testbed_path=_testbed,
         llm_filepath=filepath,
         start_line=start_line,
-        end_line=end_line
+        end_line=end_line,
     )
 
 
@@ -77,7 +76,7 @@ def edit_file(filepath: str, old_str: str, new_str: str) -> str:
         testbed_path=_testbed,
         filepath=filepath,
         old_str=old_str,
-        new_str=new_str
+        new_str=new_str,
     )
 
 
@@ -96,7 +95,7 @@ def list_files(directory: str = "/testbed", pattern: str = "*") -> str:
         runner=runner,
         testbed_path=_testbed,
         llm_directory=directory,
-        pattern=pattern
+        pattern=pattern,
     )
 
 
@@ -116,7 +115,7 @@ def search_code(pattern: str, file_pattern: str = "*") -> str:
         runner=runner,
         testbed_path=_testbed,
         pattern=pattern,
-        file_pattern=file_pattern
+        file_pattern=file_pattern,
     )
 
 
@@ -132,9 +131,7 @@ def search_function_or_class_definition_in_code(name: str) -> str:
         none.
     """
     return search_tools.search_function_or_class_definition_in_code(
-        runner=runner,
-        testbed_path=_testbed,
-        name=name
+        runner=runner, testbed_path=_testbed, name=name
     )
 
 
@@ -155,7 +152,7 @@ def find_references(name: str, filepath: str, line: int) -> str:
         testbed_path=_testbed,
         name=name,
         filepath=filepath,
-        line=line
+        line=line,
     )
 
 
@@ -171,10 +168,7 @@ def run_tests() -> str:
     if not _eval_script_file:
         raise ToolError("No eval_script configured for this task.")
     eval_script = Path(_eval_script_file).read_text(encoding="utf-8")
-    return execution_tools.run_tests(
-        runner=runner,
-        eval_script=eval_script
-    )
+    return execution_tools.run_tests(runner=runner, eval_script=eval_script)
 
 
 @mcp.tool
@@ -204,10 +198,7 @@ def run_command(command: str, workdir: str = "/testbed") -> str:
         The exit code, stdout and stderr.
     """
     return execution_tools.run_command(
-        runner=runner,
-        testbed_path=_testbed,
-        command=command,
-        workdir=workdir
+        runner=runner, testbed_path=_testbed, command=command, workdir=workdir
     )
 
 

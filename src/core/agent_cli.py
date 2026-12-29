@@ -14,9 +14,7 @@ TaskT = TypeVar("TaskT", bound=BaseModel)
 """Class of a task: MBPPTaskInput, SWEBenchTaskInput..."""
 
 
-def parse_args(
-    prog: str, argv: list[str] | None = None
-) -> argparse.Namespace:
+def parse_args(prog: str, argv: list[str] | None = None) -> argparse.Namespace:
     """Parse the command line of an agent.
 
     Args:

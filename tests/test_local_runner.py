@@ -148,8 +148,8 @@ def test_both_runners_accept_the_same_keyword_arguments(
     for method in ("exec_argv", "exec_shell", "copy_in"):
         local = getattr(LocalRunner, method).__code__
         docker = getattr(DockerManager, method).__code__
-        names = local.co_varnames[:local.co_argcount]
-        assert names == docker.co_varnames[:docker.co_argcount], method
+        names = local.co_varnames[: local.co_argcount]
+        assert names == docker.co_varnames[: docker.co_argcount], method
 
 
 def test_a_missing_program_is_named_in_the_error(

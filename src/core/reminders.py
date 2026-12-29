@@ -99,7 +99,8 @@ class SWEBenchReminders:
             # again.
             self._lines.clear()
             self._codes = {
-                key: first for key, first in self._codes.items()
+                key: first
+                for key, first in self._codes.items()
                 if not find_reads(key)
             }
         # A refused edit raises an error. Without an error, the file was

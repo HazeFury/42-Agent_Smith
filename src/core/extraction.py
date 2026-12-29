@@ -1,12 +1,13 @@
 """Find the Python code to run in the output of the LLM."""
 
+import json
+import re
 from abc import ABC, abstractmethod
 from typing import Any
+
 from src.core.exceptions import CodeExtractionError
 from src.core.logger import get_logger
 from src.models.models_private import CodeExtractionResult
-import re
-import json
 
 logger = get_logger(__name__)
 
@@ -43,15 +44,18 @@ def build_tool_call(name: str, arguments: dict[str, Any]) -> str:
     if not name.isidentifier():
         raise CodeExtractionError(
             f"Invalid tool name {name!r}: it must be a valid Python "
-            "identifier. Your tool call was not executed.")
+            "identifier. Your tool call was not executed."
+        )
     for key in arguments:
         if not key.isidentifier():
             raise CodeExtractionError(
                 f"Invalid argument name {key!r} for tool {name!r}: it must "
                 "be a valid Python identifier. Your tool call was not "
-                "executed.")
+                "executed."
+            )
     args = ", ".join(
-        f"{key}={repr(value)}" for key, value in arguments.items())
+        f"{key}={repr(value)}" for key, value in arguments.items()
+    )
     return f"result = {name}({args})\nprint(result)"
 
 
@@ -89,8 +93,10 @@ class MarkdownExtractor(BaseExtractor):
 
         blocks = list(self._BLOCK.finditer(text))
         python_blocks = [
-            b for b in blocks
-            if b.group(1).strip().lower() in self._PYTHON_TAGS]
+            b
+            for b in blocks
+            if b.group(1).strip().lower() in self._PYTHON_TAGS
+        ]
 
         if python_blocks:
             code = python_blocks[0].group(2)
@@ -106,7 +112,7 @@ class MarkdownExtractor(BaseExtractor):
             if not new_block_opening:
                 return None
             # The LLM may write <end_code> without closing the block.
-            code = text[new_block_opening.end():].split(self._END_CODE)[0]
+            code = text[new_block_opening.end() :].split(self._END_CODE)[0]
             truncated = True
             ignored = 0
 
@@ -130,7 +136,8 @@ class XMLExtractor(BaseExtractor):
 
     _INVOKE = re.compile(r'<invoke name="([^"]+)">(.*?)</invoke>', re.DOTALL)
     _PARAMETER = re.compile(
-        r'<parameter name="([^"]+)">(.*?)</parameter>', re.DOTALL)
+        r'<parameter name="([^"]+)">(.*?)</parameter>', re.DOTALL
+    )
 
     def extract(self, text: str) -> CodeExtractionResult | None:
         """Return the first tool call as Python code, or None."""
@@ -165,7 +172,8 @@ class JSONExtractor(BaseExtractor):
         """Build an error that shows the expected format to the LLM."""
         return CodeExtractionError(
             f"{detail} Your tool call was not executed. "
-            f"Expected: {_JSON_EXAMPLE}")
+            f"Expected: {_JSON_EXAMPLE}"
+        )
 
     def extract(self, text: str) -> CodeExtractionResult | None:
         """Return the first tool call as Python code, or None."""
@@ -178,25 +186,25 @@ class JSONExtractor(BaseExtractor):
         try:
             call_tool_dict = json.loads(json_call_tool)
         except json.JSONDecodeError as e:
-            raise self._error(
-                f"Invalid JSON inside <tool_call>: {e}.") from e
+            raise self._error(f"Invalid JSON inside <tool_call>: {e}.") from e
 
         if not isinstance(call_tool_dict, dict):
             raise self._error(
-                "The content of <tool_call> must be a JSON object.")
+                "The content of <tool_call> must be a JSON object."
+            )
 
         if "name" not in call_tool_dict:
             raise self._error("Missing key 'name' in <tool_call>.")
 
         name = call_tool_dict["name"]
         if not isinstance(name, str):
-            raise self._error(
-                "Key 'name' in <tool_call> must be a string.")
+            raise self._error("Key 'name' in <tool_call> must be a string.")
 
         arguments = call_tool_dict.get("arguments", {})
         if not isinstance(arguments, dict):
             raise self._error(
-                "Key 'arguments' in <tool_call> must be a JSON object.")
+                "Key 'arguments' in <tool_call> must be a JSON object."
+            )
 
         code = build_tool_call(name, arguments)
 
@@ -216,6 +224,7 @@ class ReActExtractor(BaseExtractor):
         Action: read_file
         Action Input: {"filepath": "main.py"}
     """
+
     _ACTION = re.compile(r"^Action:[ \t]*(.+?)[ \t]*$", re.MULTILINE)
     _ACTION_INPUT = re.compile(r"^Action Input:[ \t]*", re.MULTILINE)
 
@@ -224,7 +233,8 @@ class ReActExtractor(BaseExtractor):
         """Build an error that shows the expected format to the LLM."""
         return CodeExtractionError(
             f"{detail} Your action was not executed. "
-            f"Expected:\n{_REACT_EXAMPLE}")
+            f"Expected:\n{_REACT_EXAMPLE}"
+        )
 
     def extract(self, text: str) -> CodeExtractionResult | None:
         """Return the first action as Python code, or None."""
@@ -241,13 +251,14 @@ class ReActExtractor(BaseExtractor):
             # fail.
             try:
                 data, _ = json.JSONDecoder().raw_decode(
-                    text[match_arguments_key.end():].lstrip())
+                    text[match_arguments_key.end() :].lstrip()
+                )
             except json.JSONDecodeError as e:
                 raise self._error(
-                    f"Invalid JSON in 'Action Input': {e}.") from e
+                    f"Invalid JSON in 'Action Input': {e}."
+                ) from e
             if not isinstance(data, dict):
-                raise self._error(
-                    "'Action Input' must be a JSON object.")
+                raise self._error("'Action Input' must be a JSON object.")
             arguments = data
 
         code = build_tool_call(name, arguments)
@@ -304,4 +315,5 @@ class CodeExtractor:
         raise CodeExtractionError(
             "No executable code found in your response, so nothing was "
             "executed. Write your reasoning, then exactly one Python code "
-            "block:\n```python\n# your code\n```")
+            "block:\n```python\n# your code\n```"
+        )

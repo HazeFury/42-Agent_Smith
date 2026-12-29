@@ -127,14 +127,12 @@ def search_code(
         nothing_found=f"No match for {pattern} in {file_pattern}.",
         could_not_run=f"Could not search for {pattern} in {file_pattern}.",
         search_root=search_root,
-        )
+    )
 
 
 def search_function_or_class_definition_in_code(
-        runner: LocalRunner | DockerManager,
-        testbed_path: str,
-        name: str
-        ) -> str:
+    runner: LocalRunner | DockerManager, testbed_path: str, name: str
+) -> str:
     """Find where a function or a class is defined.
 
     Only the Python files are searched. Methods and async functions are found
@@ -162,7 +160,7 @@ def search_function_or_class_definition_in_code(
         r"^[[:space:]]*(async[[:space:]]+)?(def|class)[[:space:]]+"
         f"{name}"
         r"\b"
-        )
+    )
     # --extended-regexp is needed for patterns such as "(def|class)".
     argv = ["grep", "--recursive", "--line-number", "--extended-regexp"]
     argv += ["--include=*.py"]
@@ -174,19 +172,19 @@ def search_function_or_class_definition_in_code(
         testbed_path=testbed_path,
         grep_args=argv,
         nothing_found=f"No definition of {name} found in the repository. "
-                      f"It may come from a dependency; search_code shows "
-                      f"where it is used.",
-        could_not_run=f"Could not search for {name} in /testbed."
+        f"It may come from a dependency; search_code shows "
+        f"where it is used.",
+        could_not_run=f"Could not search for {name} in /testbed.",
     )
 
 
 def find_references(
-        runner: LocalRunner | DockerManager,
-        testbed_path: str,
-        name: str,
-        filepath: str,
-        line: int,
-        ) -> str:
+    runner: LocalRunner | DockerManager,
+    testbed_path: str,
+    name: str,
+    filepath: str,
+    line: int,
+) -> str:
     """Find where a function or a class is used.
 
     Only the Python files are searched. This is a text search: it also returns

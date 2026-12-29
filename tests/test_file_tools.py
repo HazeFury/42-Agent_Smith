@@ -153,12 +153,7 @@ def test_list_files_refuses_a_directory_that_does_not_exist(
 def indented(repo: Path) -> Path:
     """A file whose indentation must survive the trip."""
     path = repo / "src" / "deep.py"
-    path.write_text(
-        "def f():\n"
-        "    if x:\n"
-        "        return 1\n"
-        "    return 0\n"
-    )
+    path.write_text("def f():\n    if x:\n        return 1\n    return 0\n")
     return path
 
 
@@ -248,8 +243,11 @@ def test_read_file_accepts_exactly_the_maximum_range(
 ) -> None:
     """The range is inclusive: 1..200 is 200 lines, not 201."""
     read_file(
-        runner, runner.testbed_path, "/testbed/src/deep.py",
-        1, MAX_LINES_TO_READ,
+        runner,
+        runner.testbed_path,
+        "/testbed/src/deep.py",
+        1,
+        MAX_LINES_TO_READ,
     )
 
 
@@ -258,8 +256,11 @@ def test_read_file_refuses_one_line_more_than_the_maximum(
 ) -> None:
     with pytest.raises(ToolError) as err:
         read_file(
-            runner, runner.testbed_path, "/testbed/src/deep.py",
-            1, MAX_LINES_TO_READ + 1,
+            runner,
+            runner.testbed_path,
+            "/testbed/src/deep.py",
+            1,
+            MAX_LINES_TO_READ + 1,
         )
     assert str(MAX_LINES_TO_READ + 1) in str(err.value)
 

@@ -146,7 +146,8 @@ def run_tests(
                     # The LLM may print values to check them: send them back.
                     shown = " ".join(res.stdout.split())[:MAX_LINE_CHARS]
                     lines.append(
-                        f"PASS: {test} -> {shown}" if shown
+                        f"PASS: {test} -> {shown}"
+                        if shown
                         else f"PASS: {test}"
                     )
                 elif SANDBOX_TIMEOUT_TEXT in (res.error or ""):

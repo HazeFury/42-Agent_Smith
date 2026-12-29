@@ -28,18 +28,11 @@ def test_state_persistence_across_executions() -> None:
     config = SandboxConfig(max_execution_time_seconds=5)
     with SandboxRunner(config) as runner:
         # Step 1: Define variable and function
-        res1 = runner.execute(
-            "counter = 10\n"
-            "def double(v):\n"
-            "    return v * 2"
-        )
+        res1 = runner.execute("counter = 10\ndef double(v):\n    return v * 2")
         assert res1.success is True
 
         # Step 2: Use previously defined variable and function
-        res2 = runner.execute(
-            "counter = double(counter)\n"
-            "print(counter)"
-        )
+        res2 = runner.execute("counter = double(counter)\nprint(counter)")
         assert res2.success is True
         assert "20" in res2.stdout
 
@@ -48,10 +41,7 @@ def test_final_answer_interception() -> None:
     """Verify that final_answer() signals task completion with solution."""
     config = SandboxConfig(max_execution_time_seconds=5)
     with SandboxRunner(config) as runner:
-        code = (
-            "solution = 'def solve(): return 42'\n"
-            "final_answer(solution)"
-        )
+        code = "solution = 'def solve(): return 42'\nfinal_answer(solution)"
         result = runner.execute(code)
         assert result.success is True
         assert result.is_final_answer is True
@@ -60,6 +50,7 @@ def test_final_answer_interception() -> None:
 
 def test_custom_tools_namespace() -> None:
     """Verify tools provided in tools_namespace are callable in sandbox."""
+
     def custom_add(a: int, b: int) -> int:
         return a + b
 
@@ -67,8 +58,7 @@ def test_custom_tools_namespace() -> None:
     tools = {"custom_add": custom_add}
     with SandboxRunner(config, tools_namespace=tools) as runner:
         result = runner.execute(
-            "res = custom_add(15, 27)\n"
-            "print(f'Sum: {res}')"
+            "res = custom_add(15, 27)\nprint(f'Sum: {res}')"
         )
         assert result.success is True
         assert "Sum: 42" in result.stdout
@@ -194,13 +184,13 @@ def test_reset_clears_namespace() -> None:
 
 def test_startup_failure_is_explained() -> None:
     """Without its protections the worker does not start at all."""
-    config = SandboxConfig(max_memory_mb=10 ** 18)  # refused by Linux
+    config = SandboxConfig(max_memory_mb=10**18)  # refused by Linux
     with pytest.raises(RuntimeError, match="max_memory_mb"):
         SandboxRunner(config)
 
 
 def test_refused_code_never_reaches_the_worker(
-    monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A refusal of the static check is returned and nothing is executed."""
     config = SandboxConfig(max_execution_time_seconds=5)
@@ -216,9 +206,15 @@ def test_refused_code_never_reaches_the_worker(
     assert after.stdout == "unchanged\n"
 
 
-@pytest.mark.parametrize("data", [
-    None, "text", {"execution_time_ms": "abc"}, {"stdout": ["not", "text"]},
-])
+@pytest.mark.parametrize(
+    "data",
+    [
+        None,
+        "text",
+        {"execution_time_ms": "abc"},
+        {"stdout": ["not", "text"]},
+    ],
+)
 def test_malformed_result_restarts_the_worker(
     data: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -243,6 +239,7 @@ def test_malformed_result_restarts_the_worker(
 
 def test_circular_tool_result_is_an_ordinary_error() -> None:
     """A tool result that JSON cannot hold must not break the sandbox."""
+
     def circular() -> list[Any]:
         value: list[Any] = []
         value.append(value)
@@ -263,6 +260,7 @@ class Interruption(BaseException):
 @pytest.fixture
 def interrupted_runner() -> Iterator[SandboxRunner]:
     """Sandbox whose parent gets an exception from SIGALRM or a tool."""
+
     def interrupt(*_: object) -> None:
         raise Interruption
 
@@ -276,11 +274,14 @@ def interrupted_runner() -> Iterator[SandboxRunner]:
             signal.signal(signal.SIGALRM, previous)
 
 
-@pytest.mark.parametrize("code", [
-    "for _ in range(10 ** 7):\n    pass\nprint('stale')",
-    # The worker waits for the answer of the tool, which never comes.
-    "interrupted()",
-])
+@pytest.mark.parametrize(
+    "code",
+    [
+        "for _ in range(10 ** 7):\n    pass\nprint('stale')",
+        # The worker waits for the answer of the tool, which never comes.
+        "interrupted()",
+    ],
+)
 @pytest.mark.parametrize("reset", [False, True])
 def test_stale_result_is_never_returned(
     interrupted_runner: SandboxRunner, code: str, reset: bool

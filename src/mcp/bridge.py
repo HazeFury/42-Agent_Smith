@@ -18,13 +18,15 @@ from src.mcp.client import MCPClient
 
 logger = get_logger(__name__)
 
-RESERVED_NAMES = frozenset({
-    "final_answer",
-    "mcp_list_resources",
-    "mcp_read_resource",
-    "mcp_list_prompts",
-    "mcp_get_prompt",
-})
+RESERVED_NAMES = frozenset(
+    {
+        "final_answer",
+        "mcp_list_resources",
+        "mcp_read_resource",
+        "mcp_list_prompts",
+        "mcp_get_prompt",
+    }
+)
 """Names already used in the sandbox: final_answer and the MCP helpers."""
 
 PREFIX = "mcp_"
@@ -76,7 +78,8 @@ def python_tool_names(mcp_names: Iterable[str]) -> Dict[str, str]:
         if python_name != mcp_name:
             logger.warning(
                 "MCP tool %r is available in the sandbox as %r",
-                mcp_name, python_name,
+                mcp_name,
+                python_name,
             )
         mapping[python_name] = mcp_name
     return mapping
@@ -94,7 +97,8 @@ def _is_json_serializable(value: Any) -> bool:
 def _text_of(result: CallToolResult) -> str:
     """Join the text parts of a tool result."""
     return "\n".join(
-        block.text for block in result.content
+        block.text
+        for block in result.content
         if isinstance(block, mcp_types.TextContent)
     )
 
@@ -136,8 +140,7 @@ def _make_tool_function(
         for key, value in kwargs.items():
             if key in arguments:
                 raise TypeError(
-                    f"{python_name}() got multiple values for argument "
-                    f"{key!r}"
+                    f"{python_name}() got multiple values for argument {key!r}"
                 )
             arguments[key] = value
         return _to_json_value(mcp_name, client.call_tool(mcp_name, arguments))
@@ -156,23 +159,30 @@ def _make_mcp_helpers(client: MCPClient) -> Dict[str, Callable[..., Any]]:
     def mcp_list_resources() -> List[Dict[str, Any]]:
         """List the resources of the server: [{uri, name, description}]."""
         return [
-            {"uri": str(res.uri), "name": res.name,
-             "description": res.description}
+            {
+                "uri": str(res.uri),
+                "name": res.name,
+                "description": res.description,
+            }
             for res in client.list_resources()
         ]
 
     def mcp_read_resource(uri: str) -> str:
         """Return the text of a resource."""
         return "\n".join(
-            part.text for part in client.read_resource(uri)
+            part.text
+            for part in client.read_resource(uri)
             if isinstance(part, mcp_types.TextResourceContents)
         )
 
     def mcp_list_prompts() -> List[Dict[str, Any]]:
         """List the prompts of the server: [{name, description, arguments}]."""
         return [
-            {"name": prompt.name, "description": prompt.description,
-             "arguments": [arg.name for arg in prompt.arguments or []]}
+            {
+                "name": prompt.name,
+                "description": prompt.description,
+                "arguments": [arg.name for arg in prompt.arguments or []],
+            }
             for prompt in client.list_prompts()
         ]
 
@@ -180,7 +190,8 @@ def _make_mcp_helpers(client: MCPClient) -> Dict[str, Callable[..., Any]]:
         """Return the text of a prompt, filled with its arguments."""
         result = client.get_prompt(name, arguments)
         return "\n".join(
-            message.content.text for message in result.messages
+            message.content.text
+            for message in result.messages
             if isinstance(message.content, mcp_types.TextContent)
         )
 

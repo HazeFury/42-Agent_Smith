@@ -21,8 +21,7 @@ def test_singular_variable(monkeypatch: pytest.MonkeyPatch) -> None:
     assert find_api_keys(URL) == ["a"]
 
 
-def test_missing_key_is_not_an_error(
-        monkeypatch: pytest.MonkeyPatch) -> None:
+def test_missing_key_is_not_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
     """An unconfigured provider is skipped by the rotation, not fatal."""
     monkeypatch.delenv("GROQ_API_KEYS", raising=False)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)

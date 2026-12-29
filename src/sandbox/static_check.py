@@ -12,19 +12,40 @@ from src.models.models_public import SandboxConfig
 
 # Attributes that lead from any object to the internals of Python, and from
 # there to everything the sandbox removed.
-FORBIDDEN_ATTRIBUTES = frozenset({
-    # From a class to every class loaded in the process.
-    "__base__", "__bases__", "__mro__", "__subclasses__",
-    # From a function to its module, its code and its variables.
-    "__globals__", "__builtins__", "__code__", "__closure__", "__self__",
-    # Reading any attribute under a computed name.
-    "__dict__", "__getattribute__",
-    # From a module to its loader.
-    "__loader__", "__spec__",
-    # From an error or a generator to the running frames.
-    "tb_frame", "f_back", "f_builtins", "f_code", "f_globals", "f_locals",
-    "gi_code", "gi_frame", "cr_code", "cr_frame", "ag_code", "ag_frame",
-})
+FORBIDDEN_ATTRIBUTES = frozenset(
+    {
+        # From a class to every class loaded in the process.
+        "__base__",
+        "__bases__",
+        "__mro__",
+        "__subclasses__",
+        # From a function to its module, its code and its variables.
+        "__globals__",
+        "__builtins__",
+        "__code__",
+        "__closure__",
+        "__self__",
+        # Reading any attribute under a computed name.
+        "__dict__",
+        "__getattribute__",
+        # From a module to its loader.
+        "__loader__",
+        "__spec__",
+        # From an error or a generator to the running frames.
+        "tb_frame",
+        "f_back",
+        "f_builtins",
+        "f_code",
+        "f_globals",
+        "f_locals",
+        "gi_code",
+        "gi_frame",
+        "cr_code",
+        "cr_frame",
+        "ag_code",
+        "ag_frame",
+    }
+)
 
 
 def import_refusal(name: str, config: SandboxConfig) -> str:

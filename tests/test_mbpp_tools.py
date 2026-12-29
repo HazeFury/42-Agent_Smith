@@ -86,10 +86,12 @@ def test_exit_in_the_tested_code_is_a_failure(name: str) -> None:
 
 def test_too_much_memory_stops_the_run() -> None:
     """The next tests would fail only because f no longer exists."""
-    data = _decode(run_tests(
-        "def f(n):\n    return len(bytearray(n))",
-        ["assert f(1000 ** 3) == 1000 ** 3", "assert f(1) == 1"],
-    ))
+    data = _decode(
+        run_tests(
+            "def f(n):\n    return len(bytearray(n))",
+            ["assert f(1000 ** 3) == 1000 ** 3", "assert f(1) == 1"],
+        )
+    )
     assert data["success"] is False
     assert "MEMORY LIMIT (512 MB)" in data["output"]
     assert "NameError" not in data["output"]

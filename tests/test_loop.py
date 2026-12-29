@@ -59,9 +59,7 @@ class FakeLLM:
 class FakeSandbox:
     """Return the scripted results in order and record the code."""
 
-    def __init__(
-        self, results: list[ExecutionResult | BaseException]
-    ) -> None:
+    def __init__(self, results: list[ExecutionResult | BaseException]) -> None:
         self.results = list(results)
         self.executed: list[str] = []
         self.remaining_task_seconds: list[float | None] = []
@@ -123,7 +121,10 @@ def test_observation_is_sent_back_to_the_llm() -> None:
     run(llm, sandbox)
 
     assert [m["role"] for m in llm.histories[1]] == [
-        "system", "user", "assistant", "user"
+        "system",
+        "user",
+        "assistant",
+        "user",
     ]
     assert llm.histories[1][2]["content"] == CODE
     assert llm.histories[1][3]["content"] == "Observation:\n42"
@@ -254,7 +255,9 @@ class OvershootingLLM(FakeLLM):
         super().generate(messages, stop_sequences, max_tokens, task_timeout)
         assert max_tokens is not None
         return LLMResponse(
-            text=CODE, input_tokens=10, output_tokens=max_tokens + 75,
+            text=CODE,
+            input_tokens=10,
+            output_tokens=max_tokens + 75,
             request_time_ms=1.0,
         )
 
@@ -309,7 +312,9 @@ class DenseInputLLM(FakeLLM):
         super().generate(messages, stop_sequences, max_tokens, task_timeout)
         chars = sum(len(message["content"]) for message in messages)
         return LLMResponse(
-            text=CODE, input_tokens=round(chars / 2.57), output_tokens=5,
+            text=CODE,
+            input_tokens=round(chars / 2.57),
+            output_tokens=5,
             request_time_ms=1.0,
         )
 
@@ -342,12 +347,19 @@ def test_history_keeps_only_the_last_two_exchanges() -> None:
 
     first_call, fourth_call = llm.histories[0], llm.histories[3]
     assert [m["role"] for m in fourth_call] == [
-        "system", "user", "assistant", "user", "assistant", "user"
+        "system",
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
     ]
     assert fourth_call[:2] == first_call
     assert [m["content"] for m in fourth_call[2:]] == [
-        replies[1], "Observation:\ntwo",
-        replies[2], "Observation:\nthree",
+        replies[1],
+        "Observation:\ntwo",
+        replies[2],
+        "Observation:\nthree",
     ]
 
 
@@ -473,7 +485,8 @@ def test_attempts_of_a_failed_call_are_counted() -> None:
 
 def test_old_exchanges_can_be_kept_without_their_observation() -> None:
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": "s"}, {"role": "user", "content": "t"},
+        {"role": "system", "content": "s"},
+        {"role": "user", "content": "t"},
     ]
     for n in range(1, 5):
         messages += [
@@ -487,9 +500,14 @@ def test_old_exchanges_can_be_kept_without_their_observation() -> None:
         "call the tool again if you need it]"
     )
     assert [m["content"] for m in messages[2:]] == [
-        "thought 1", removed, "thought 2", removed,
-        "thought 3", "Observation:\n3\nend",
-        "thought 4", "Observation:\n4\nend",
+        "thought 1",
+        removed,
+        "thought 2",
+        removed,
+        "thought 3",
+        "Observation:\n3\nend",
+        "thought 4",
+        "Observation:\n4\nend",
     ]
 
 
@@ -513,9 +531,7 @@ def test_reminders_follow_the_observation_but_not_the_answer() -> None:
 
 
 @pytest.mark.parametrize("exc", [SystemExit(0), KeyboardInterrupt()])
-def test_exit_in_the_generated_code_stops_the_loop(
-    exc: BaseException
-) -> None:
+def test_exit_in_the_generated_code_stops_the_loop(exc: BaseException) -> None:
     """The run ends properly: the solution and its metrics are returned."""
     llm = FakeLLM([CODE, CODE])
 

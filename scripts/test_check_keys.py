@@ -1,10 +1,10 @@
 """Tests for the check of the API keys, without any network access."""
 
+import check_keys as script
 import httpx
 import pytest
-
-import check_keys as script
 from check_keys import check_keys, mask, probe_key
+
 from src.llm.providers import (
     PROVIDERS_AND_MODELS_MBPP,
     PROVIDERS_AND_MODELS_SWEBENCH,
@@ -100,6 +100,7 @@ def test_the_models_of_both_benchmarks_are_checked_once(
 
     assert script.main() == 0
     assert set(checked) == {
-        *PROVIDERS_AND_MODELS_MBPP, *PROVIDERS_AND_MODELS_SWEBENCH
+        *PROVIDERS_AND_MODELS_MBPP,
+        *PROVIDERS_AND_MODELS_SWEBENCH,
     }
     assert len(checked) == len(set(checked))

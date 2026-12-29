@@ -11,15 +11,15 @@ from pathlib import Path
 import pytest
 
 from src.core.exceptions import ToolError
-from src.tools.local_runner import LocalRunner
 from src.models.models_private import CommandResult
-from src.tools.swebench_tools.file_tools import edit_file
+from src.tools.local_runner import LocalRunner
 from src.tools.swebench_tools.execution_tools import (
     EVAL_SCRIPT_PATH,
     get_patch,
     run_command,
     run_tests,
 )
+from src.tools.swebench_tools.file_tools import edit_file
 
 
 @pytest.fixture
@@ -27,12 +27,7 @@ def repo(tmp_path: Path) -> Path:
     """A repository with a Python file and a file that is not Python."""
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "mail.py").write_text(
-        "def validate(x):\n"
-        "    return x\n"
-        "\n"
-        "\n"
-        "def other(x):\n"
-        "    return x\n"
+        "def validate(x):\n    return x\n\n\ndef other(x):\n    return x\n"
     )
     (tmp_path / "docs.rst").write_text("Title\n=====\n\nSome text.\n")
     return tmp_path
@@ -52,8 +47,11 @@ def test_the_text_is_replaced_in_the_file(
     repo: Path,
 ) -> None:
     edit_file(
-        runner, str(repo), "/testbed/src/mail.py",
-        "def validate(x):", "def validate(x, strict):",
+        runner,
+        str(repo),
+        "/testbed/src/mail.py",
+        "def validate(x):",
+        "def validate(x, strict):",
     )
 
     assert "def validate(x, strict):" in _content(repo)
@@ -66,17 +64,15 @@ def test_only_the_asked_text_changes(
 ) -> None:
     """The rest of the file must come back byte for byte."""
     edit_file(
-        runner, str(repo), "/testbed/src/mail.py",
-        "def validate(x):", "def validate(y):",
+        runner,
+        str(repo),
+        "/testbed/src/mail.py",
+        "def validate(x):",
+        "def validate(y):",
     )
 
     assert _content(repo) == (
-        "def validate(y):\n"
-        "    return x\n"
-        "\n"
-        "\n"
-        "def other(x):\n"
-        "    return x\n"
+        "def validate(y):\n    return x\n\n\ndef other(x):\n    return x\n"
     )
 
 
@@ -85,8 +81,11 @@ def test_an_empty_new_str_deletes_the_text(
     repo: Path,
 ) -> None:
     edit_file(
-        runner, str(repo), "/testbed/src/mail.py",
-        "\n\ndef other(x):\n    return x\n", "",
+        runner,
+        str(repo),
+        "/testbed/src/mail.py",
+        "\n\ndef other(x):\n    return x\n",
+        "",
     )
 
     assert "other" not in _content(repo)
@@ -98,7 +97,9 @@ def test_a_multiline_new_str_is_written_as_it_is(
     repo: Path,
 ) -> None:
     edit_file(
-        runner, str(repo), "/testbed/src/mail.py",
+        runner,
+        str(repo),
+        "/testbed/src/mail.py",
         "    return x\n\n",
         "    if x is None:\n        raise ValueError\n    return x\n\n",
     )
@@ -114,8 +115,11 @@ def test_the_indentation_is_kept_to_the_byte(
     (tmp_path / "tabbed.py").write_text("def f():\n\treturn 1\n")
 
     edit_file(
-        LocalRunner(str(tmp_path)), str(tmp_path), "/testbed/tabbed.py",
-        "return 1", "return 2",
+        LocalRunner(str(tmp_path)),
+        str(tmp_path),
+        "/testbed/tabbed.py",
+        "return 1",
+        "return 2",
     )
 
     assert (tmp_path / "tabbed.py").read_text() == "def f():\n\treturn 2\n"
@@ -135,8 +139,11 @@ def test_the_text_is_matched_literally_not_as_a_pattern(
     (tmp_path / "m.py").write_text(f"# {special}\nvalue = 1\n")
 
     edit_file(
-        LocalRunner(str(tmp_path)), str(tmp_path), "/testbed/m.py",
-        special, "replaced",
+        LocalRunner(str(tmp_path)),
+        str(tmp_path),
+        "/testbed/m.py",
+        special,
+        "replaced",
     )
 
     assert "replaced" in (tmp_path / "m.py").read_text()
@@ -166,8 +173,11 @@ def test_a_text_that_appears_twice_is_refused_and_says_how_many(
 
     with pytest.raises(ToolError) as err:
         edit_file(
-            runner, str(repo), "/testbed/src/mail.py",
-            "    return x\n", "    return 0\n",
+            runner,
+            str(repo),
+            "/testbed/src/mail.py",
+            "    return x\n",
+            "    return 0\n",
         )
 
     assert "appears 2 times" in str(err.value)
@@ -242,8 +252,11 @@ def test_a_good_edit_says_so_and_nothing_more(
     repo: Path,
 ) -> None:
     output = edit_file(
-        runner, str(repo), "/testbed/src/mail.py",
-        "return x\n\n", "return x + 1\n\n",
+        runner,
+        str(repo),
+        "/testbed/src/mail.py",
+        "return x\n\n",
+        "return x + 1\n\n",
     )
 
     assert output == "Edited /testbed/src/mail.py."
@@ -254,8 +267,11 @@ def test_a_broken_edit_is_reported_with_its_line(
     repo: Path,
 ) -> None:
     output = edit_file(
-        runner, str(repo), "/testbed/src/mail.py",
-        "    return x\n\n\n", "    return x +\n\n\n",
+        runner,
+        str(repo),
+        "/testbed/src/mail.py",
+        "    return x\n\n\n",
+        "    return x +\n\n\n",
     )
 
     assert "SyntaxError" in output
@@ -269,8 +285,11 @@ def test_a_broken_edit_keeps_the_change(
 ) -> None:
     """The edit is reported but not undone: the LLM can fix it."""
     edit_file(
-        runner, str(repo), "/testbed/src/mail.py",
-        "    return x\n\n\n", "    return x +\n\n\n",
+        runner,
+        str(repo),
+        "/testbed/src/mail.py",
+        "    return x\n\n\n",
+        "    return x +\n\n\n",
     )
 
     assert "return x +\n" in _content(repo)
@@ -298,8 +317,11 @@ def test_the_check_parses_and_does_not_run_the_file(
     (tmp_path / "loud.py").write_text("print('RAN')\nvalue = 1\n")
 
     edit_file(
-        LocalRunner(str(tmp_path)), str(tmp_path), "/testbed/loud.py",
-        "value = 1", "value = 2",
+        LocalRunner(str(tmp_path)),
+        str(tmp_path),
+        "/testbed/loud.py",
+        "value = 1",
+        "value = 2",
     )
 
     assert "RAN" not in capfd.readouterr().out
@@ -381,9 +403,7 @@ def test_a_script_whose_markers_are_not_traced_still_works(
     anywhere: LocalRunner,
 ) -> None:
     """Without ``set -x`` there is no marker: the raw output is returned."""
-    output = run_tests(
-        anywhere, _script("echo 'test_a PASSED'", trace=False)
-    )
+    output = run_tests(anywhere, _script("echo 'test_a PASSED'", trace=False))
 
     assert "markers not found" in output
     assert "test_a PASSED" in output
@@ -415,9 +435,7 @@ def test_a_script_without_markers_falls_back_to_the_raw_end(
 def test_a_script_with_only_the_first_marker_falls_back(
     anywhere: LocalRunner,
 ) -> None:
-    output = run_tests(
-        anywhere, f"echo '{START}'\necho 'test_a PASSED'"
-    )
+    output = run_tests(anywhere, f"echo '{START}'\necho 'test_a PASSED'")
 
     assert "markers not found" in output
     assert "test_a PASSED" in output
@@ -459,9 +477,7 @@ def test_a_long_test_output_keeps_its_end(
 
     output = run_tests(
         anywhere,
-        _script(
-            "printf 'first\\nmiddle\\nlast\\n1 failed, 2 passed\\n'"
-        ),
+        _script("printf 'first\\nmiddle\\nlast\\n1 failed, 2 passed\\n'"),
     )
 
     assert "1 failed, 2 passed" in output
@@ -629,8 +645,7 @@ def test_the_file_mode_noise_is_turned_off(
     get_patch(runner)
 
     assert calls == [
-        "git add -A && git -c core.fileMode=false diff HEAD"
-        "|use_conda=False"
+        "git add -A && git -c core.fileMode=false diff HEAD|use_conda=False"
     ]
 
 
@@ -734,9 +749,7 @@ def test_the_workdir_defaults_to_the_repository_root(
     assert "docs.rst" in _section(output, "stdout")
 
 
-@pytest.mark.parametrize(
-    "escaping", ["/etc", "/testbed/../..", "../../etc"]
-)
+@pytest.mark.parametrize("escaping", ["/etc", "/testbed/../..", "../../etc"])
 def test_a_workdir_outside_the_repository_is_refused(
     runner: LocalRunner,
     repo: Path,
@@ -762,9 +775,7 @@ def test_a_command_that_hangs_says_so_and_not_124(
     repo: Path,
 ) -> None:
     """The LLM would not know that the exit code 124 means a timeout."""
-    output = run_command(
-        runner, str(repo), "sleep 5", inner_timeout=0.3
-    )
+    output = run_command(runner, str(repo), "sleep 5", inner_timeout=0.3)
 
     assert _section(output, "exit_code") == "timed out after 0.3s"
 
@@ -792,46 +803,55 @@ def test_conda_is_left_on(
     assert seen == [True]
 
 
-@pytest.mark.parametrize("command", [
-    "rm -rf .",
-    "rm -r src",
-    "rm -fr /testbed",
-    "rm -R build",
-    "rm --recursive build",
-    "ls && rm -rf build",
-    "git reset --hard",
-    "git reset --hard HEAD~1",
-    "git clean -fd",
-    "git checkout .",
-    "git checkout -- .",
-    "git restore .",
-    "git stash",
-    "sudo ls",
-    "dd if=/dev/zero of=/dev/sda",
-])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "rm -rf .",
+        "rm -r src",
+        "rm -fr /testbed",
+        "rm -R build",
+        "rm --recursive build",
+        "ls && rm -rf build",
+        "git reset --hard",
+        "git reset --hard HEAD~1",
+        "git clean -fd",
+        "git checkout .",
+        "git checkout -- .",
+        "git restore .",
+        "git stash",
+        "sudo ls",
+        "dd if=/dev/zero of=/dev/sda",
+    ],
+)
 def test_a_destructive_command_is_refused_and_not_run(
-        runner: LocalRunner, repo: Path, command: str) -> None:
+    runner: LocalRunner, repo: Path, command: str
+) -> None:
     with pytest.raises(ToolError, match="Command refused"):
         run_command(runner, str(repo), command)
 
 
-@pytest.mark.parametrize("command", [
-    "rm nothing.txt",
-    "rm -f nothing.txt",
-    "git checkout -- src/mail.py",
-    "git diff",
-    "git status",
-    "echo confirm",
-    "grep -rn firmware .",
-])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "rm nothing.txt",
+        "rm -f nothing.txt",
+        "git checkout -- src/mail.py",
+        "git diff",
+        "git status",
+        "echo confirm",
+        "grep -rn firmware .",
+    ],
+)
 def test_an_ordinary_command_is_not_refused(
-        runner: LocalRunner, repo: Path, command: str) -> None:
+    runner: LocalRunner, repo: Path, command: str
+) -> None:
     output = run_command(runner, str(repo), command)
     assert "--- exit_code ---" in output
 
 
 def test_a_refused_command_leaves_the_repository_untouched(
-        runner: LocalRunner, repo: Path) -> None:
+    runner: LocalRunner, repo: Path
+) -> None:
     with pytest.raises(ToolError):
         run_command(runner, str(repo), "rm -rf src")
     assert (repo / "src").exists()

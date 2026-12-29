@@ -213,7 +213,9 @@ class MCPClient:
         """List the resources of the server."""
         return self._call(lambda client: client.list_resources())
 
-    def read_resource(self, uri: str) -> List[
+    def read_resource(
+        self, uri: str
+    ) -> List[
         Union[mcp_types.TextResourceContents, mcp_types.BlobResourceContents]
     ]:
         """Read a resource from its URI."""

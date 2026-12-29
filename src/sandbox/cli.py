@@ -139,8 +139,7 @@ def load_config(path: Optional[str]) -> SandboxConfig:
         config = SandboxConfig.model_validate_json(text)
     except ValidationError as exc:
         raise CLIError(
-            f"invalid config file {path!r}:\n"
-            f"{_format_validation_error(exc)}"
+            f"invalid config file {path!r}:\n{_format_validation_error(exc)}"
         ) from exc
     # model_validate_json succeeded, so the top level is a JSON object.
     unknown = sorted(set(json.loads(text)) - set(SandboxConfig.model_fields))
@@ -186,7 +185,8 @@ def build_mcp_spec(
     try:
         if stdio_command is not None:
             return MCPServerSpec.from_stdio_command(
-                stdio_command, env=forwarded_environment())
+                stdio_command, env=forwarded_environment()
+            )
         if server_url is not None:
             return MCPServerSpec.from_url(server_url)
     except ValidationError as exc:
@@ -439,8 +439,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         )
         return 1
     except (OSError, RuntimeError) as exc:
-        print(f"sandbox: error: cannot start the sandbox: {exc}",
-              file=sys.stderr)
+        print(
+            f"sandbox: error: cannot start the sandbox: {exc}", file=sys.stderr
+        )
         return 1
 
     with runner:
