@@ -142,7 +142,7 @@ def test_only_the_first_sentence_is_kept() -> None:
 
 
 def test_estimate_tokens_is_chars_divided_by_three() -> None:
-    """The estimate uses CHARS_PER_TOKEN = 3, like the agent loop."""
+    """The manual is prose: its ratio is not the one of the agent loop."""
     assert estimate_tokens("x" * 30) == 10
     assert estimate_tokens("") == 0
 

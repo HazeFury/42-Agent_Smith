@@ -12,7 +12,6 @@ from typing import Any, Dict, List, Optional
 
 import mcp.types as mcp_types
 
-from src.core.loop import CHARS_PER_TOKEN
 from src.mcp.bridge import python_tool_names
 from src.models.models_public import SandboxConfig
 
@@ -38,6 +37,9 @@ HELPERS_LINE = (
     "MCP helpers: mcp_list_resources(), mcp_read_resource(uri), "
     "mcp_list_prompts(), mcp_get_prompt(name, **arguments)."
 )
+# The manual is prose, less dense than the code of a history: the agent loop
+# has its own, lower ratio.
+CHARS_PER_TOKEN = 3
 
 
 def _type_of(schema: Dict[str, Any]) -> str:

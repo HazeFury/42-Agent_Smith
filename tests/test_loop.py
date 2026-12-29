@@ -296,6 +296,36 @@ def test_exhausted_input_budget_makes_no_llm_call() -> None:
     assert "Not enough input tokens left" in output.error
 
 
+class DenseInputLLM(FakeLLM):
+    """Bill the input at the densest ratio measured on real MBPP runs."""
+
+    def generate(
+        self,
+        messages: list[dict[str, Any]],
+        stop_sequences: list[str] | None = None,
+        max_tokens: int | None = None,
+        task_timeout: float | None = None,
+    ) -> LLMResponse:
+        super().generate(messages, stop_sequences, max_tokens, task_timeout)
+        chars = sum(len(message["content"]) for message in messages)
+        return LLMResponse(
+            text=CODE, input_tokens=round(chars / 2.57), output_tokens=5,
+            request_time_ms=1.0,
+        )
+
+
+@pytest.mark.parametrize("output_chars", range(200, 2001, 100))
+def test_a_dense_input_stays_within_the_limit(output_chars: int) -> None:
+    """The last call must not start if it can end above the limit."""
+    llm = DenseInputLLM([CODE] * 10)
+    sandbox = FakeSandbox([ExecutionResult(output="7" * output_chars)] * 10)
+
+    output = run(llm, sandbox, max_input_tokens=3000)
+
+    assert output.iterations > 1
+    assert output.total_input_tokens <= 3000
+
+
 def test_history_keeps_only_the_last_two_exchanges() -> None:
     replies = [f"```python\nprint({n})\n```" for n in (1, 2, 3, 4)]
     llm = FakeLLM(list(replies))

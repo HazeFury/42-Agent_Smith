@@ -36,8 +36,11 @@ OUTPUT_TOKENS_SAFETY_MARGIN = 100
 # left when its turn comes, rather than a share reserved in advance.
 MIN_REMAINING_LLM_SECONDS = 5.0
 MIN_REMAINING_SANDBOX_SECONDS = 3.0
-# Deliberately low, so that the estimate of the input tokens is rather high.
-CHARS_PER_TOKEN = 3
+# Deliberately low, so that the estimate of the input tokens is rather high:
+# too low an estimate starts a call that ends above the limit. Measured on
+# 96 MBPP calls: 3.6 on a first call, but down to 2.57 once the history is
+# full of code and digits.
+CHARS_PER_TOKEN = 2.25
 
 
 class LLMClient(Protocol):
@@ -72,7 +75,7 @@ def estimate_input_tokens(messages: list[dict[str, Any]]) -> int:
         The total number of characters divided by CHARS_PER_TOKEN.
     """
     chars = sum(len(message["content"]) for message in messages)
-    return chars // CHARS_PER_TOKEN
+    return int(chars / CHARS_PER_TOKEN)
 
 
 def trim_history(
