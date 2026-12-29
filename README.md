@@ -332,7 +332,7 @@ The agent must find the solution by itself. The task container has no network, a
 
 ### Known limits
 
-- **The worker runs on the host.** A container or a virtual machine would isolate it better, but the subject asks for a sandbox made only with standard Python libraries.
+- **The worker runs on the host.** A container or a virtual machine would isolate it better, but the subject asks for a sandbox made only with standard Python libraries. An audit hook, memory and time limits, and an emptied environment keep it safe for the task.
 - **The list of refused shell commands is not complete.** For example, `run_command` refuses `rm -r` but not `find -delete`. The real protection is the task container: it has no network and is deleted after the task.
 - **The tools do not check symbolic links.** A link in the repository could lead to a file outside it. In the agent, this file is still inside the container.
 
@@ -372,7 +372,7 @@ Three choices apply to all these tools:
 
 - **One code, two places.** The same tools work in the Docker container or in a local directory (`TESTBED_PATH`). The version tested alone is the version used by the agent.
 - **Paths stay in the repository.** The file and search tools refuse a path outside it.
-- **Errors help the LLM.** A tool explains what is wrong and what to do next, for example "Give more surrounding lines to point at one place".
+- **Errors help the LLM.** A tool explains what is wrong and what to do next, for example "The text is not in the file: read it again, it must match exactly".
 
 ## Benchmark results and analysis
 
