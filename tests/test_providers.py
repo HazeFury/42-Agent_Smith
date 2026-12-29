@@ -46,7 +46,7 @@ def test_one_client_per_key_of_the_only_provider(
 
     assert [client.base_url for client in clients] == [GEMINI, GEMINI]
     assert [client.api_key for client in clients] == ["a", "b"]
-    assert clients[0].model_name == "gemini-3.5-flash-lite"
+    assert clients[0].model_name == "gemini-3.1-flash-lite"
 
 
 def test_the_fallback_provider_comes_after_every_primary_key(
@@ -202,7 +202,7 @@ def test_the_environment_cannot_name_a_model(
 
     clients = built()
 
-    assert clients[0].model_name == "gemini-3.5-flash-lite"
+    assert clients[0].model_name == "gemini-3.1-flash-lite"
 
 
 def test_a_provider_outside_the_table_works_with_a_model(
@@ -251,7 +251,7 @@ def test_an_unknown_provider_is_reported(
 def test_naming_a_known_provider_keeps_its_model() -> None:
     """The table entry is reused, not rebuilt without its model."""
     assert chosen_providers(GEMINI)[0].model_default == (
-        "gemini-3.5-flash-lite"
+        "gemini-3.1-flash-lite"
     )
 
 

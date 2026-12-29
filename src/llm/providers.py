@@ -65,8 +65,13 @@ class ProviderAndModel:
 # solved 4 of them, at about 1 s per answer; NVIDIA finished 1 within
 # 100 s, its other calls all being cut at 30 s. Placed second, its two
 # keys could burn 60 s before Groq was tried.
+#
+# Gemini 3.1 replaced 3.5 the same day. On 74 tasks, 3.5 broke a token
+# limit 5 times, 3 of them by writing up to 813 tokens more than the
+# max_tokens it was given. 3.1 never did on 26 tasks, and solved 3 of the
+# 8 regression tasks (twice) where 3.5 solved 2.
 PROVIDERS_AND_MODELS_MBPP = [
-    ProviderAndModel(PROVIDER_URL_DEFAULT, "gemini-3.5-flash-lite"),
+    ProviderAndModel(PROVIDER_URL_DEFAULT, "gemini-3.1-flash-lite"),
     ProviderAndModel(
         "https://api.groq.com/openai/v1", "qwen/qwen3.8-27b"
     ),
@@ -81,8 +86,7 @@ PROVIDERS_AND_MODELS_MBPP = [
 # The same cascade cannot serve SWE-bench: 300 000 input tokens and
 # 900 s per task rule out entries that MBPP is happy with. Groq, for
 # one, caps at 8 000 tokens/min, so a single task exceeds what it will
-# serve in its whole window (documentation/steph_doc/
-# LLM_RANKING_CLAUDE_RESPONSE.md).
+# serve in its whole window.
 # Measured on 2026-12-28 on the 6 tasks of the exam pool, two runs each
 # (BENCHMARK_REPORT.md):
 #   gemini-3.1-flash-lite   12/12 passed,  5.2 iterations on average
