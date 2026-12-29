@@ -98,4 +98,8 @@ test:
 	@echo "Running test suite..."
 	@uv run pytest $(ARGS) -v
 
+<<<<<<< HEAD
 .PHONY: all install setup run eval eval-regression eval-swe build debug clean fclean re lint lint-strict test
+=======
+.PHONY: all install setup run eval eval-regression eval-swe run-agent build debug clean fclean re lint lint-strict test
+>>>>>>> dev
