@@ -45,9 +45,6 @@ check_untyped_defs = true
 pythonpath = ["."]
 testpaths = ["tests"]
 
-[tool.uv.sources]
-mazegenerator = { path = "mazegenerator-2.1.0-py3-none-any.whl" }
-
 [tool.ruff]
 # Set the maximum line length to 80 characters.
 line-length = 79
