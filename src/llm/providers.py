@@ -45,8 +45,6 @@ PROVIDERS_AND_MODELS_MBPP = [
         "https://integrate.api.nvidia.com/v1",
         "poolside/laguna-xs-2.1",
     ),
-    # Last, because its answers often caused errors in our tests.
-    ProviderAndModel("https://api.mistral.ai/v1", "codestral-2508"),
 ]
 
 # Sorted by success rate on the 6 exam tasks (see BENCHMARK_REPORT.md). Groq is

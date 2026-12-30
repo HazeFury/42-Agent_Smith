@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 640" width="920" height="640" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-labelledby="ttl dsc">
+  <title id="ttl">Time limits of Agent Smith</title>
+  <desc id="dsc">The agent stops its loop at its own deadline, 110 s for MBPP and 840 s for SWE-bench, before the limit of the subject, 120 s and 900 s. After this limit, the grader sends SIGTERM, then SIGKILL 10 s later. Each operation also has its own limit: 30 s or 90 s for one LLM call, 30 s for the code in the sandbox, 20 s or 330 s for one tool call, and 15 s or 300 s for run_tests. The deadline cuts all of them.</desc>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#334155"/>
+    </marker>
+  </defs>
+
+  <rect x="0.75" y="0.75" width="918.5" height="638.5" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <!-- 1. The whole task -->
+  <text x="30" y="40" font-size="18" font-weight="700" fill="#0f172a">1. The whole task has one deadline</text>
+
+  <g font-size="14" font-weight="700" text-anchor="middle">
+    <text x="130" y="76" fill="#334155">Start</text>
+    <text x="530" y="76" fill="#3730a3">Our deadline</text>
+    <text x="700" y="76" fill="#b91c1c">Time limit: SIGTERM</text>
+    <text x="850" y="76" fill="#b91c1c">SIGKILL</text>
+  </g>
+
+  <rect x="130" y="100" width="400" height="60" fill="#eef2ff" stroke="#6366f1" stroke-width="2"/>
+  <rect x="530" y="100" width="170" height="60" fill="#fffbeb" stroke="#f59e0b" stroke-width="2"/>
+  <rect x="700" y="100" width="150" height="60" fill="#fef2f2" stroke="#dc2626" stroke-width="2" stroke-dasharray="7 5"/>
+  <g text-anchor="middle">
+    <text x="330" y="126" font-size="16" font-weight="700" fill="#3730a3">Agent loop</text>
+    <text x="330" y="147" font-size="14" fill="#334155">ask the LLM, run its code, start again</text>
+    <text x="615" y="126" font-size="16" font-weight="700" fill="#92400e">Safety margin</text>
+    <text x="615" y="147" font-size="14" fill="#334155">save the solution</text>
+    <text x="775" y="126" font-size="16" font-weight="700" fill="#b91c1c">Task failed</text>
+    <text x="775" y="147" font-size="14" fill="#334155">only clean up</text>
+  </g>
+
+  <g stroke="#94a3b8" stroke-width="1.5">
+    <path d="M130,84 V172 M530,84 V172 M700,84 V172 M850,84 V172"/>
+  </g>
+
+  <g font-size="14" font-weight="700" fill="#475569">
+    <text x="30" y="192">MBPP</text>
+    <text x="30" y="216">SWE-bench</text>
+  </g>
+  <g font-size="15" font-weight="700" fill="#0f172a" text-anchor="middle">
+    <text x="130" y="192">0 s</text>
+    <text x="530" y="192">110 s</text>
+    <text x="700" y="192">120 s</text>
+    <text x="850" y="192">130 s</text>
+    <text x="130" y="216">0 s</text>
+    <text x="530" y="216">840 s</text>
+    <text x="700" y="216">900 s</text>
+    <text x="850" y="216">910 s</text>
+  </g>
+
+  <path d="M30,244 H890" stroke="#e2e8f0" stroke-width="1.5"/>
+
+  <!-- 2. Each operation -->
+  <text x="30" y="282" font-size="18" font-weight="700" fill="#0f172a">2. In the loop, each operation also has its own limit</text>
+
+  <!-- LLM call -->
+  <rect x="30" y="306" width="250" height="236" rx="12" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/>
+  <text x="155" y="338" text-anchor="middle" font-size="17" font-weight="700" fill="#0f172a">One LLM call</text>
+  <g text-anchor="middle">
+    <text x="95" y="368" font-size="13" fill="#475569">MBPP</text>
+    <text x="215" y="368" font-size="13" fill="#475569">SWE-bench</text>
+    <text x="95" y="395" font-size="22" font-weight="700" fill="#0f172a">30 s</text>
+    <text x="215" y="395" font-size="22" font-weight="700" fill="#0f172a">90 s</text>
+    <text x="155" y="432" font-size="14" font-weight="700" fill="#334155">Too long?</text>
+    <text x="155" y="454" font-size="14" fill="#334155">The agent tries another</text>
+    <text x="155" y="474" font-size="14" fill="#334155">key or provider</text>
+  </g>
+
+  <!-- Code -->
+  <rect x="335" y="306" width="250" height="236" rx="12" fill="#fff7ed" stroke="#f59e0b" stroke-width="2"/>
+  <text x="460" y="338" text-anchor="middle" font-size="17" font-weight="700" fill="#92400e">Code in the sandbox</text>
+  <g text-anchor="middle">
+    <text x="400" y="368" font-size="13" fill="#475569">MBPP</text>
+    <text x="520" y="368" font-size="13" fill="#475569">SWE-bench</text>
+    <text x="400" y="395" font-size="22" font-weight="700" fill="#92400e">30 s</text>
+    <text x="520" y="395" font-size="22" font-weight="700" fill="#92400e">30 s</text>
+    <text x="460" y="432" font-size="14" font-weight="700" fill="#334155">Too long?</text>
+    <text x="460" y="454" font-size="14" fill="#334155">The code is stopped,</text>
+    <text x="460" y="474" font-size="14" fill="#334155">the LLM reads the error</text>
+    <text x="460" y="516" font-size="14" font-style="italic" fill="#92400e">this clock pauses in a tool call</text>
+  </g>
+
+  <!-- Tool call -->
+  <rect x="640" y="306" width="250" height="236" rx="12" fill="#ecfeff" stroke="#0891b2" stroke-width="2"/>
+  <text x="765" y="338" text-anchor="middle" font-size="17" font-weight="700" fill="#155e75">One tool call (MCP)</text>
+  <g text-anchor="middle">
+    <text x="705" y="368" font-size="13" fill="#475569">MBPP</text>
+    <text x="825" y="368" font-size="13" fill="#475569">SWE-bench</text>
+    <text x="705" y="395" font-size="22" font-weight="700" fill="#155e75">20 s</text>
+    <text x="825" y="395" font-size="22" font-weight="700" fill="#155e75">330 s</text>
+  </g>
+  <rect x="654" y="412" width="222" height="116" rx="10" fill="#ffffff" stroke="#0891b2" stroke-width="1.5"/>
+  <g text-anchor="middle">
+    <text x="765" y="435" font-size="15" font-weight="700" fill="#155e75">run_tests</text>
+    <text x="705" y="463" font-size="19" font-weight="700" fill="#155e75">15 s</text>
+    <text x="825" y="463" font-size="19" font-weight="700" fill="#155e75">300 s</text>
+    <text x="765" y="491" font-size="14" fill="#334155">Stops first, so the</text>
+    <text x="765" y="511" font-size="14" fill="#334155">LLM gets the test results</text>
+  </g>
+
+  <g stroke="#334155" stroke-width="2" fill="none">
+    <path d="M284,390 H331" marker-end="url(#arrow)"/>
+    <path d="M589,390 H636" marker-end="url(#arrow)"/>
+  </g>
+  <g font-size="13" font-weight="600" fill="#334155" text-anchor="middle">
+    <text x="307" y="380">code</text>
+    <text x="612" y="380">calls</text>
+  </g>
+
+  <!-- Link between the two parts -->
+  <rect x="30" y="566" width="860" height="46" rx="10" fill="#eef2ff" stroke="#6366f1" stroke-width="2"/>
+  <text x="460" y="595" text-anchor="middle" font-size="15" font-weight="700" fill="#3730a3">Our deadline comes first: it cuts all these operations, even before their own limit.</text>
+</svg>

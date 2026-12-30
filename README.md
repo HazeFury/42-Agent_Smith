@@ -35,7 +35,7 @@ Main features:
 - Python 3.10
 - [uv](https://docs.astral.sh/uv/getting-started/installation/)
 - [Docker](https://docs.docker.com/get-started/get-docker/), used by the SWE-bench agent and by the moulinette
-- The `moulinette` project, placed next to this repository (`../moulinette`)
+- The `moulinette` project, placed next to this repository (`../moulinette`). Run `uv sync --python 3.12` in it once: it does not work with Python 3.10 or 3.11
 
 ### Installation
 
@@ -47,6 +47,17 @@ cp -n .env.example .env    # then add your API keys to .env
 `uv sync` also installs the dependencies, without `make`.
 
 One key from one provider is enough to start. To use several keys, separate them with commas: `GEMINI_API_KEYS="key1,key2"`. The agent can also read the keys from environment variables.
+
+Create your keys on the dashboard of each provider. A free account is enough:
+
+| Provider | Dashboard | Variable in `.env` |
+|---|---|---|
+| Google Gemini (used first) | [aistudio.google.com](https://aistudio.google.com/api-keys) | `GEMINI_API_KEYS` |
+| Groq | [console.groq.com](https://console.groq.com/keys) | `GROQ_API_KEYS` |
+| NVIDIA | [build.nvidia.com](https://build.nvidia.com/settings/api-keys) | `NVIDIA_API_KEYS` |
+| Cohere | [dashboard.cohere.com](https://dashboard.cohere.com/api-keys) | `COHERE_API_KEYS` |
+
+To check that your keys are valid, run `uv run python -m scripts.check_keys`. It does not check the quota or the plan of the account. A variable that is already set in the terminal is used instead of the one in `.env`.
 
 ### Solve an MBPP task
 
@@ -89,7 +100,7 @@ The exam pool of the moulinette has 6 tasks (`EXAM_POOL` in `moulinette/swebench
 
 To run several tasks, separate the ids with spaces. Without `IDS`, `make eval-swe` runs all 6.
 
-To do it by hand, follow the steps above with `swebench` instead of `mbpp`, and `agent_swebench` instead of `agent_mbpp`. Each task uses a Docker image of several gigabytes. To download the images in advance, run `uv run moulinette_eval warmup` in the moulinette directory.
+To do it by hand, follow the steps above with `swebench` instead of `mbpp`, and `agent_swebench` instead of `agent_mbpp`.
 
 ### Choose a model
 
@@ -109,7 +120,6 @@ Give both options together: without `--provider-url`, the model is requested fro
 | `gemini-3.5-flash-lite` | `https://generativelanguage.googleapis.com/v1beta/openai` | SWE-bench |
 | `poolside/laguna-xs-2.1` | `https://integrate.api.nvidia.com/v1` | MBPP, SWE-bench |
 | `qwen/qwen3.8-27b` | `https://api.groq.com/openai/v1` | MBPP |
-| `codestral-2508` | `https://api.mistral.ai/v1` | MBPP |
 | `command-a-03-2025` | `https://api.cohere.ai/compatibility/v1` | SWE-bench |
 
 You need an API key for the provider you choose.
@@ -121,10 +131,14 @@ uv run sandbox                                                              # de
 uv run sandbox sandbox_template.json                                        # custom settings
 uv run sandbox --mcp-stdio "python mcp_tools_mbpp.py" sandbox_template.json # with the MBPP tool
 uv run sandbox --mcp-stdio "python mcp_tools_swebench.py"                   # with the SWE-bench tools
-uv run sandbox --mcp-server http://127.0.0.1:8000/mcp                       # MCP server over HTTP
 ```
 
-For the last command, first start a server in another terminal: `uv run python mcp_tools_mbpp.py --transport http`.
+With `--mcp-stdio`, the sandbox starts the MCP server itself. With `--mcp-server <URL>`, it connects to a server that is already running, so use two terminals:
+
+```bash
+uv run python mcp_tools_mbpp.py --transport http         # terminal 1: start the server
+uv run sandbox --mcp-server http://127.0.0.1:8000/mcp    # terminal 2: connect the sandbox
+```
 
 The SWE-bench tools work on the repository given by `TESTBED_PATH` (`/testbed` by default). To try them on a local directory, add `TESTBED_PATH=/path/to/repository` before the command.
 
@@ -143,6 +157,20 @@ The exam scripts are provided with the subject. Put these four items in the same
 ```
 
 If your files are in other places, change the paths in the options.
+
+The moulinette needs Python 3.12 or later. With 3.10 or 3.11, it stops with the error `'ResourceTracker' has no attribute '__del__'`. Choose the version once, before the exam (the agent keeps its own Python 3.10):
+
+```bash
+(cd moulinette && uv sync --python 3.12)
+```
+
+Each SWE-bench task uses a Docker image of several gigabytes. Download the images before the exam, because a download during a task can use its 900 seconds:
+
+```bash
+(cd moulinette && uv run moulinette_eval warmup)
+```
+
+Then run the exam:
 
 ```bash
 ./exams/exam_mbpp.sh --student-path ./student --moulinette-path ./moulinette --env-file .env
@@ -174,10 +202,11 @@ Evaluation files are saved in `evaluations/<benchmark>/<date>/<task_id>/`.
 - **The MCP server** runs the tools, outside the sandbox. It can be replaced by another server without any change in the agent.
 - **The task container** holds the repository to fix. The agent creates it for one task, then deletes it.
 
-Two diagrams give more details:
+Three diagrams give more details:
 
 - [Processes and threads](documentation/processes_and_threads.svg): the path of one call to `run_tests()`, step by step.
 - [SWE-bench architecture](documentation/swebench_architecture.svg): who controls the task container, and how it is removed.
+- [Time limits](documentation/time_limits.svg): the deadline of the task, and the limit of each operation.
 
 ### Main design choices
 
@@ -276,7 +305,7 @@ Every message is sent again at each iteration, so a long history is expensive. T
 | 1 | `gemini-3.1-flash-lite` (Google) | `gemini-3.1-flash-lite` (Google) |
 | 2 | `qwen/qwen3.8-27b` (Groq) | `poolside/laguna-xs-2.1` (NVIDIA) |
 | 3 | `poolside/laguna-xs-2.1` (NVIDIA) | `gemini-3.5-flash-lite` (Google) |
-| 4 | `codestral-2508` (Mistral) | `command-a-03-2025` (Cohere) |
+| 4 | – | `command-a-03-2025` (Cohere) |
 
 - **Quota reached or provider down:** the agent switches to the next key, then to the next provider. It waits only when all the keys have failed.
 - **Key refused or model not found:** the key is not used again during the run.
@@ -437,7 +466,7 @@ Resources in French are marked (FR).
 | Processes and threads | Python modules [multiprocessing](https://docs.python.org/fr/3.10/library/multiprocessing.html), [threading](https://docs.python.org/fr/3.10/library/threading.html) and [asyncio](https://docs.python.org/fr/3.10/library/asyncio.html) (FR) |
 | Sandbox | Python modules [ast](https://docs.python.org/fr/3.10/library/ast.html), [resource](https://docs.python.org/fr/3.10/library/resource.html) and [signal](https://docs.python.org/fr/3.10/library/signal.html) (partly FR), and [audit hooks (PEP 578)](https://peps.python.org/pep-0578/) |
 | Task container | [docker run](https://docs.docker.com/reference/cli/docker/container/run/) and [docker exec](https://docs.docker.com/reference/cli/docker/container/exec/) |
-| LLM providers | [Gemini](https://ai.google.dev/gemini-api/docs/openai), [Groq](https://console.groq.com/docs/openai), [NVIDIA](https://docs.api.nvidia.com/nim/reference/llm-apis), [Mistral](https://docs.mistral.ai/) and [Cohere](https://docs.cohere.com/docs/compatibility-api) |
+| LLM providers | [Gemini](https://ai.google.dev/gemini-api/docs/openai), [Groq](https://console.groq.com/docs/openai), [NVIDIA](https://docs.api.nvidia.com/nim/reference/llm-apis) and [Cohere](https://docs.cohere.com/docs/compatibility-api) |
 | Data models and packages | [Pydantic](https://docs.pydantic.dev/latest/) and [uv](https://docs.astral.sh/uv/) |
 | Benchmarks | [SWE-bench](https://www.swebench.com/SWE-bench/), its [leaderboard](https://www.swebench.com/) and [MBPP](https://github.com/google-research/google-research/tree/master/mbpp) |
 

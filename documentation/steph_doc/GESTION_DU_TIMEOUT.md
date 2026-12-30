@@ -4,9 +4,10 @@ Ce document suit une tâche de bout en bout et dit, à chaque étape, **ce qui
 est limité en temps, par quelle valeur, et pourquoi**. Il sépare ce que le
 sujet impose de ce que nous avons choisi.
 
-État relevé sur la branche `swe`, **après** les corrections de la section 5 et
-le renommage des variables de temps (section 0). Les valeurs viennent du code,
-pas de la documentation.
+État vérifié le 30 décembre 2026 (commit `b1ba6da`), MBPP et SWE-bench. Les
+valeurs viennent du code, pas de la documentation.
+
+Version en image : [time_limits.svg](../time_limits.svg).
 
 ---
 
@@ -24,7 +25,7 @@ Deux sortes de limites existent, et les noms de variables disent laquelle :
 |---|---|---|
 | `TIME_LIMIT_SECONDS` | `agent_*.py` | La **tâche entière** (imposé par le sujet) |
 | `time_deadline` / `task_deadline` | `agent_*.py`, `core.py`, `client.py` | L'instant de fin de la **tâche** (T0 + limite − marge) |
-| `LLM_CALL_TIMEOUT_SECONDS` | `agent_mbpp.py` | **Un appel LLM** |
+| `LLM_CALL_TIMEOUT_SECONDS` | `agent_*.py` | **Un appel LLM** |
 | `max_execution_time_seconds` | `SandboxConfig` | **Une exécution de code** dans le sandbox de l'agent |
 | `remaining_task_seconds` | `SandboxRunner.execute` | Le temps de **tâche** qu'il reste, transmis à chaque exécution |
 | `mcp_request_timeout_seconds` | `SandboxRunner` | **Une opération MCP** (connexion ou une requête) |
@@ -94,8 +95,8 @@ T0+130   SIGKILL
 | 6 | Seuil d'arrêt de la boucle | 8 s | Choix | 4 + 5 |
 | 7 | Temps laissé au LLM | reste − 3 s | Choix | Le LLM ne mange pas tout le budget |
 | 8 | Plafond d'un appel LLM | 30 s | Choix, **mesuré** | 87 appels : médiane 3,2 s, p99 19,9 s, max 20,7 s |
-| 9 | Retry | 4 tentatives, attente 1, 2, 4, 8 s | Choix | L'attente est le dernier recours, après le changement de clé |
-| 10 | Exécution de code (`max_execution_time_seconds`) | 30 s | Choix (défaut de `SandboxConfig`) | Ne compte que le code qui tourne, pas les outils |
+| 9 | Retry | au moins 4 tentatives, ou 2 par clé ; attente 1, 2, 4, 8 s | Choix | On n'attend que si **toutes** les clés ont échoué. Le tout reste dans la ligne 7 |
+| 10 | Exécution de code (`max_execution_time_seconds`) | 30 s, puis 1 s de plus avant de tuer le worker (`TIMEOUT_GRACE_SECONDS`) | Choix (défaut de `SandboxConfig`) | Ne compte que le code qui tourne, pas les outils |
 | 11 | Démarrage du worker | 5 s | Choix | Un démarrage sain prend moins d'une seconde |
 | 12 | Opération MCP (`MCP_REQUEST_TIMEOUT_SECONDS`) | `RUN_TESTS_TIMEOUT_SECONDS + 5` = 20 s, **et jamais au-delà de l'échéance** | Choix | Borne un outil bloqué. Calculée à partir de la ligne 14 : les deux ne peuvent plus diverger |
 | 13 | `run_tests` : une étape (`STEP_TIMEOUT_SECONDS`) | 10 s | Choix | Un test qui boucle est signalé sans tuer la tâche |
@@ -118,7 +119,12 @@ maintenant)`.
 
 Dans `execute()`, la plus serrée des deux premières gagne. Le message renvoyé
 au LLM dit laquelle a joué : « sandbox timeout » (code trop lent) ou « the task
-ran out of time » (pas la faute du code). Seul le premier relance un worker.
+ran out of time » (pas la faute du code).
+
+À 30 s, le worker arrête le code **lui-même** : ce qui était affiché et les
+variables sont gardés. S'il n'y arrive pas (un long calcul en C, par exemple),
+le processus principal le tue 1 s plus tard et en relance un : la sortie et les
+variables sont alors perdues.
 
 ---
 
@@ -150,42 +156,47 @@ ran out of time » (pas la faute du code). Seul le premier relance un worker.
 - **Fermeture** : au pire environ 6,5 s, sous les 10 s laissées après `SIGTERM`.
   Les 10 s de marge (avant 120 s) et les 10 s de grâce (après) sont deux
   fenêtres distinctes, de même valeur par coïncidence.
-- **Mesure réelle** : sur 438 solutions, la plus longue fait 106,1 s. Aucune
-  ne dépasse 110 s.
+- **Mesure réelle** : sur les 263 solutions MBPP présentes dans `evaluations/`
+  le 30 décembre, la plus longue fait 63,2 s. Une mesure plus ancienne, sur
+  438 solutions, donnait 106,1 s au maximum. Aucune ne dépasse 110 s.
 
 ---
 
-## 4. SWE-bench (état actuel)
+## 4. SWE-bench
 
-`agent_swebench.py` ne résout pas encore de tâche : il charge la tâche, démarre
-le conteneur et rend 0. La gestion du temps est **partiellement câblée**.
+La boucle est la même que pour MBPP (`src/core/loop.py`) : échéance, planchers
+de 5 s et 3 s, retry et limite de 30 s pour le code. Seules ces valeurs changent.
 
-| # | Quoi | Valeur | Origine | État |
+| # | Quoi | Valeur | Origine | Pourquoi |
 |---|---|---|---|---|
 | 1 | Durée de la tâche | 900 s | **Sujet** | `TIME_LIMIT_SECONDS` |
-| 2 | Marge de sécurité | 60 s | Choix | `SAFETY_MARGIN_SECONDS` |
-| 3 | Échéance (`time_deadline`) | T0 + 840 s | Choix | calculée dans `main()`, pas encore transmise à une boucle (appel à `solve` commenté) |
-| 4 | `docker` : commandes courtes | 120 s | Choix | |
-| 5 | `docker pull` | 1 800 s | Choix | **supérieur à la tâche**, ne protège de rien |
-| 6 | `docker rm` (nettoyage) | **8 s** | Choix | sous les 10 s de grâce |
-| 7 | `exec` avec timeout T | T, +5 s `-k` (`SIGKILL_GRACE_SECONDS`), client à T + 5 + 15 = T + 20 s (`DOCKER_CLIENT_GRACE_SECONDS`) | Choix | le `timeout` est **dans** le conteneur |
-| 8 | Opération MCP (`mcp_request_timeout_seconds`) | 30 s (`DEFAULT_MCP_REQUEST_TIMEOUT_SECONDS`) | Choix | pas encore de valeur propre à SWE |
+| 2 | Marge de sécurité | 60 s | Choix | Récupérer le patch, écrire le fichier, supprimer le conteneur |
+| 3 | Échéance (`time_deadline`) | T0 + 840 s | Choix | Transmise à la boucle par `solve()` |
+| 4 | Plafond d'un appel LLM | 90 s | Choix | Le contexte est bien plus long que pour MBPP |
+| 5 | Opération MCP | `RUN_TESTS_TIMEOUT_SECONDS + 30` = 330 s, **et jamais au-delà de l'échéance** | Choix | L'outil s'arrête toujours le premier |
+| 6 | `run_tests` | 300 s | Choix | Les tests d'un gros projet durent plusieurs minutes |
+| 7 | `run_command` | 100 s | Choix | Une commande bloquée ne fait que perdre du temps |
+| 8 | Commande limitée à T dans le conteneur | T, +5 s avant `SIGKILL` (`SIGKILL_GRACE_SECONDS`), +15 s pour le client Docker (`DOCKER_CLIENT_GRACE_SECONDS`) | Choix | Au pire T + 20 s |
+| 9 | Autres commandes Docker | 120 s | Choix | Lecture, recherche, `git diff`… |
+| 10 | `docker pull` | 1 800 s | Choix | Arrête un téléchargement sans fin quand on lance l'agent à la main |
+| 11 | `docker rm` (nettoyage) | 8 s | Choix | Sous les 10 s laissées après `SIGTERM` |
 
-Le choix de fond est bon : le délai d'une commande est appliqué **dans** le
-conteneur (`timeout -k`), car tuer le client Docker de l'hôte laisserait le vrai
-processus tourner.
+- **Ordre des limites** : `run_tests` 300 s, au pire 320 s avec Docker, puis
+  330 s pour le MCP. L'outil finit donc avant le client, et le LLM reçoit la
+  sortie des tests.
+- **Où s'applique la limite** : `timeout -k` tourne **dans** le conteneur. Tuer
+  seulement le client Docker de l'hôte laisserait la vraie commande tourner.
+- **Ordre de fin** : patch récupéré, fichier écrit, **puis** conteneur supprimé,
+  car cette suppression peut être lente.
+- **Mesure réelle** : sur les 231 solutions SWE-bench présentes dans
+  `evaluations/` le 30 décembre, la plus longue fait 718,8 s, sous les 840 s.
 
-### À faire quand la boucle SWE sera câblée
+### Ce que l'échéance ne borne pas
 
-- Borner un `exec` par `reste − 20 s` (son coût réel est T + 20 s).
-- Rendre les planchers LLM / sandbox de la boucle configurables (ceux de MBPP,
-  5 s et 3 s, sont trop bas pour des tests qui durent des minutes).
-- Donner à SWE sa propre valeur de `mcp_request_timeout_seconds`, avec la
-  chaîne `timeout de la commande + 20 s < limite d'une requête MCP < temps
-  restant`. Comme pour MBPP, la calculer à partir de la limite de l'outil
-  plutôt que de la recopier.
-- Choisir le plafond d'un appel LLM sur une mesure SWE (contexte jusqu'à
-  300 000 jetons : les 30 s de MBPP ne valent pas).
+- **`docker pull`** : au premier lancement, le téléchargement compte dans les
+  900 s. D'où l'intérêt de télécharger les images avant (`warmup`).
+- **La récupération du patch**, après la boucle : jusqu'à 120 s par commande
+  Docker, donc plus que la marge de 60 s dans le pire cas théorique.
 
 ---
 
@@ -212,13 +223,12 @@ Tests ajoutés : une requête MCP coupée par l'échéance de la tâche
 - **P3, `httpx`** : `timeout=30` est par phase, pas au total. Mesuré sur 438
   solutions, cela ne s'est jamais produit. Le `SIGALRM` apporterait de la
   complexité et des interactions avec les signaux d'arrêt pour un risque
-  théorique. Le TODO reste dans `openai_compatible.py`.
-- **Points mineurs** : la fermeture passe avant l'écriture du fichier ; une
+  théorique.
+- **Points mineurs** : pour MBPP, la fermeture passe avant l'écriture du fichier ; une
   attente de retry peut laisser un appel à quelques ms de l'échéance ; un
   respawn après timeout de code peut dépasser l'échéance de quelques secondes.
   Tous restent dans la marge de 10 s.
-- **`docker pull` à 1 800 s** : sans effet (la moulinette tue avant), laissé tel quel.
-- **Câblage de la boucle SWE** : voir la fin de la section 4.
+- **`docker pull` et récupération du patch** : voir la fin de la section 4.
 
 ## 7. Imposé et choisi
 
@@ -228,7 +238,6 @@ Tests ajoutés : une requête MCP coupée par l'échéance de la tâche
 | `SIGTERM` puis `SIGKILL` à 10 s | Conversion du signal en exception (`shutdown.py`) |
 | Nettoyage du conteneur possible | Marges de 10 s (MBPP) et 60 s (SWE), échéance en instant, planchers, plafonds LLM / code / MCP / `run_tests`, `timeout -k` Docker |
 
-Seuls le plafond LLM (87 appels), le délai d'un worker et le comportement de
+Seuls le plafond LLM de MBPP (87 appels), le délai d'un worker et le comportement de
 `timeout -k` reposent sur une mesure (relevée dans la version précédente de ce
-document, non refaite ici). Les 20 s MCP (15 s + 5 s), 10 s et 15 s de
-`run_tests`, 30 s de code et 5 s de démarrage ne sont pas mesurés.
+document, non refaite ici). Les autres valeurs sont des choix non mesurés.

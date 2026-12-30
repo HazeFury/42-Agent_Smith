@@ -53,7 +53,6 @@ def test_the_fallback_provider_comes_after_every_primary_key(
 ) -> None:
     """The order of the list is the order the rotation walks."""
     monkeypatch.setenv("GEMINI_API_KEYS", "a,b")
-    monkeypatch.setenv("MISTRAL_API_KEYS", "e")
     monkeypatch.setenv("GROQ_API_KEYS", "d")
     monkeypatch.setenv("NVIDIA_API_KEYS", "c")
 
@@ -64,7 +63,6 @@ def test_the_fallback_provider_comes_after_every_primary_key(
         GEMINI,
         GROQ,
         NVIDIA,
-        MISTRAL,
     ]
     assert clients[2].model_name == "qwen/qwen3.8-27b"
 
@@ -95,11 +93,10 @@ def test_keys_alone_are_enough_for_every_default(
     """
     monkeypatch.setenv("NVIDIA_API_KEY", "c")
     monkeypatch.setenv("GROQ_API_KEY", "d")
-    monkeypatch.setenv("MISTRAL_API_KEY", "e")
 
     clients = built()
 
-    assert [client.base_url for client in clients] == [GROQ, NVIDIA, MISTRAL]
+    assert [client.base_url for client in clients] == [GROQ, NVIDIA]
     assert all(client.model_name for client in clients)
 
 
