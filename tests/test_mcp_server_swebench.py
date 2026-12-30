@@ -35,20 +35,34 @@ MANDATORY_TOOLS = {
 
 
 EDIT_A = {
-    "filepath": "/testbed/src/x.py", "old_str": "a = 1", "new_str": "a = 3"}
+    "filepath": "/testbed/src/x.py",
+    "old_str": "a = 1",
+    "new_str": "a = 3",
+}
 
 
 def make_repository(root: Path) -> Path:
     """Create a git repository with one committed Python file."""
     (root / "src").mkdir(parents=True)
     (root / "src" / "x.py").write_text(
-        "a = 1\nb = 2\n\n\ndef f():\n    return a\n", encoding="utf-8")
+        "a = 1\nb = 2\n\n\ndef f():\n    return a\n", encoding="utf-8"
+    )
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
     subprocess.run(["git", "add", "-A"], cwd=root, check=True)
     subprocess.run(
-        ["git", "-c", "user.email=t@t", "-c", "user.name=t",
-         "commit", "-qm", "init"],
-        cwd=root, check=True)
+        [
+            "git",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "user.name=t",
+            "commit",
+            "-qm",
+            "init",
+        ],
+        cwd=root,
+        check=True,
+    )
     return root
 
 
@@ -117,7 +131,8 @@ def test_the_guidelines_resource_is_readable(client: MCPClient) -> None:
 def test_the_prompt_renders_the_issue(client: MCPClient) -> None:
     names = [prompt.name for prompt in client.list_prompts()]
     rendered = client.get_prompt(
-        "solve_swebench_task", {"problem_statement": "f returns the wrong a"})
+        "solve_swebench_task", {"problem_statement": "f returns the wrong a"}
+    )
 
     content = rendered.messages[0].content
     assert names == ["solve_swebench_task"]
@@ -154,12 +169,14 @@ def test_an_untidy_testbed_path_is_cleaned_up(
 ) -> None:
     """Otherwise find_references does not recognise the definition."""
     untidy = spelling.format(
-        parent=fresh_repository.parent, name=fresh_repository.name)
+        parent=fresh_repository.parent, name=fresh_repository.name
+    )
     started = start_client(untidy)
     try:
         result = started.call_tool(
             "find_references",
-            {"name": "f", "filepath": "/testbed/src/x.py", "line": 5})
+            {"name": "f", "filepath": "/testbed/src/x.py", "line": 5},
+        )
     finally:
         started.close()
 
@@ -169,14 +186,22 @@ def test_an_untidy_testbed_path_is_cleaned_up(
 SEARCH_LINE = re.compile(r"^/\S+\.py:\d+ .*$")
 
 
-@pytest.mark.parametrize("tool, arguments, expected", [
-    ("search_code", {"pattern": "a = 1"}, "src/x.py:1 a = 1"),
-    ("search_function_or_class_definition_in_code", {"name": "f"},
-     "src/x.py:5 def f():"),
-    ("find_references",
-     {"name": "a", "filepath": "/testbed/src/x.py", "line": 1},
-     "src/x.py:6     return a"),
-])
+@pytest.mark.parametrize(
+    "tool, arguments, expected",
+    [
+        ("search_code", {"pattern": "a = 1"}, "src/x.py:1 a = 1"),
+        (
+            "search_function_or_class_definition_in_code",
+            {"name": "f"},
+            "src/x.py:5 def f():",
+        ),
+        (
+            "find_references",
+            {"name": "a", "filepath": "/testbed/src/x.py", "line": 1},
+            "src/x.py:6     return a",
+        ),
+    ],
+)
 def test_search_tools_use_the_subject_format(
     client: MCPClient,
     shared_repository: Path,
@@ -222,7 +247,8 @@ def test_run_command_reports_the_three_values(client: MCPClient) -> None:
     result = client.call_tool("run_command", {"command": "echo hi"})
 
     assert result.data == (
-        "--- exit_code ---\n0\n--- stdout ---\nhi\n--- stderr ---\n(empty)")
+        "--- exit_code ---\n0\n--- stdout ---\nhi\n--- stderr ---\n(empty)"
+    )
 
 
 def test_a_failing_command_is_an_answer_not_an_error(
@@ -234,14 +260,19 @@ def test_a_failing_command_is_an_answer_not_an_error(
     assert "--- exit_code ---\n2" in result.data
 
 
-@pytest.mark.parametrize("tool, arguments", [
-    ("read_file", {"filepath": "/etc/passwd"}),
-    ("read_file", {"filepath": "/testbed/../../etc/passwd"}),
-    ("list_files", {"directory": "/etc"}),
-    ("edit_file",
-     {"filepath": "/etc/hosts", "old_str": "a", "new_str": "b"}),
-    ("run_command", {"command": "ls", "workdir": "/etc"}),
-])
+@pytest.mark.parametrize(
+    "tool, arguments",
+    [
+        ("read_file", {"filepath": "/etc/passwd"}),
+        ("read_file", {"filepath": "/testbed/../../etc/passwd"}),
+        ("list_files", {"directory": "/etc"}),
+        (
+            "edit_file",
+            {"filepath": "/etc/hosts", "old_str": "a", "new_str": "b"},
+        ),
+        ("run_command", {"command": "ls", "workdir": "/etc"}),
+    ],
+)
 def test_a_path_outside_the_repository_is_refused(
     client: MCPClient, tool: str, arguments: dict[str, object]
 ) -> None:
@@ -267,8 +298,14 @@ def http_client(fresh_repository: Path) -> Iterator[MCPClient]:
     """
     port = _free_port()
     server = subprocess.Popen(
-        [sys.executable, str(SERVER_SCRIPT),
-         "--transport", "http", "--port", str(port)],
+        [
+            sys.executable,
+            str(SERVER_SCRIPT),
+            "--transport",
+            "http",
+            "--port",
+            str(port),
+        ],
         cwd=ROOT,
         env={**os.environ, "TESTBED_PATH": str(fresh_repository)},
         stdout=subprocess.DEVNULL,
@@ -294,7 +331,8 @@ def test_http_reads_the_repository_of_testbed_path(
     http_client: MCPClient,
 ) -> None:
     result = http_client.call_tool(
-        "read_file", {"filepath": "/testbed/src/x.py"})
+        "read_file", {"filepath": "/testbed/src/x.py"}
+    )
 
     assert result.data.splitlines()[:2] == ["1: a = 1", "2: b = 2"]
 

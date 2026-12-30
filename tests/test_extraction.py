@@ -6,13 +6,13 @@ import pytest
 
 from src.core.exceptions import CodeExtractionError
 from src.core.extraction import (
-    build_tool_call,
     BaseExtractor,
     CodeExtractor,
     JSONExtractor,
     MarkdownExtractor,
     ReActExtractor,
     XMLExtractor,
+    build_tool_call,
 )
 from src.models.models_private import CodeExtractionResult
 
@@ -287,7 +287,7 @@ def test_xml_unclosed_invoke_returns_none() -> None:
 
 def test_xml_invalid_tool_name_raises() -> None:
     """A tool name that is not an identifier is rejected."""
-    text = '<invoke name="x(); import os">' "</invoke>"
+    text = '<invoke name="x(); import os"></invoke>'
 
     with pytest.raises(CodeExtractionError):
         XMLExtractor().extract(text)
@@ -300,7 +300,8 @@ def _tool_call(payload: str) -> str:
 def test_json_simple_call() -> None:
     """A Hermes tool call becomes a Python call."""
     text = _tool_call(
-        '{"name": "read_file", "arguments": {"filepath": "main.py"}}')
+        '{"name": "read_file", "arguments": {"filepath": "main.py"}}'
+    )
     result = JSONExtractor().extract(text)
 
     assert result is not None
@@ -313,7 +314,8 @@ def test_json_several_arguments() -> None:
     """All arguments are passed as keyword arguments."""
     text = _tool_call(
         '{"name": "search_code", "arguments": '
-        '{"pattern": "foo", "path": "src"}}')
+        '{"pattern": "foo", "path": "src"}}'
+    )
     result = JSONExtractor().extract(text)
 
     assert result is not None
@@ -342,7 +344,8 @@ def test_json_value_types_are_preserved() -> None:
     text = _tool_call(
         '{"name": "tool", "arguments": {"count": 3, "ratio": 0.5, '
         '"flag": true, "nothing": null, "items": [1, 2], '
-        '"nested": {"a": {"b": "c"}}}}')
+        '"nested": {"a": {"b": "c"}}}}'
+    )
     result = JSONExtractor().extract(text)
 
     assert result is not None
@@ -379,19 +382,21 @@ def test_json_multiline_payload() -> None:
 def test_json_quotes_and_newlines_in_value_stay_valid_python() -> None:
     """repr() keeps special characters from breaking the syntax."""
     text = _tool_call(
-        '{"name": "tool", "arguments": {"text": "say \\"hi\\"\\nit\'s"}}')
+        '{"name": "tool", "arguments": {"text": "say \\"hi\\"\\nit\'s"}}'
+    )
     result = JSONExtractor().extract(text)
 
     assert result is not None
     namespace: dict[str, object] = {"tool": lambda **kwargs: kwargs}
     exec(result.code, namespace)
-    assert namespace["result"] == {"text": "say \"hi\"\nit's"}
+    assert namespace["result"] == {"text": 'say "hi"\nit\'s'}
 
 
 def test_json_takes_first_tool_call_when_several() -> None:
     """With several calls, the first one wins."""
     text = _tool_call('{"name": "first_tool"}') + _tool_call(
-        '{"name": "second_tool"}')
+        '{"name": "second_tool"}'
+    )
     result = JSONExtractor().extract(text)
 
     assert result is not None
@@ -472,8 +477,7 @@ def test_react_simple_call() -> None:
 def test_react_several_arguments() -> None:
     """All keys of Action Input are passed as keyword arguments."""
     text = (
-        "Action: search_code\n"
-        'Action Input: {"pattern": "foo", "path": "src"}'
+        'Action: search_code\nAction Input: {"pattern": "foo", "path": "src"}'
     )
     result = ReActExtractor().extract(text)
 
@@ -520,13 +524,7 @@ def test_react_value_types_are_preserved() -> None:
 
 def test_react_multiline_json_on_next_line() -> None:
     """The JSON may start on the line after 'Action Input:'."""
-    text = (
-        "Action: read_file\n"
-        "Action Input:\n"
-        "{\n"
-        '  "filepath": "main.py"\n'
-        "}"
-    )
+    text = 'Action: read_file\nAction Input:\n{\n  "filepath": "main.py"\n}'
     result = ReActExtractor().extract(text)
 
     assert result is not None
@@ -810,10 +808,7 @@ def test_markdown_later_unclosed_block_counted() -> None:
 
 def test_xml_two_invokes_second_ignored() -> None:
     """Only the first <invoke> is converted; the other is counted."""
-    text = (
-        '<invoke name="a"></invoke>\n'
-        '<invoke name="b"></invoke>'
-    )
+    text = '<invoke name="a"></invoke>\n<invoke name="b"></invoke>'
     result = XMLExtractor().extract(text)
 
     assert result is not None
@@ -844,11 +839,14 @@ def test_react_two_actions_second_ignored() -> None:
     assert result.ignored_blocks == 1
 
 
-@pytest.mark.parametrize("extractor,text", [
-    (XMLExtractor(), '<invoke name="a"></invoke>'),
-    (JSONExtractor(), '<tool_call>{"name": "a"}</tool_call>'),
-    (ReActExtractor(), "Action: a"),
-])
+@pytest.mark.parametrize(
+    "extractor,text",
+    [
+        (XMLExtractor(), '<invoke name="a"></invoke>'),
+        (JSONExtractor(), '<tool_call>{"name": "a"}</tool_call>'),
+        (ReActExtractor(), "Action: a"),
+    ],
+)
 def test_single_tool_call_ignores_nothing(
     extractor: BaseExtractor, text: str
 ) -> None:
@@ -863,7 +861,8 @@ def test_single_tool_call_ignores_nothing(
 def test_feedback_mentions_ignored_code_blocks() -> None:
     """Markdown feedback speaks of code blocks and asks for exactly one."""
     result = CodeExtractor().extract(
-        "```python\nx = 1\n```\n```python\ny = 2\n```")
+        "```python\nx = 1\n```\n```python\ny = 2\n```"
+    )
     message = result.feedback()
 
     assert "first code block" in message
@@ -883,8 +882,11 @@ def test_feedback_mentions_ignored_tool_calls() -> None:
 def test_feedback_combines_truncated_and_ignored() -> None:
     """Both issues are reported, one line each."""
     result = CodeExtractionResult(
-        code="x = 1", source_format="markdown",
-        truncated=True, ignored_blocks=2)
+        code="x = 1",
+        source_format="markdown",
+        truncated=True,
+        ignored_blocks=2,
+    )
     lines = result.feedback().splitlines()
 
     assert len(lines) == 2
@@ -914,13 +916,16 @@ def test_invalid_argument_name_message_names_the_argument() -> None:
     assert "Invalid tool name" not in message
 
 
-@pytest.mark.parametrize("text", [
-    _tool_call('{"name": "read_file", '),
-    _tool_call('["read_file"]'),
-    _tool_call('{"arguments": {"a": 1}}'),
-    _tool_call('{"name": 123}'),
-    _tool_call('{"name": "t", "arguments": ["a"]}'),
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        _tool_call('{"name": "read_file", '),
+        _tool_call('["read_file"]'),
+        _tool_call('{"arguments": {"a": 1}}'),
+        _tool_call('{"name": 123}'),
+        _tool_call('{"name": "t", "arguments": ["a"]}'),
+    ],
+)
 def test_json_errors_follow_the_convention(text: str) -> None:
     """Every JSON error says the call was not run and shows the format."""
     with pytest.raises(CodeExtractionError) as exc_info:
@@ -931,11 +936,14 @@ def test_json_errors_follow_the_convention(text: str) -> None:
     assert '<tool_call>{"name": "read_file"' in message
 
 
-@pytest.mark.parametrize("text", [
-    'Action: read_file\nAction Input: {"filepath": "ma',
-    "Action: read_file\nAction Input: main.py",
-    "Action: tool\nAction Input: [1]",
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        'Action: read_file\nAction Input: {"filepath": "ma',
+        "Action: read_file\nAction Input: main.py",
+        "Action: tool\nAction Input: [1]",
+    ],
+)
 def test_react_errors_follow_the_convention(text: str) -> None:
     """Every ReAct error says the action was not run and shows the format."""
     with pytest.raises(CodeExtractionError) as exc_info:

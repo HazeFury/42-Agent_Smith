@@ -10,7 +10,6 @@ from src.tools.local_runner import LocalRunner
 from src.tools.swebench_tools.common import EXCLUDED_DIRS, truncate
 from src.tools.swebench_tools.paths import resolve_path
 
-
 MAX_LINES_TO_READ = 200
 MAX_LINES_TO_LIST = 200
 
@@ -26,12 +25,12 @@ SYNTAX_CHECK = (
 
 
 def read_file(
-        runner: LocalRunner | DockerManager,
-        testbed_path: str,
-        llm_filepath: str,
-        start_line: int,
-        end_line: int
-        ) -> str:
+    runner: LocalRunner | DockerManager,
+    testbed_path: str,
+    llm_filepath: str,
+    start_line: int,
+    end_line: int,
+) -> str:
     """Read some lines of a file, with their numbers.
 
     Args:
@@ -50,18 +49,14 @@ def read_file(
             or if the file cannot be read or is outside the repository.
     """
     if start_line < 1:
-        raise ToolError(
-                        "Start line must be 1 or more."
-                        )
+        raise ToolError("Start line must be 1 or more.")
     if end_line < start_line:
-        raise ToolError(
-            "end_line must not be before start_line."
-            )
+        raise ToolError("end_line must not be before start_line.")
     if end_line - start_line + 1 > MAX_LINES_TO_READ:
         raise ToolError(
             f"Reading {end_line - start_line + 1} lines at once is too "
             f"much; the limit is {MAX_LINES_TO_READ}. Narrow the range."
-            )
+        )
 
     resolved_path = resolve_path(llm_filepath, testbed_path)
 
@@ -70,9 +65,7 @@ def read_file(
     )
 
     if not command_result.success:
-        raise ToolError(
-            f"Could not read {llm_filepath}."
-        )
+        raise ToolError(f"Could not read {llm_filepath}.")
 
     # With an empty result, the LLM would think that it forgot print().
     if not command_result.stdout:
@@ -119,9 +112,7 @@ def list_files(
     command_result = runner.exec_argv(argv)
 
     if not command_result.success:
-        raise ToolError(
-            f"Could not list {llm_directory}."
-        )
+        raise ToolError(f"Could not list {llm_directory}.")
 
     sorted_paths = sorted(command_result.stdout.splitlines())
 
@@ -131,12 +122,12 @@ def list_files(
 
 
 def edit_file(
-        runner: LocalRunner | DockerManager,
-        testbed_path: str,
-        filepath: str,
-        old_str: str,
-        new_str: str,
-        ) -> str:
+    runner: LocalRunner | DockerManager,
+    testbed_path: str,
+    filepath: str,
+    old_str: str,
+    new_str: str,
+) -> str:
     """Replace a text that appears exactly once in a file.
 
     If the text appears twice, the edit is refused, because the wrong place
@@ -158,9 +149,7 @@ def edit_file(
             exactly once.
         AgentSmithException: If the file cannot be written.
     """
-    real_path = resolve_path(
-        filepath_llm=filepath, testbed_path=testbed_path
-    )
+    real_path = resolve_path(filepath_llm=filepath, testbed_path=testbed_path)
     read = runner.exec_argv(["cat", real_path])
     if not read.success:
         raise ToolError(f"Could not read {filepath}.")

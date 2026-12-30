@@ -22,8 +22,7 @@ COHERE = "https://api.cohere.ai/v1"
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Start from an environment without any provider configured."""
-    prefixes = (
-        "GEMINI", "OPENROUTER", "NVIDIA", "GROQ", "MISTRAL", "COHERE")
+    prefixes = ("GEMINI", "OPENROUTER", "NVIDIA", "GROQ", "MISTRAL", "COHERE")
     for prefix in prefixes:
         for suffix in ("_API_KEYS", "_API_KEY"):
             monkeypatch.delenv(prefix + suffix, raising=False)
@@ -211,9 +210,7 @@ def test_a_provider_outside_the_table_works_with_a_model(
     """Any host of PROVIDER_PREFIXES can be used, listed or not."""
     monkeypatch.setenv("COHERE_API_KEYS", "x,y")
 
-    clients = build_clients(
-        provider_url=COHERE, model_name="command-r"
-    )
+    clients = build_clients(provider_url=COHERE, model_name="command-r")
     for client in clients:
         client.close()
 
@@ -256,7 +253,8 @@ def test_naming_a_known_provider_keeps_its_model() -> None:
 
 
 def test_call_timeout_reaches_every_client(
-        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The benchmark decides the ceiling; no client keeps the default."""
     monkeypatch.setenv("GEMINI_API_KEYS", "a,b")
     clients = build_clients(call_timeout_seconds=30.0)
@@ -273,7 +271,8 @@ def test_empty_cascade_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_empty_cascade_still_takes_a_pinned_provider(
-        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """--provider-url names a provider the cascade does not have to hold."""
     monkeypatch.setenv("GEMINI_API_KEYS", "a")
 
@@ -287,7 +286,8 @@ def test_empty_cascade_still_takes_a_pinned_provider(
 
 
 def test_cascade_is_walked_in_its_own_order(
-        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The caller's order wins; nothing re-sorts it."""
     monkeypatch.setenv("GROQ_API_KEYS", "a")
     monkeypatch.setenv("GEMINI_API_KEYS", "b")
@@ -302,7 +302,8 @@ def test_cascade_is_walked_in_its_own_order(
 
 
 def test_temperature_reaches_every_client(
-        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The benchmark decides the temperature; the default leaves it out."""
     monkeypatch.setenv("GEMINI_API_KEYS", "a,b")
 
@@ -314,7 +315,8 @@ def test_temperature_reaches_every_client(
 
 
 def test_pinned_model_gets_each_key_once(
-        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The SWE-bench cascade lists Gemini twice, with two models."""
     monkeypatch.setenv("GEMINI_API_KEYS", "a,b")
 
@@ -327,8 +329,9 @@ def test_pinned_model_gets_each_key_once(
     assert len(clients) == 2
 
 
-def test_the_swebench_cascade_survives_an_outage_of_its_first_provider(
-) -> None:
+def test_the_swebench_cascade_survives_an_outage_of_its_first_provider() -> (
+    None
+):
     hosts = [provider.url for provider in PROVIDERS_AND_MODELS_SWEBENCH]
 
     assert hosts[1] != hosts[0]
@@ -340,8 +343,7 @@ def test_the_swebench_cascade_still_works_with_cohere_alone(
     """The last resort, when Google and NVIDIA are both unusable."""
     monkeypatch.setenv("COHERE_API_KEYS", "a")
 
-    clients = build_clients(
-        providers_and_models=PROVIDERS_AND_MODELS_SWEBENCH)
+    clients = build_clients(providers_and_models=PROVIDERS_AND_MODELS_SWEBENCH)
 
     assert [(client.base_url, client.model_name) for client in clients] == [
         ("https://api.cohere.ai/compatibility/v1", "command-a-03-2025")

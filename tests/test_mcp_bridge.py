@@ -115,11 +115,12 @@ def test_helpers_list_and_read_resources(
 ) -> None:
     """Resources are listed as dicts and read as text."""
     resources = tools["mcp_list_resources"]()
-    assert {"uri": "fake://info", "name": "info",
-            "description": "Static information about the fake server."} \
-        in resources
-    assert tools["mcp_read_resource"]("fake://info") == \
-        "fake server for tests"
+    assert {
+        "uri": "fake://info",
+        "name": "info",
+        "description": "Static information about the fake server.",
+    } in resources
+    assert tools["mcp_read_resource"]("fake://info") == "fake server for tests"
 
 
 def test_helpers_list_and_get_prompts(
@@ -127,20 +128,26 @@ def test_helpers_list_and_get_prompts(
 ) -> None:
     """Prompts are listed with their arguments and rendered as text."""
     prompts = tools["mcp_list_prompts"]()
-    assert {"name": "fake_prompt",
-            "description": "A tiny prompt with one argument.",
-            "arguments": ["topic"]} in prompts
-    assert tools["mcp_get_prompt"]("fake_prompt", topic="MCP") == \
-        "Talk about MCP."
+    assert {
+        "name": "fake_prompt",
+        "description": "A tiny prompt with one argument.",
+        "arguments": ["topic"],
+    } in prompts
+    assert (
+        tools["mcp_get_prompt"]("fake_prompt", topic="MCP")
+        == "Talk about MCP."
+    )
 
 
 def test_helpers_return_json_serializable_values(
     tools: Dict[str, Callable[..., Any]],
 ) -> None:
     """Every helper result can cross the sandbox JSON pipe."""
-    json.dumps([
-        tools["mcp_list_resources"](),
-        tools["mcp_read_resource"]("fake://info"),
-        tools["mcp_list_prompts"](),
-        tools["mcp_get_prompt"]("fake_prompt", topic="x"),
-    ])
+    json.dumps(
+        [
+            tools["mcp_list_resources"](),
+            tools["mcp_read_resource"]("fake://info"),
+            tools["mcp_list_prompts"](),
+            tools["mcp_get_prompt"]("fake_prompt", topic="x"),
+        ]
+    )

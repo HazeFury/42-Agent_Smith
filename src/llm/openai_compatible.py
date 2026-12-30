@@ -14,7 +14,8 @@ from src.core.exceptions import (
     LLMAuthError,
     LLMModelNotFoundError,
     LLMQuotaExhaustedError,
-    LLMTemporaryBreakdownError)
+    LLMTemporaryBreakdownError,
+)
 from src.models.models_private import LLMResponse
 
 # Only used outside the agents: each agent gives its own limit.
@@ -61,7 +62,7 @@ class OpenAICompatibleClient:
         messages: list[dict[str, Any]],
         stop_sequences: list[str] | None = None,
         max_tokens: int | None = None,
-        task_timeout: float | None = None
+        task_timeout: float | None = None,
     ) -> LLMResponse:
         """Send the messages to the provider and return its answer.
 
@@ -181,7 +182,11 @@ class OpenAICompatibleClient:
             output_tokens = max(completion_tokens, total_tokens - input_tokens)
 
         except (
-            ValueError, KeyError, IndexError, TypeError, AttributeError
+            ValueError,
+            KeyError,
+            IndexError,
+            TypeError,
+            AttributeError,
         ) as err:
             raise LLMTemporaryBreakdownError(
                 f"Invalid response from {self.model_name}: {err!r}"

@@ -12,19 +12,50 @@ from src.models.models_public import SandboxConfig
 
 # Attributes that lead from any object to the internals of Python, and from
 # there to everything the sandbox removed.
-FORBIDDEN_ATTRIBUTES = frozenset({
-    # From a class to every class loaded in the process.
-    "__base__", "__bases__", "__mro__", "__subclasses__",
-    # From a function to its module, its code and its variables.
-    "__globals__", "__builtins__", "__code__", "__closure__", "__self__",
-    # Reading any attribute under a computed name.
-    "__dict__", "__getattribute__",
-    # From a module to its loader.
-    "__loader__", "__spec__",
-    # From an error or a generator to the running frames.
-    "tb_frame", "f_back", "f_builtins", "f_code", "f_globals", "f_locals",
-    "gi_code", "gi_frame", "cr_code", "cr_frame", "ag_code", "ag_frame",
-})
+FORBIDDEN_ATTRIBUTES = frozenset(
+    {
+        # From a class to every class loaded in the process.
+        "__base__",
+        "__bases__",
+        "__mro__",
+        "__subclasses__",
+        # From a function to its module, its code and its variables.
+        "__globals__",
+        "__builtins__",
+        "__code__",
+        "__closure__",
+        "__self__",
+        # From an annotation written as text to its compiled code.
+        "__forward_code__",
+        # Reading any attribute under a computed name.
+        "__dict__",
+        "__getattribute__",
+        # From a module to its loader.
+        "__loader__",
+        "__spec__",
+        # From an error or a generator to the running frames.
+        "tb_frame",
+        "f_back",
+        "f_builtins",
+        "f_code",
+        "f_globals",
+        "f_locals",
+        "gi_code",
+        "gi_frame",
+        "cr_code",
+        "cr_frame",
+        "ag_code",
+        "ag_frame",
+    }
+)
+
+# In "case Point(a)", the class itself chooses which attribute is read, in
+# __match_args__: its name can be computed, so it cannot be checked here.
+POSITIONAL_PATTERN_REFUSAL = (
+    "a class pattern with positional values is blocked by the sandbox. "
+    "Write case Point(x=a) instead of case Point(a), and case int() as a "
+    "instead of case int(a)"
+)
 
 
 def import_refusal(name: str, config: SandboxConfig) -> str:
@@ -66,8 +97,9 @@ def _imports_in(node: ast.AST) -> list[str]:
 
 
 def check_code(code: str, config: SandboxConfig) -> Optional[str]:
-    """Look for forbidden imports and attributes, without running the code.
+    """Look for forbidden code, without running it.
 
+    Imports, attributes and positional class patterns are checked.
     Only real code counts: the content of a string is not analyzed.
 
     Args:
@@ -89,4 +121,6 @@ def check_code(code: str, config: SandboxConfig) -> Optional[str]:
         for name in _names_in(node):
             if name in FORBIDDEN_ATTRIBUTES:
                 return f"PermissionError: {attribute_refusal(name)}"
+        if isinstance(node, ast.MatchClass) and node.patterns:
+            return f"PermissionError: {POSITIONAL_PATTERN_REFUSAL}"
     return None

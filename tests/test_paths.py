@@ -38,8 +38,7 @@ def test_the_repository_root_itself_is_accepted(testbed: str) -> None:
 @pytest.mark.parametrize("testbed", [LOCAL, CONTAINER])
 def test_a_messy_but_legitimate_path_is_cleaned_up(testbed: str) -> None:
     assert (
-        resolve_path("/testbed/./src//a.py", testbed)
-        == f"{testbed}/src/a.py"
+        resolve_path("/testbed/./src//a.py", testbed) == f"{testbed}/src/a.py"
     )
 
 

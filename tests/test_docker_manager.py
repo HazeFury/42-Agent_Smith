@@ -69,8 +69,7 @@ def _manager(
     monkeypatch: pytest.MonkeyPatch, fake: FakeDocker
 ) -> DockerManager:
     monkeypatch.setattr(docker_manager, "run_docker_command", fake)
-    monkeypatch.setattr(
-        docker_manager, "open_docker_client", fake.open_client)
+    monkeypatch.setattr(docker_manager, "open_docker_client", fake.open_client)
     return DockerManager("img:latest", "task-1")
 
 
@@ -128,10 +127,17 @@ def test_container_lives_as_long_as_its_input_stays_open(
     manager = _manager(monkeypatch, fake)
     manager.start()
     assert fake.run_args == [
-        "run", "--rm", "--interactive",
-        "--network", "none",
-        "--env", "PIP_NO_BUILD_ISOLATION=0",
-        "--name", manager.container_name, "img:latest", "cat",
+        "run",
+        "--rm",
+        "--interactive",
+        "--network",
+        "none",
+        "--env",
+        "PIP_NO_BUILD_ISOLATION=0",
+        "--name",
+        manager.container_name,
+        "img:latest",
+        "cat",
     ]
     assert fake.client is not None
     assert fake.client.poll() is None
@@ -248,8 +254,14 @@ def test_exec_argv_passes_the_arguments_without_any_shell(
     manager = _running_manager(monkeypatch, fake)
     manager.exec_argv(["grep", "-rn", "a; rm -rf /", "/testbed"])
     assert fake.args == [
-        "exec", "--workdir", "/testbed", "c1",
-        "grep", "-rn", "a; rm -rf /", "/testbed",
+        "exec",
+        "--workdir",
+        "/testbed",
+        "c1",
+        "grep",
+        "-rn",
+        "a; rm -rf /",
+        "/testbed",
     ]
     assert "bash" not in fake.args
     assert "-c" not in fake.args
@@ -281,7 +293,12 @@ def test_exec_shell_builds_the_command_with_conda_and_the_workdir(
     manager = _running_manager(monkeypatch, fake)
     manager.exec_shell("pytest -x")
     assert fake.args[:6] == [
-        "exec", "--workdir", "/testbed", "c1", "bash", "-c",
+        "exec",
+        "--workdir",
+        "/testbed",
+        "c1",
+        "bash",
+        "-c",
     ]
     # The script is a single argument, so the shell of the host never reads it.
     assert len(fake.args) == 7
@@ -433,7 +450,8 @@ def test_copy_in_sends_the_content_without_docker_cp(
     source.write_bytes("a = 'é'\n".encode())
 
     DockerManager.use_existing_container("c").copy_in(
-        source, "/testbed/a b.py")
+        source, "/testbed/a b.py"
+    )
 
     [(args, stdin)] = calls
     assert args[0] == "exec"
@@ -445,8 +463,7 @@ def test_copy_in_sends_the_content_without_docker_cp(
 def test_copy_in_reports_a_failed_write(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _record_copy(
-        monkeypatch, CommandResult(exit_code=1, stderr="Read-only"))
+    _record_copy(monkeypatch, CommandResult(exit_code=1, stderr="Read-only"))
     source = tmp_path / "x.py"
     source.write_text("")
 
@@ -461,5 +478,6 @@ def test_copy_in_reports_a_missing_host_file(
 
     with pytest.raises(DockerError, match="Could not read"):
         DockerManager.use_existing_container("c").copy_in(
-            tmp_path / "gone.py", "/x.py")
+            tmp_path / "gone.py", "/x.py"
+        )
     assert calls == []

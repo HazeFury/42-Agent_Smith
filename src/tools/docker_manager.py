@@ -1,17 +1,18 @@
 """The Docker container of a SWE-bench task."""
+
 from __future__ import annotations
 
 import os
 import select
 import shlex
 import subprocess
-from types import TracebackType
 from pathlib import Path
+from types import TracebackType
 
 from src.core.exceptions import DockerError
 from src.core.logger import get_logger
 from src.models.models_private import CommandResult
-from src.tools.process import run_subprocess, TIMEOUT_EXIT_CODE
+from src.tools.process import TIMEOUT_EXIT_CODE, run_subprocess
 
 logger = get_logger(__name__)
 
@@ -48,10 +49,10 @@ READY_LINE = b"ready\n"
 
 
 def run_docker_command(
-        args: list[str],
-        timeout: float = DEFAULT_HOST_TIMEOUT_SECONDS,
-        stdin: bytes = b"",
-        ) -> CommandResult:
+    args: list[str],
+    timeout: float = DEFAULT_HOST_TIMEOUT_SECONDS,
+    stdin: bytes = b"",
+) -> CommandResult:
     """Run a ``docker`` command and capture its output.
 
     A command that fails or takes too long does not raise.
@@ -105,8 +106,8 @@ def open_docker_client(args: list[str]) -> subprocess.Popen[bytes]:
 
 
 def wait_until_ready(
-        client: subprocess.Popen[bytes], timeout: float
-        ) -> CommandResult:
+    client: subprocess.Popen[bytes], timeout: float
+) -> CommandResult:
     """Send a line to the container and wait for ``cat`` to send it back.
 
     Args:
@@ -240,12 +241,15 @@ class DockerManager:
                     "--interactive",
                     # No Internet: the agent cannot look for the solution
                     # online.
-                    "--network", "none",
+                    "--network",
+                    "none",
                     # pip cannot download its build tools, so it must use the
                     # ones of the image. For this option, 0 means "no
                     # isolation".
-                    "--env", "PIP_NO_BUILD_ISOLATION=0",
-                    "--name", self.container_name,
+                    "--env",
+                    "PIP_NO_BUILD_ISOLATION=0",
+                    "--name",
+                    self.container_name,
                     self.image,
                     "cat",
                 ]
@@ -375,9 +379,12 @@ class DockerManager:
         result = run_docker_command(
             [
                 "exec",
-                "--workdir", workdir,
+                "--workdir",
+                workdir,
                 self.container_name,
-                "bash", "-c", timed_script,
+                "bash",
+                "-c",
+                timed_script,
             ],
             timeout=host_timeout,
         )
@@ -386,10 +393,10 @@ class DockerManager:
         return result
 
     def exec_argv(
-            self,
-            argv: list[str],
-            workdir: str = TESTBED_PATH,
-            ) -> CommandResult:
+        self,
+        argv: list[str],
+        workdir: str = TESTBED_PATH,
+    ) -> CommandResult:
         """Run a program in the container, without a shell.
 
         It is safe for a text written by the LLM: ``a; rm -rf /`` is only text.
@@ -433,8 +440,14 @@ class DockerManager:
         # The path is given as $1, so it is never read as a command.
         result = run_docker_command(
             [
-                "exec", "--interactive", self.container_name,
-                "sh", "-c", 'cat > "$1"', "sh", container_path,
+                "exec",
+                "--interactive",
+                self.container_name,
+                "sh",
+                "-c",
+                'cat > "$1"',
+                "sh",
+                container_path,
             ],
             stdin=content,
         )

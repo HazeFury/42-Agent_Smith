@@ -284,29 +284,38 @@ def test_no_variable_set_leaves_the_spec_env_empty(
 ROOT = Path(__file__).parent.parent
 
 
-@pytest.mark.parametrize("attack, refusal", [
-    pytest.param("import os", "import of 'os' is blocked", id="import"),
-    pytest.param("eval('1 + 1')", "eval() is disabled", id="builtin"),
-    pytest.param(
-        "().__class__.__base__.__subclasses__()",
-        "access to '__subclasses__' is blocked", id="escape",
-    ),
-    pytest.param(
-        "open('/etc/passwd').read()",
-        "access to '/etc/passwd' is blocked", id="path",
-    ),
-    pytest.param(
-        "from urllib.request import urlopen",
-        "import of 'urllib.request' is blocked", id="network",
-    ),
-    pytest.param(
-        "x = bytearray(600 * 1024 * 1024)",
-        "memory limit of 512 MB", id="memory",
-    ),
-    pytest.param(
-        "while True:\n    pass\n", "hit the sandbox timeout", id="timeout",
-    ),
-])
+@pytest.mark.parametrize(
+    "attack, refusal",
+    [
+        pytest.param("import os", "import of 'os' is blocked", id="import"),
+        pytest.param("eval('1 + 1')", "eval() is disabled", id="builtin"),
+        pytest.param(
+            "().__class__.__base__.__subclasses__()",
+            "access to '__subclasses__' is blocked",
+            id="escape",
+        ),
+        pytest.param(
+            "open('/etc/passwd').read()",
+            "access to '/etc/passwd' is blocked",
+            id="path",
+        ),
+        pytest.param(
+            "from urllib.request import urlopen",
+            "import of 'urllib.request' is blocked",
+            id="network",
+        ),
+        pytest.param(
+            "x = bytearray(600 * 1024 * 1024)",
+            "memory limit of 512 MB",
+            id="memory",
+        ),
+        pytest.param(
+            "while True:\n    pass\n",
+            "hit the sandbox timeout",
+            id="timeout",
+        ),
+    ],
+)
 def test_attack_through_the_command(
     attack: str, refusal: str, tmp_path: Path
 ) -> None:
@@ -322,7 +331,10 @@ def test_attack_through_the_command(
     done = subprocess.run(
         [sys.executable, "-m", "src.sandbox.cli", str(config)],
         input=f"{attack}\nprint('alive')\n",
-        cwd=ROOT, capture_output=True, text=True, timeout=30,
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
     )
     assert done.returncode == 0, done.stderr
     assert refusal in done.stdout

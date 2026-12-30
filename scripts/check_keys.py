@@ -95,8 +95,7 @@ def probe_key(
     return KeyStatus(
         mask(api_key),
         False,
-        f"refused (HTTP {response.status_code}): invalid, revoked "
-        "or disabled",
+        f"refused (HTTP {response.status_code}): invalid, revoked or disabled",
     )
 
 
@@ -107,9 +106,7 @@ def check_keys(
     return [probe_key(provider_url, key, client) for key in keys]
 
 
-def report_provider(
-    provider: ProviderAndModel, client: httpx.Client
-) -> bool:
+def report_provider(provider: ProviderAndModel, client: httpx.Client) -> bool:
     """Print the state of one provider.
 
     Args:
@@ -134,9 +131,7 @@ def report_provider(
     if not any(status.usable for status in statuses):
         return False
 
-    offered = next(
-        (status.models for status in statuses if status.models), ()
-    )
+    offered = next((status.models for status in statuses if status.models), ())
     model = provider.model_default
     if not model:
         print(
@@ -147,8 +142,9 @@ def report_provider(
         if offered:
             free = [name for name in offered if "free" in name.lower()]
             examples = (free or sorted(offered))[:EXAMPLES_SHOWN]
-            print(f"  {len(offered)} models offered, e.g. "
-                  f"{', '.join(examples)}")
+            print(
+                f"  {len(offered)} models offered, e.g. {', '.join(examples)}"
+            )
         return False
     if offered and not model_is_offered(model, offered):
         print(f"  model {model!r} is NOT offered by this provider")
@@ -174,27 +170,25 @@ def main() -> int:
         # dict.fromkeys removes the duplicates and keeps the order.
         providers = chosen_providers(
             args.provider_url,
-            providers_and_models=list(dict.fromkeys(
-                PROVIDERS_AND_MODELS_MBPP + PROVIDERS_AND_MODELS_SWEBENCH
-            )),
+            providers_and_models=list(
+                dict.fromkeys(
+                    PROVIDERS_AND_MODELS_MBPP + PROVIDERS_AND_MODELS_SWEBENCH
+                )
+            ),
         )
     except AgentSmithException as err:
         print(str(err), file=sys.stderr)
         return 1
 
     with httpx.Client() as client:
-        ready = [
-            report_provider(provider, client) for provider in providers
-        ]
+        ready = [report_provider(provider, client) for provider in providers]
 
     print()
     if not ready[0]:
         print("The primary provider is not usable.", file=sys.stderr)
         return 1
     fallbacks = sum(ready[1:])
-    print(
-        f"Primary provider ready, {fallbacks} fallback provider(s) ready."
-    )
+    print(f"Primary provider ready, {fallbacks} fallback provider(s) ready.")
     return 0
 
 

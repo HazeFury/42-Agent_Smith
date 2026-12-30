@@ -245,9 +245,7 @@ def test_a_rotation_is_logged_with_the_key_number(
     assert "Key 1/2 is rate limited; next key 2" in logs.lines[0]
 
 
-def test_a_dropped_key_is_logged(
-    sleeps: list[float], logs: LogSpy
-) -> None:
+def test_a_dropped_key_is_logged(sleeps: list[float], logs: LogSpy) -> None:
     refused = FakeClient(LLMAuthError("401"))
     valid = FakeClient(OK)
 

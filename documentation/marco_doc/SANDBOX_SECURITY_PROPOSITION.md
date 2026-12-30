@@ -91,11 +91,13 @@ ne voit pas.
 
 - `str.format()` peut encore *lire le texte* d'un attribut interdit, mais ne
   donne jamais l'objet lui-même ;
-- `typing.get_type_hints()` exécute les annotations écrites sous forme de
-  texte (`x: "du code"`). Ce code-là échappe aux deux premières
-  protections, et peut par exemple importer `os`. Le gardien l'arrête quand
-  même s'il touche aux fichiers interdits, au réseau ou aux programmes.
-  C'est l'intérêt d'avoir trois protections.
+- Python peut exécuter les annotations écrites sous forme de texte
+  (`x: "du code"`), par exemple avec `typing.get_type_hints()`. La sandbox
+  refuse donc de les évaluer. On peut toujours en écrire, et les
+  annotations normales (`x: int`) marchent comme d'habitude ;
+- dans un `match`, `case Point(a, b)` est refusé : c'est la classe qui
+  choisit les attributs lus (`__match_args__`), et elle pourrait en choisir
+  un interdit. Il faut les nommer : `case Point(x=a, y=b)`.
 
 **Fichiers modifiés :** `src/sandbox/static_check.py`,
 `src/sandbox/guards.py`, `src/sandbox/core.py`,

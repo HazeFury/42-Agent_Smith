@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -33,9 +34,13 @@ class TestSandboxConfigDefaults:
 class TestSandboxConfigLimits:
     """A limit of zero or less has no meaning."""
 
-    @pytest.mark.parametrize("field", [
-        "max_memory_mb", "max_execution_time_seconds",
-    ])
+    @pytest.mark.parametrize(
+        "field",
+        [
+            "max_memory_mb",
+            "max_execution_time_seconds",
+        ],
+    )
     @pytest.mark.parametrize("value", [0, -1])
     def test_limits_are_positive(self, field: str, value: int) -> None:
         with pytest.raises(ValidationError, match=field):
@@ -45,18 +50,21 @@ class TestSandboxConfigLimits:
 class TestSandboxConfigPathAuthorization:
     """Test suite for SandboxConfig.is_path_authorized."""
 
-    @pytest.mark.parametrize("path, expected", [
-        ("agent", True),
-        ("agent/a.py", True),
-        ("agent/new/dir/b.py", True),
-        ("agent/../agent/a.py", True),
-        ("agent/../secret.txt", False),
-        ("agent-evil/a.py", False),
-        ("agent/link", False),
-        ("agent/link/passwd", False),
-        ("secret.txt", False),
-        ("", False),
-    ])
+    @pytest.mark.parametrize(
+        "path, expected",
+        [
+            ("agent", True),
+            ("agent/a.py", True),
+            ("agent/new/dir/b.py", True),
+            ("agent/../agent/a.py", True),
+            ("agent/../secret.txt", False),
+            ("agent-evil/a.py", False),
+            ("agent/link", False),
+            ("agent/link/passwd", False),
+            ("secret.txt", False),
+            ("", False),
+        ],
+    )
     def test_is_path_authorized(
         self, tmp_path: Path, path: str, expected: bool
     ) -> None:
@@ -107,10 +115,21 @@ class TestSandboxConfigImportAuthorization:
         assert not config.is_import_authorized("collections_extended")
         assert not config.is_import_authorized("collections_utils")
 
-    @pytest.mark.parametrize("name", [
-        "mat", "mathematics", "os.math", "",
-        ".", ".*", "*", "json.decoder", "Math", " math",
-    ])
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "mat",
+            "mathematics",
+            "os.math",
+            "",
+            ".",
+            ".*",
+            "*",
+            "json.decoder",
+            "Math",
+            " math",
+        ],
+    )
     def test_is_import_authorized_edge_cases(self, name: str) -> None:
         """Names close to an authorized one must still be rejected."""
         config = SandboxConfig(
@@ -244,17 +263,19 @@ class TestSolutionOutput:
     def test_missing_required_field_raises_validation_error(self) -> None:
         """Ensure missing required fields raise Pydantic ValidationError."""
         with pytest.raises(ValidationError):
-            SolutionOutput.model_validate({
-                "task_id": "1",
-                # The field "benchmark" is missing.
-                "success": True,
-                "solution": "pass",
-                "iterations": 1,
-                "total_requests": 1,
-                "total_input_tokens": 10,
-                "total_output_tokens": 10,
-                "total_time_seconds": 1.0,
-            })
+            SolutionOutput.model_validate(
+                {
+                    "task_id": "1",
+                    # The field "benchmark" is missing.
+                    "success": True,
+                    "solution": "pass",
+                    "iterations": 1,
+                    "total_requests": 1,
+                    "total_input_tokens": 10,
+                    "total_output_tokens": 10,
+                    "total_time_seconds": 1.0,
+                }
+            )
 
 
 class TestMBPPTaskInput:
@@ -278,11 +299,13 @@ class TestMBPPTaskInput:
 
     def test_model_validate_json(self) -> None:
         """Ensure MBPP task raw JSON string is parsed correctly."""
-        raw_json = json.dumps({
-            "task_id": 10,
-            "task_definition": "Return square of number.",
-            "function_definition": "def square(n):",
-        })
+        raw_json = json.dumps(
+            {
+                "task_id": 10,
+                "task_definition": "Return square of number.",
+                "function_definition": "def square(n):",
+            }
+        )
         task = MBPPTaskInput.model_validate_json(raw_json)
         assert task.task_id == 10
         assert task.test_imports == []
@@ -329,7 +352,9 @@ class TestSWEBenchTaskInput:
     def test_missing_required_fields_raises_validation_error(self) -> None:
         """Ensure missing docker_image raises ValidationError."""
         with pytest.raises(ValidationError):
-            SWEBenchTaskInput.model_validate({
-                "instance_id": "test",
-                "problem_statement": "issue",
-            })
+            SWEBenchTaskInput.model_validate(
+                {
+                    "instance_id": "test",
+                    "problem_statement": "issue",
+                }
+            )

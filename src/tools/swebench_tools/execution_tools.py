@@ -22,24 +22,39 @@ RUN_COMMAND_TIMEOUT_SECONDS = 100.0
 DESTRUCTIVE_COMMANDS: tuple[tuple[re.Pattern[str], str], ...] = tuple(
     (re.compile(pattern), advice)
     for pattern, advice in (
-        (r"\brm\s+(?:-\S*\s+)*(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b",
-         "recursive rm. Delete a single file by name, or use edit_file."),
-        (r"\bgit\s+reset\s+(?:\S+\s+)*--hard\b",
-         "git reset --hard would erase every edit made so far."),
-        (r"\bgit\s+clean\b",
-         "git clean would delete the files created so far."),
-        (r"\bgit\s+(?:checkout|restore)\s+(?:\S+\s+)*(?:--\s+)?\.(?:\s|$)",
-         "this would discard every edit. Undo one file with "
-         "`git checkout -- <file>`."),
-        (r"\bgit\s+stash\b",
-         "git stash hides the edits, and get_patch would come back "
-         "empty."),
-        (r"\b(?:sudo|mkfs\S*|shutdown|reboot|halt|poweroff)\b",
-         "this is outside the task."),
-        (r"\bdd\s+[^|;&]*\bof=/dev/",
-         "writing to a device is outside the task."),
-        (r">\s*/dev/(?:sd|nvme|hd)",
-         "writing to a device is outside the task."),
+        (
+            r"\brm\s+(?:-\S*\s+)*(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b",
+            "recursive rm. Delete a single file by name, or use edit_file.",
+        ),
+        (
+            r"\bgit\s+reset\s+(?:\S+\s+)*--hard\b",
+            "git reset --hard would erase every edit made so far.",
+        ),
+        (
+            r"\bgit\s+clean\b",
+            "git clean would delete the files created so far.",
+        ),
+        (
+            r"\bgit\s+(?:checkout|restore)\s+(?:\S+\s+)*(?:--\s+)?\.(?:\s|$)",
+            "this would discard every edit. Undo one file with "
+            "`git checkout -- <file>`.",
+        ),
+        (
+            r"\bgit\s+stash\b",
+            "git stash hides the edits, and get_patch would come back empty.",
+        ),
+        (
+            r"\b(?:sudo|mkfs\S*|shutdown|reboot|halt|poweroff)\b",
+            "this is outside the task.",
+        ),
+        (
+            r"\bdd\s+[^|;&]*\bof=/dev/",
+            "writing to a device is outside the task.",
+        ),
+        (
+            r">\s*/dev/(?:sd|nvme|hd)",
+            "writing to a device is outside the task.",
+        ),
     )
 )
 
@@ -51,10 +66,10 @@ MAX_LINES_TO_REPORT = 200
 
 
 def run_tests(
-        runner: LocalRunner | DockerManager,
-        eval_script: str,
-        inner_timeout: float = RUN_TESTS_TIMEOUT_SECONDS,
-        ) -> str:
+    runner: LocalRunner | DockerManager,
+    eval_script: str,
+    inner_timeout: float = RUN_TESTS_TIMEOUT_SECONDS,
+) -> str:
     """Run the evaluation script of the task and report the tests.
 
     Only the output of the tests is returned. The rest of the script prints
@@ -110,8 +125,7 @@ def run_tests(
     if inside is None:
         return (
             "Test output markers not found, showing the end of the raw "
-            "output:\n"
-            + truncate(output, MAX_LINES_TO_REPORT, keep="tail")
+            "output:\n" + truncate(output, MAX_LINES_TO_REPORT, keep="tail")
         )
 
     # The errors and the summary are at the end.
@@ -140,9 +154,7 @@ def get_patch(runner: LocalRunner | DockerManager) -> str:
 
     # Checked before the empty patch: when git fails, it prints nothing too.
     if not result.success:
-        raise ToolError(
-            f"Could not read the patch: {result.stderr.strip()}"
-        )
+        raise ToolError(f"Could not read the patch: {result.stderr.strip()}")
 
     if not result.stdout.strip():
         return (
@@ -153,12 +165,12 @@ def get_patch(runner: LocalRunner | DockerManager) -> str:
 
 
 def run_command(
-        runner: LocalRunner | DockerManager,
-        testbed_path: str,
-        command: str,
-        workdir: str = PROMPT_ROOT,
-        inner_timeout: float = RUN_COMMAND_TIMEOUT_SECONDS,
-        ) -> str:
+    runner: LocalRunner | DockerManager,
+    testbed_path: str,
+    command: str,
+    workdir: str = PROMPT_ROOT,
+    inner_timeout: float = RUN_COMMAND_TIMEOUT_SECONDS,
+) -> str:
     """Run a shell command in the repository.
 
     A command that fails is not an error: its exit code is in the result.
@@ -200,12 +212,12 @@ def run_command(
         else str(result.exit_code)
     )
     # Cut each output separately, to keep the titles and the exit code.
-    stdout = truncate(
-        result.stdout, MAX_LINES_TO_REPORT, keep="tail"
-    ).rstrip("\n")
-    stderr = truncate(
-        result.stderr, MAX_LINES_TO_REPORT, keep="tail"
-    ).rstrip("\n")
+    stdout = truncate(result.stdout, MAX_LINES_TO_REPORT, keep="tail").rstrip(
+        "\n"
+    )
+    stderr = truncate(result.stderr, MAX_LINES_TO_REPORT, keep="tail").rstrip(
+        "\n"
+    )
 
     # Without "(empty)", the LLM could think that something is missing.
     return (

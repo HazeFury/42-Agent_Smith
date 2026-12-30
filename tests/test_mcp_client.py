@@ -136,8 +136,14 @@ def test_http_lists_the_fake_tools() -> None:
     """Same discovery over streamable HTTP."""
     port = _free_port()
     server = subprocess.Popen(
-        [sys.executable, str(FAKE_SERVER),
-         "--transport", "http", "--port", str(port)],
+        [
+            sys.executable,
+            str(FAKE_SERVER),
+            "--transport",
+            "http",
+            "--port",
+            str(port),
+        ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

@@ -176,7 +176,9 @@ def _execute_code_in_worker(
     error_msg: str | None = None
 
     try:
-        compiled_code = compile(code, "<sandbox>", "exec")
+        # dont_inherit: else the "from __future__" of this file applies to
+        # the generated code, and turns all its annotations into text.
+        compiled_code = compile(code, "<sandbox>", "exec", dont_inherit=True)
         with contextlib.redirect_stdout(stdout_buf):
             with contextlib.redirect_stderr(stderr_buf):
                 signal.setitimer(signal.ITIMER_REAL, timeout_seconds)
@@ -457,9 +459,7 @@ class SandboxRunner:
 
         process = self._mp_context.Process(
             target=_worker_entrypoint,
-            args=(
-                child_conn, config_json, tool_names, self.max_output_chars
-            ),
+            args=(child_conn, config_json, tool_names, self.max_output_chars),
             daemon=True,
         )
         process.start()
@@ -807,9 +807,7 @@ class SandboxRunner:
 
                 # The worker ran untrusted code: its answer is validated.
                 try:
-                    return ExecutionResult.model_validate(
-                        message.get("data")
-                    )
+                    return ExecutionResult.model_validate(message.get("data"))
                 except ValidationError:
                     self._terminate_worker()
                     self._start_worker()

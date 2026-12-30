@@ -11,8 +11,10 @@ from src.models.models_public import SandboxConfig
 from tests.test_mcp_client import STDIO_SPEC
 
 HELPERS = (
-    "mcp_list_resources", "mcp_read_resource",
-    "mcp_list_prompts", "mcp_get_prompt",
+    "mcp_list_resources",
+    "mcp_read_resource",
+    "mcp_list_prompts",
+    "mcp_get_prompt",
 )
 
 
@@ -103,7 +105,9 @@ def test_defaults_optional_and_return_type() -> None:
                 "default": None,
             },
             "tags": {
-                "type": "array", "items": {"type": "string"}, "default": [],
+                "type": "array",
+                "items": {"type": "string"},
+                "default": [],
             },
         },
         output_schema={
@@ -129,7 +133,8 @@ def test_no_output_schema_means_no_return_type() -> None:
 def test_only_the_first_sentence_is_kept() -> None:
     """Long descriptions are cut after their first sentence."""
     tool = _tool(
-        "ping", {},
+        "ping",
+        {},
         description="Check the server.\nIt answers pong. Never fails.",
     )
     manual = build_manual([tool])

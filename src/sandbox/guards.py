@@ -12,6 +12,7 @@ import resource
 import signal
 import sys
 import sysconfig
+import typing
 from collections.abc import Callable, Mapping, Sequence
 from types import ModuleType
 from typing import Any
@@ -48,17 +49,39 @@ DISABLED_BUILTINS = """
 # before it starts or kills a process, calls C code (ctypes) or uses the
 # network. The pipe to the parent already exists, so it is not concerned.
 FORBIDDEN_EVENTS = (
-    "subprocess.", "os.system", "os.exec", "os.posix_spawn", "os.fork",
-    "os.kill", "pty.", "ctypes.", "socket.",
+    "subprocess.",
+    "os.system",
+    "os.exec",
+    "os.posix_spawn",
+    "os.fork",
+    "os.kill",
+    "pty.",
+    "ctypes.",
+    "socket.",
 )
 
 # Audit events about files, with the number of paths they start with.
 READ_EVENTS = {"os.listdir": 1, "os.scandir": 1}
 CHANGE_EVENTS = {
-    "os.chdir": 1, "os.mkdir": 1, "os.rmdir": 1, "os.remove": 1,
-    "os.truncate": 1, "os.chmod": 1, "os.chown": 1, "os.utime": 1,
-    "os.rename": 2, "os.link": 2, "os.symlink": 2,
+    "os.chdir": 1,
+    "os.mkdir": 1,
+    "os.rmdir": 1,
+    "os.remove": 1,
+    "os.truncate": 1,
+    "os.chmod": 1,
+    "os.chown": 1,
+    "os.utime": 1,
+    "os.rename": 2,
+    "os.link": 2,
+    "os.symlink": 2,
 }
+
+# Public names removed from an authorized module, because they read
+# attributes by name from C code, which check_names cannot see.
+# Formatter().get_field("0.__globals__", ...) returns the real object,
+# while str.format() only gives its text.
+HIDDEN_ATTRIBUTES = {"string": {"Formatter"}}
+
 # From <linux/prctl.h>: "send me this signal when my parent dies".
 PR_SET_PDEATHSIG = 1
 
@@ -95,8 +118,9 @@ def filter_module(
 
     Many modules hold others in their attributes: typing.sys and
     random._os would give access to sys and os without any import. The
-    copy has no private name and no module that is not authorized. Its
-    functions are the original ones, so they work as usual.
+    copy has no private name, no name of HIDDEN_ATTRIBUTES and no module
+    that is not authorized. Its functions are the original ones, so they
+    work as usual.
 
     Args:
         module: The real module.
@@ -107,11 +131,9 @@ def filter_module(
     if name in copies:
         return copies[name]
     copy = copies[name] = ModuleType(name, module.__doc__)
-    authorized = (
-        config.is_import_authorized(name) or name in INTERNAL_IMPORTS
-    )
+    authorized = config.is_import_authorized(name) or name in INTERNAL_IMPORTS
     for key, value in vars(module).items():
-        if key.startswith("_"):
+        if key.startswith("_") or key in HIDDEN_ATTRIBUTES.get(name, ()):
             continue
         if isinstance(value, ModuleType):
             # A real submodule (collections.abc) is copied in turn, and
@@ -215,7 +237,8 @@ def build_safe_builtins(config: SandboxConfig) -> dict[str, Any]:
     that explains the refusal for DISABLED_BUILTINS.
     """
     exceptions = {
-        name: value for name, value in vars(builtins).items()
+        name: value
+        for name, value in vars(builtins).items()
         if isinstance(value, type) and issubclass(value, BaseException)
     }
     return {
@@ -231,6 +254,24 @@ def build_safe_builtins(config: SandboxConfig) -> dict[str, Any]:
     }
 
 
+def disable_text_annotations() -> None:
+    """Refuse to evaluate the annotations written as text (x: "int").
+
+    Python runs that text as code, which the static check never saw.
+    typing.get_type_hints(), functools.singledispatch() and List["int"]
+    all go through this method: blocking it covers them all. Writing such
+    annotations, or evaluating normal ones (x: int), still works.
+    """
+
+    def refused(*args: Any, **kwargs: Any) -> Any:
+        raise PermissionError(
+            "evaluating an annotation written as text is blocked by the "
+            "sandbox. Write x: int instead of x: 'int'"
+        )
+
+    setattr(typing.ForwardRef, "_evaluate", refused)
+
+
 def install_audit_hook(config: SandboxConfig) -> None:
     """Make Python itself refuse the dangerous actions.
 
@@ -240,9 +281,12 @@ def install_audit_hook(config: SandboxConfig) -> None:
     """
     # Importing an authorized module reads its files, wherever Python is
     # installed: these directories stay readable, but not writable.
-    python_files = SandboxConfig(allowed_directories=[
-        sysconfig.get_path(name) for name in ("stdlib", "purelib", "platlib")
-    ])
+    python_files = SandboxConfig(
+        allowed_directories=[
+            sysconfig.get_path(name)
+            for name in ("stdlib", "purelib", "platlib")
+        ]
+    )
 
     def check_path(path: Any, read_only: bool) -> None:
         if isinstance(path, int):
@@ -264,9 +308,9 @@ def install_audit_hook(config: SandboxConfig) -> None:
         if event == "open":
             path, _, flags = args
             check_path(path, read_only=not flags & WRITE_FLAGS)
-        for path in args[:READ_EVENTS.get(event, 0)]:
+        for path in args[: READ_EVENTS.get(event, 0)]:
             check_path(path, read_only=True)
-        for path in args[:CHANGE_EVENTS.get(event, 0)]:
+        for path in args[: CHANGE_EVENTS.get(event, 0)]:
             check_path(path, read_only=False)
 
     sys.addaudithook(hook)
@@ -307,7 +351,8 @@ def harden_worker(config: SandboxConfig) -> None:
     1. die with the parent process: needs ctypes, which the audit hook
        forbids;
     2. memory limit;
-    3. audit hook: last, since it cannot be removed and also applies to
+    3. no evaluation of the annotations written as text;
+    4. audit hook: last, since it cannot be removed and also applies to
        the code of the worker.
 
     An exception raised here stops the worker before it is ready: the
@@ -318,4 +363,5 @@ def harden_worker(config: SandboxConfig) -> None:
     """
     die_with_parent()
     limit_memory(config)
+    disable_text_annotations()
     install_audit_hook(config)

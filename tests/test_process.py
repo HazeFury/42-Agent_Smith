@@ -27,9 +27,7 @@ def test_a_failing_command_is_not_an_error() -> None:
 
 
 def test_stderr_is_kept_apart_from_stdout() -> None:
-    result = run_subprocess(
-        ["sh", "-c", "echo out; echo err >&2"], timeout=5
-    )
+    result = run_subprocess(["sh", "-c", "echo out; echo err >&2"], timeout=5)
     assert result.stdout.strip() == "out"
     assert result.stderr.strip() == "err"
 
@@ -43,9 +41,7 @@ def test_a_command_that_runs_too_long_is_killed_and_flagged() -> None:
 
 def test_a_killed_command_keeps_what_it_had_already_said() -> None:
     """The partial output is the only clue left about a hung command."""
-    result = run_subprocess(
-        ["sh", "-c", "echo early; sleep 5"], timeout=0.5
-    )
+    result = run_subprocess(["sh", "-c", "echo early; sleep 5"], timeout=0.5)
     assert result.timed_out is True
     assert result.stdout.strip() == "early"
     assert "was killed after 0.5s" in result.stderr

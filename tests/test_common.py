@@ -22,14 +22,18 @@ def test_an_output_of_exactly_the_limit_is_untouched() -> None:
 def test_head_keeps_the_first_lines() -> None:
     """Search and read tools: the first results matter most."""
     assert truncate(TEXT, 3, "head").splitlines()[:3] == [
-        "line 1", "line 2", "line 3",
+        "line 1",
+        "line 2",
+        "line 3",
     ]
 
 
 def test_tail_keeps_the_last_lines() -> None:
     """Test runs: the errors and the summary are at the end."""
     assert truncate(TEXT, 3, "tail").splitlines()[-3:] == [
-        "line 6", "line 7", "line 8",
+        "line 6",
+        "line 7",
+        "line 8",
     ]
 
 
@@ -57,7 +61,7 @@ def test_the_marker_is_a_line_of_its_own(keep: str) -> None:
 
 @pytest.mark.parametrize("keep", ["head", "tail"])
 def test_the_marker_counts_the_whole_output(keep: str) -> None:
-    """"of 8": the model needs the total to narrow its request."""
+    """ "of 8": the model needs the total to narrow its request."""
     assert "of 8 lines" in truncate(TEXT, 3, keep)  # type: ignore[arg-type]
 
 
