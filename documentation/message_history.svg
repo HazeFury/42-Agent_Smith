@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 456" width="920" height="456" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" role="img" aria-labelledby="ttl dsc">
+  <title id="ttl">Messages sent to the LLM by Agent Smith</title>
+  <desc id="dsc">The messages sent at the fifth call, after four exchanges. Both agents always send the system prompt and the task. The MBPP agent then sends exchanges 3 and 4 only. The SWE-bench agent sends exchanges 2, 3 and 4 in full, and exchange 1 with its observation replaced by one line.</desc>
+
+  <rect x="0.75" y="0.75" width="918.5" height="454.5" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <text x="30" y="40" font-size="18" font-weight="700" fill="#0f172a">Messages sent at the fifth call, after four exchanges</text>
+
+  <!-- Headers of the two agents -->
+  <g text-anchor="middle">
+    <text x="322" y="76" font-size="17" font-weight="700" fill="#0f172a">MBPP</text>
+    <text x="322" y="97" font-size="14" fill="#475569">the last 2 exchanges</text>
+    <text x="707" y="76" font-size="17" font-weight="700" fill="#0f172a">SWE-bench</text>
+    <text x="707" y="97" font-size="14" fill="#475569">the last 3 exchanges in full, older ones shortened</text>
+  </g>
+
+  <!-- Names of the rows -->
+  <g font-size="14" font-weight="700" fill="#475569">
+    <text x="30" y="137">system</text>
+    <text x="30" y="185">user</text>
+    <text x="30" y="261">Exchange 1</text>
+    <text x="30" y="311">Exchange 2</text>
+    <text x="30" y="361">Exchange 3</text>
+    <text x="30" y="411">Exchange 4</text>
+  </g>
+
+  <!-- Always sent -->
+  <g fill="#eef2ff" stroke="#6366f1" stroke-width="2">
+    <rect x="140" y="112" width="365" height="40" rx="8"/>
+    <rect x="525" y="112" width="365" height="40" rx="8"/>
+    <rect x="140" y="160" width="365" height="40" rx="8"/>
+    <rect x="525" y="160" width="365" height="40" rx="8"/>
+  </g>
+  <g font-size="14" fill="#3730a3" text-anchor="middle">
+    <text x="322" y="137">rules, instructions, tool manual</text>
+    <text x="707" y="137">rules, instructions, tool manual</text>
+    <text x="322" y="185">the task</text>
+    <text x="707" y="185">the task</text>
+  </g>
+
+  <!-- Roles of the two messages of an exchange -->
+  <g font-size="14" font-weight="700" fill="#475569" text-anchor="middle">
+    <text x="228" y="227">assistant</text>
+    <text x="417" y="227">user</text>
+    <text x="613" y="227">assistant</text>
+    <text x="802" y="227">user</text>
+  </g>
+
+  <!-- Not sent -->
+  <g fill="#ffffff" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="7 5">
+    <rect x="140" y="236" width="365" height="40" rx="8"/>
+    <rect x="140" y="286" width="365" height="40" rx="8"/>
+  </g>
+  <g font-size="14" font-style="italic" fill="#64748b" text-anchor="middle">
+    <text x="322" y="261">not sent</text>
+    <text x="322" y="311">not sent</text>
+  </g>
+
+  <!-- Answers of the LLM -->
+  <g fill="#f1f5f9" stroke="#64748b" stroke-width="2">
+    <rect x="140" y="336" width="177" height="40" rx="8"/>
+    <rect x="140" y="386" width="177" height="40" rx="8"/>
+    <rect x="525" y="236" width="177" height="40" rx="8"/>
+    <rect x="525" y="286" width="177" height="40" rx="8"/>
+    <rect x="525" y="336" width="177" height="40" rx="8"/>
+    <rect x="525" y="386" width="177" height="40" rx="8"/>
+  </g>
+  <g font-size="14" fill="#0f172a" text-anchor="middle">
+    <text x="228" y="361">thought and code</text>
+    <text x="228" y="411">thought and code</text>
+    <text x="613" y="261">thought and code</text>
+    <text x="613" y="311">thought and code</text>
+    <text x="613" y="361">thought and code</text>
+    <text x="613" y="411">thought and code</text>
+  </g>
+
+  <!-- Observations -->
+  <g fill="#fff7ed" stroke="#f59e0b" stroke-width="2">
+    <rect x="328" y="336" width="177" height="40" rx="8"/>
+    <rect x="328" y="386" width="177" height="40" rx="8"/>
+    <rect x="713" y="236" width="177" height="40" rx="8" fill="#ffffff" stroke-dasharray="7 5"/>
+    <rect x="713" y="286" width="177" height="40" rx="8"/>
+    <rect x="713" y="336" width="177" height="40" rx="8"/>
+    <rect x="713" y="386" width="177" height="40" rx="8"/>
+  </g>
+  <g font-size="14" fill="#92400e" text-anchor="middle">
+    <text x="417" y="361">observation</text>
+    <text x="417" y="411">observation</text>
+    <text x="802" y="261" font-style="italic">“old output removed”</text>
+    <text x="802" y="311">observation</text>
+    <text x="802" y="361">observation</text>
+    <text x="802" y="411">observation</text>
+  </g>
+</svg>
