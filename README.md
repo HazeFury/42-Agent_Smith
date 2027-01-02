@@ -298,6 +298,10 @@ For SWE-bench, each observation also ends with a short reminder: the number of r
 
 Every message is sent again at each iteration, so a long history is expensive. The MBPP agent keeps only the last 2 exchanges. The SWE-bench agent keeps the last 3 in full. For older ones, it keeps the answer of the LLM but replaces the output with one line.
 
+![At the fifth call, both agents send the system prompt and the task. MBPP then sends the last 2 exchanges. SWE-bench sends the last 3 in full, and the first one with its observation replaced by one line](documentation/message_history.svg)
+
+The one line that replaces an old observation is `[old output removed, 42 line(s): call the tool again if you need it]`. In `solution.json`, all the observations are kept.
+
 ### Providers and fallback
 
 | Order | MBPP | SWE-bench |
